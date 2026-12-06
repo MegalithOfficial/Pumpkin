@@ -3001,6 +3001,37 @@ impl Player {
         self.try_enqueue_packet_editioned(&je_packet, &be_packet);
     }
 
+    pub fn send_multi_block_change(&self, changes: &[(BlockPos, u16)]) {
+        if changes.is_empty() {
+            return;
+        }
+        match &*self.client {
+            ClientPlatform::Java(_) => {
+                let mut sections: rustc_hash::FxHashMap<
+                    (i32, i32, i32),
+                    Vec<(BlockPos, pumpkin_data::BlockStateId)>,
+                > = rustc_hash::FxHashMap::default();
+                for &(pos, state_id) in changes {
+                    sections
+                        .entry((pos.0.x >> 4, pos.0.y >> 4, pos.0.z >> 4))
+                        .or_default()
+                        .push((pos, pumpkin_data::BlockStateId::new_or_air(state_id)));
+                }
+                for updates in sections.values() {
+                    let packet =
+                        pumpkin_protocol::java::client::play::CMultiBlockUpdate::new(updates);
+                    self.try_send_client_packet(&packet);
+                }
+            }
+            ClientPlatform::Bedrock(_) => {
+                for &(pos, state_id) in changes {
+                    self.send_block_change(pos, state_id);
+                }
+            }
+            ClientPlatform::SimulatedPlayer(_) => {}
+        }
+    }
+
     pub fn reset_block_change(&self, location: BlockPos) {
         let state_id = self.world().get_block_state_id(&location);
         self.send_block_change(location, state_id.as_u16());

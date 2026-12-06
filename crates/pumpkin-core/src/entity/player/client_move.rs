@@ -61,11 +61,12 @@ impl Player {
         let Some(player) = self.world().get_player_by_uuid(self.gameprofile.id) else {
             return;
         };
-        let mut input_event = PlayerInputEvent::new(player.clone(), format!("{input:b}"));
+        let mut input_event = PlayerInputEvent::from_bitmask(player.clone(), input);
         input_event = server.plugin_manager.fire_blocking(server, input_event);
         if input_event.cancelled {
             return;
         }
+        let input = input_event.input.to_bitmask();
 
         self.last_input.store(input, Ordering::Relaxed);
 

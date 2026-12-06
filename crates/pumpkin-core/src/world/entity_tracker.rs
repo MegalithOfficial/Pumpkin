@@ -161,6 +161,16 @@ impl TrackedEntity {
             .contains_key(uuid)
     }
 
+    #[must_use]
+    pub fn viewer_uuids(&self) -> Vec<Uuid> {
+        self.seen_by
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .keys()
+            .copied()
+            .collect()
+    }
+
     /// Vanilla `ServerEntity.sendChanges`. Non-player entities only.
     pub fn send_changes(&self, world: &World) {
         let entity = self.entity.get_entity();

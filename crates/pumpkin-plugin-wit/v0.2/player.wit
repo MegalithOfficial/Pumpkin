@@ -965,6 +965,8 @@ interface player {
 
         /// Sends a temporary fake block change to the player's client without modifying the server world.
         send-block-change: func(pos: block-pos, block-id: u16);
+        /// Sends a batch of temporary fake block changes grouped by chunk section in a single host call.
+        send-multi-block-change: func(changes: list<tuple<block-pos, u16>>);
         /// Resets a temporary fake block change by resending the actual world block at that position.
         reset-block-change: func(pos: block-pos);
 

@@ -1575,6 +1575,27 @@ impl pumpkin::plugin::player::HostPlayer for PluginHostState {
         Ok(())
     }
 
+    fn send_multi_block_change(
+        &mut self,
+        player: Resource<Player>,
+        changes: Vec<(pumpkin::plugin::common::BlockPos, u16)>,
+    ) -> wasmtime::Result<()> {
+        let player = self.get(&player)?;
+        let parsed: Vec<_> = changes
+            .into_iter()
+            .map(|(pos, state_id)| {
+                (
+                    pumpkin_util::math::position::BlockPos(
+                        pumpkin_util::math::vector3::Vector3::new(pos.x, pos.y, pos.z),
+                    ),
+                    state_id,
+                )
+            })
+            .collect();
+        player.send_multi_block_change(&parsed);
+        Ok(())
+    }
+
     fn reset_block_change(
         &mut self,
         player: Resource<Player>,

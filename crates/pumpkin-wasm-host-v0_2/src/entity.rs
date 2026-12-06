@@ -507,6 +507,23 @@ impl HostEntity for PluginHostState {
         Ok(entity.get_entity().get_frozen_ticks())
     }
 
+    fn get_tracked_by(
+        &mut self,
+        entity: Resource<Entity>,
+    ) -> wasmtime::Result<Vec<crate::pumpkin::plugin::uuid::Uuid>> {
+        let entity = self.get(&entity)?;
+        let inner = entity.get_entity();
+        let world = inner.world.load();
+        let uuids = world
+            .entity_tracker
+            .get_tracked_entity(inner.entity_id)
+            .map_or_else(Vec::new, |tracked| tracked.viewer_uuids());
+        Ok(uuids
+            .iter()
+            .map(<crate::pumpkin::plugin::uuid::Uuid as crate::uuid::UuidExt>::to_wit)
+            .collect())
+    }
+
     fn set_freeze_ticks(&mut self, entity: Resource<Entity>, ticks: i32) -> wasmtime::Result<()> {
         let entity = self.get(&entity)?;
         entity.get_entity().set_frozen_ticks(ticks);

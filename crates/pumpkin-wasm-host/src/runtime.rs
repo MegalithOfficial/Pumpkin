@@ -774,9 +774,17 @@ pub async fn on_unload(
                         let result = plugin.call_on_unload(&mut guest, context_res).await;
 
                         guest.with(|mut store| {
-                            let _ = store.data_mut().resource_table.delete::<Arc<Context>>(
+                            let state = store.data_mut();
+                            let _ = state.resource_table.delete::<Arc<Context>>(
                                 wasmtime::component::Resource::new_own(context_rep),
                             );
+                            if let (Some(server), Some(plugin_name)) =
+                                (state.server.clone(), state.name.clone())
+                            {
+                                for world in server.worlds.load().iter() {
+                                    world.remove_all_plugin_chunk_tickets(&plugin_name);
+                                }
+                            }
                         });
 
                         result

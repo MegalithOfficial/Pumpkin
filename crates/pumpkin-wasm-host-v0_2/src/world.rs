@@ -798,6 +798,52 @@ impl pumpkin::plugin::world::HostWorld for PluginHostState {
         Ok(forced.iter().map(|pos| (pos.x, pos.y)).collect())
     }
 
+    fn add_plugin_chunk_ticket(
+        &mut self,
+        world: Resource<World>,
+        x: i32,
+        z: i32,
+    ) -> wasmtime::Result<bool> {
+        let plugin_name = self
+            .name
+            .clone()
+            .ok_or_else(|| wasmtime::Error::msg("Plugin name not initialized"))?;
+        let world_ref = self.get(&world)?.clone();
+        let pos = pumpkin_util::math::vector2::Vector2::new(x, z);
+        Ok(world_ref.add_plugin_chunk_ticket(&plugin_name, pos))
+    }
+
+    fn remove_plugin_chunk_ticket(
+        &mut self,
+        world: Resource<World>,
+        x: i32,
+        z: i32,
+    ) -> wasmtime::Result<bool> {
+        let plugin_name = self
+            .name
+            .clone()
+            .ok_or_else(|| wasmtime::Error::msg("Plugin name not initialized"))?;
+        let world_ref = self.get(&world)?.clone();
+        let pos = pumpkin_util::math::vector2::Vector2::new(x, z);
+        Ok(world_ref.remove_plugin_chunk_ticket(&plugin_name, pos))
+    }
+
+    fn get_plugin_chunk_tickets(
+        &mut self,
+        world: Resource<World>,
+    ) -> wasmtime::Result<Vec<(i32, i32)>> {
+        let plugin_name = self
+            .name
+            .clone()
+            .ok_or_else(|| wasmtime::Error::msg("Plugin name not initialized"))?;
+        let world_ref = self.get(&world)?;
+        Ok(world_ref
+            .get_plugin_chunk_tickets(&plugin_name)
+            .into_iter()
+            .map(|pos| (pos.x, pos.y))
+            .collect())
+    }
+
     fn get_loaded_chunks(
         &mut self,
         world: Resource<World>,
@@ -852,6 +898,81 @@ impl pumpkin::plugin::world::HostWorld for PluginHostState {
         let world_ref = self.get(&world)?;
         let internal_pos = BlockPos::new(pos.x, pos.y, pos.z);
         Ok(world_ref.get_block_state_id(&internal_pos).as_u16())
+    }
+
+    fn get_blocks_batch(
+        &mut self,
+        world: Resource<World>,
+        positions: Vec<WitBlockPos>,
+    ) -> wasmtime::Result<Vec<u16>> {
+        let world_ref = self.get(&world)?;
+        let mut out = Vec::with_capacity(positions.len());
+        for pos in positions {
+            let internal_pos = BlockPos::new(pos.x, pos.y, pos.z);
+            out.push(world_ref.get_block_state_id(&internal_pos).as_u16());
+        }
+        Ok(out)
+    }
+
+    fn rotate_block_state(
+        &mut self,
+        world: Resource<World>,
+        state_id: u16,
+        rotation: crate::pumpkin::plugin::world::BlockRotation,
+    ) -> wasmtime::Result<u16> {
+        let Some(state_id) = BlockStateId::new(state_id) else {
+            return Err(wasmtime::Error::msg("Invalid BlockStateId"));
+        };
+        let world_ref = self.get(&world)?;
+        let block = pumpkin_data::Block::from_state_id(state_id);
+        let rot = match rotation {
+            crate::pumpkin::plugin::world::BlockRotation::None => {
+                pumpkin_data::block_rotation::Rotation::None
+            }
+            crate::pumpkin::plugin::world::BlockRotation::Clockwise90 => {
+                pumpkin_data::block_rotation::Rotation::Clockwise90
+            }
+            crate::pumpkin::plugin::world::BlockRotation::Clockwise180 => {
+                pumpkin_data::block_rotation::Rotation::Rotate180
+            }
+            crate::pumpkin::plugin::world::BlockRotation::Counterclockwise90 => {
+                pumpkin_data::block_rotation::Rotation::CounterClockwise90
+            }
+        };
+        Ok(world_ref
+            .block_registry
+            .rotate(block, state_id, rot)
+            .id
+            .as_u16())
+    }
+
+    fn mirror_block_state(
+        &mut self,
+        world: Resource<World>,
+        state_id: u16,
+        mirror: crate::pumpkin::plugin::world::BlockMirror,
+    ) -> wasmtime::Result<u16> {
+        let Some(state_id) = BlockStateId::new(state_id) else {
+            return Err(wasmtime::Error::msg("Invalid BlockStateId"));
+        };
+        let world_ref = self.get(&world)?;
+        let block = pumpkin_data::Block::from_state_id(state_id);
+        let mir = match mirror {
+            crate::pumpkin::plugin::world::BlockMirror::None => {
+                pumpkin_data::block_rotation::Mirror::None
+            }
+            crate::pumpkin::plugin::world::BlockMirror::LeftRight => {
+                pumpkin_data::block_rotation::Mirror::LeftRight
+            }
+            crate::pumpkin::plugin::world::BlockMirror::FrontBack => {
+                pumpkin_data::block_rotation::Mirror::FrontBack
+            }
+        };
+        Ok(world_ref
+            .block_registry
+            .mirror(block, state_id, mir)
+            .id
+            .as_u16())
     }
 
     fn get_block_state(
@@ -1864,6 +1985,30 @@ impl pumpkin::plugin::world::HostWorldWithStore<PluginHostState> for HasSelf<Plu
         update_flags: WitBlockFlags,
     ) -> wasmtime::Result<()> {
         set_block_state_with_store(accessor, world, pos, state, update_flags).await
+    }
+
+    async fn set_blocks_batch(
+        accessor: &Accessor<PluginHostState, Self>,
+        world: Resource<World>,
+        blocks: Vec<(WitBlockPos, u16)>,
+        update_flags: WitBlockFlags,
+    ) -> wasmtime::Result<()> {
+        let mut parsed = Vec::with_capacity(blocks.len());
+        for (pos, state) in blocks {
+            let Some(state_id) = BlockStateId::new(state) else {
+                return Err(wasmtime::Error::msg("Invalid BlockStateId"));
+            };
+            parsed.push((BlockPos::new(pos.x, pos.y, pos.z), state_id));
+        }
+        let internal_flags = from_wit_block_flags(update_flags);
+        let world = accessor.with(|mut host| world_from_state(host.get(), &world))?;
+
+        run_blocking(accessor, move || {
+            for (pos, state_id) in parsed {
+                world.set_block_state(&pos, state_id, internal_flags);
+            }
+        })
+        .await
     }
 
     async fn is_chunk_generated(

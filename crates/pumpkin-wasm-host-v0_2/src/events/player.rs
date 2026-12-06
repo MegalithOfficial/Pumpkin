@@ -2171,7 +2171,15 @@ impl ToFromWasmEvent for PlayerInputEvent {
             .expect("failed to add player resource");
         Self::Wit {
             player,
-            input: self.input.clone(),
+            input: crate::pumpkin::plugin::event::PlayerInput {
+                forward: self.input.forward,
+                backward: self.input.backward,
+                left: self.input.left,
+                right: self.input.right,
+                jump: self.input.jump,
+                sneak: self.input.sneak,
+                sprint: self.input.sprint,
+            },
             cancelled: self.cancelled,
         }
     }
@@ -2179,13 +2187,29 @@ impl ToFromWasmEvent for PlayerInputEvent {
     fn apply_wasm_event(&mut self, data: Self::Wit, state: &mut PluginHostState) {
         data.cleanup_event(state);
         self.cancelled = data.cancelled;
-        self.input = data.input;
+        self.input = pumpkin_core::plugin::api::events::player::player_input::PlayerInput {
+            forward: data.input.forward,
+            backward: data.input.backward,
+            left: data.input.left,
+            right: data.input.right,
+            jump: data.input.jump,
+            sneak: data.input.sneak,
+            sprint: data.input.sprint,
+        };
     }
 
     fn from_wasm_event(data: Self::Wit, state: &mut PluginHostState) -> Self {
         Self {
             player: consume_player(state, &data.player),
-            input: data.input,
+            input: pumpkin_core::plugin::api::events::player::player_input::PlayerInput {
+                forward: data.input.forward,
+                backward: data.input.backward,
+                left: data.input.left,
+                right: data.input.right,
+                jump: data.input.jump,
+                sneak: data.input.sneak,
+                sprint: data.input.sprint,
+            },
             cancelled: data.cancelled,
         }
     }

@@ -344,6 +344,8 @@ pub struct World {
     pub forced_chunks: std::sync::Mutex<FxHashSet<Vector2<i32>>>,
     /// `GameTest` force leases, separate from persistent `/forceload` chunks.
     pub(crate) game_test_forced_chunks: std::sync::Mutex<FxHashMap<Vector2<i32>, usize>>,
+    /// Reference-counted plugin-scoped chunk tickets, separate from persistent `/forceload` chunks.
+    pub plugin_chunk_tickets: std::sync::Mutex<FxHashMap<Vector2<i32>, FxHashSet<String>>>,
     /// Block entities indexed by chunk, so ticking only visits the currently
     /// active chunks instead of scanning every loaded block entity each tick.
     pub block_entities: DashMap<Vector2<i32>, FxHashMap<BlockPos, Arc<dyn BlockEntity>>>,
@@ -541,6 +543,7 @@ impl World {
             pending_forced_entity_chunks: std::sync::Mutex::new(FxHashSet::default()),
             forced_chunks: std::sync::Mutex::new(forced_chunks),
             game_test_forced_chunks: std::sync::Mutex::new(FxHashMap::default()),
+            plugin_chunk_tickets: std::sync::Mutex::new(FxHashMap::default()),
             server,
             block_entities: DashMap::new(),
             pending_block_entity_migrations: crossbeam::queue::SegQueue::new(),
@@ -567,6 +570,13 @@ impl World {
             .clone();
         forced_chunks.extend(
             self.game_test_forced_chunks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .keys()
+                .copied(),
+        );
+        forced_chunks.extend(
+            self.plugin_chunk_tickets
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .keys()
@@ -696,6 +706,11 @@ impl World {
                         .contains(&pos)
                         || world
                             .game_test_forced_chunks
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .contains_key(&pos)
+                        || world
+                            .plugin_chunk_tickets
                             .lock()
                             .unwrap_or_else(std::sync::PoisonError::into_inner)
                             .contains_key(&pos);
@@ -8430,6 +8445,115 @@ impl World {
         if let Some(server) = self.server.upgrade() {
             server.plugin_manager.fire(&server, event).await;
         }
+    }
+
+    /// Adds a plugin-scoped chunk ticket for `plugin_id` at `pos`.
+    /// Returns `true` if the plugin did not already hold a ticket for `pos`.
+    pub fn add_plugin_chunk_ticket(self: &Arc<Self>, plugin_id: &str, pos: Vector2<i32>) -> bool {
+        let (inserted, first_for_chunk) = {
+            let mut tickets = self
+                .plugin_chunk_tickets
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let holders = tickets.entry(pos).or_default();
+            let was_empty = holders.is_empty();
+            let inserted = holders.insert(plugin_id.to_owned());
+            (inserted, was_empty && inserted)
+        };
+        if first_for_chunk {
+            let mut chunk_loading = self
+                .level
+                .chunk_loading
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            chunk_loading.add_force_ticket(pos);
+            chunk_loading.send_change();
+            drop(chunk_loading);
+            self.update_active_chunks();
+        }
+        inserted
+    }
+
+    /// Removes a plugin-scoped chunk ticket for `plugin_id` at `pos`.
+    /// Returns `true` if `plugin_id` held a ticket for `pos`.
+    pub fn remove_plugin_chunk_ticket(
+        self: &Arc<Self>,
+        plugin_id: &str,
+        pos: Vector2<i32>,
+    ) -> bool {
+        let (removed, last_for_chunk) = {
+            let mut tickets = self
+                .plugin_chunk_tickets
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let Some(holders) = tickets.get_mut(&pos) else {
+                return false;
+            };
+            let removed = holders.remove(plugin_id);
+            let now_empty = holders.is_empty();
+            if now_empty {
+                tickets.remove(&pos);
+            }
+            (removed, removed && now_empty)
+        };
+        if last_for_chunk {
+            let mut chunk_loading = self
+                .level
+                .chunk_loading
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            chunk_loading.remove_force_ticket(pos);
+            chunk_loading.send_change();
+            drop(chunk_loading);
+            self.update_active_chunks();
+        }
+        removed
+    }
+
+    /// Releases every chunk ticket held by `plugin_id` on this world.
+    pub fn remove_all_plugin_chunk_tickets(self: &Arc<Self>, plugin_id: &str) {
+        let released: Vec<Vector2<i32>> = {
+            let mut tickets = self
+                .plugin_chunk_tickets
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut empty_positions = Vec::new();
+            for (&pos, holders) in &mut *tickets {
+                if holders.remove(plugin_id) && holders.is_empty() {
+                    empty_positions.push(pos);
+                }
+            }
+            for pos in &empty_positions {
+                tickets.remove(pos);
+            }
+            empty_positions
+        };
+        if !released.is_empty() {
+            let mut chunk_loading = self
+                .level
+                .chunk_loading
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            for pos in released {
+                chunk_loading.remove_force_ticket(pos);
+            }
+            chunk_loading.send_change();
+            drop(chunk_loading);
+            self.update_active_chunks();
+        }
+    }
+
+    /// Returns all chunk coordinates currently ticketed by `plugin_id`.
+    #[must_use]
+    pub fn get_plugin_chunk_tickets(&self, plugin_id: &str) -> Vec<Vector2<i32>> {
+        let tickets = self
+            .plugin_chunk_tickets
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        tickets
+            .iter()
+            .filter_map(|(&pos, holders)| holders.contains(plugin_id).then_some(pos))
+            .collect()
     }
 
     async fn save_forced_chunks(&self) {

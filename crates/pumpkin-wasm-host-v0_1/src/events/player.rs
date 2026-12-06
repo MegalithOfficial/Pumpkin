@@ -2297,7 +2297,7 @@ impl ToFromWasmEvent for PlayerInputEvent {
             .expect("failed to add player resource");
         Event::PlayerInputEvent(PlayerInputEventData {
             player,
-            input: self.input.clone(),
+            input: format!("{:b}", self.input.to_bitmask()),
             cancelled: self.cancelled,
         })
     }
@@ -2306,17 +2306,24 @@ impl ToFromWasmEvent for PlayerInputEvent {
         cleanup_event(&event, state);
         if let Event::PlayerInputEvent(data) = event {
             self.cancelled = data.cancelled;
-            self.input = data.input;
+            if let Ok(mask) = i8::from_str_radix(&data.input, 2) {
+                self.input =
+                    pumpkin_core::plugin::api::events::player::player_input::PlayerInput::from_bitmask(mask);
+            }
         }
     }
 
     fn from_wasm_event(event: Event, state: &mut PluginHostState) -> Self {
         match event {
-            Event::PlayerInputEvent(data) => Self {
-                player: consume_player(state, &data.player),
-                input: data.input,
-                cancelled: data.cancelled,
-            },
+            Event::PlayerInputEvent(data) => {
+                let mask = i8::from_str_radix(&data.input, 2).unwrap_or(0);
+                Self {
+                    player: consume_player(state, &data.player),
+                    input:
+                        pumpkin_core::plugin::api::events::player::player_input::PlayerInput::from_bitmask(mask),
+                    cancelled: data.cancelled,
+                }
+            }
             _ => panic!("unexpected event type"),
         }
     }

@@ -27,6 +27,21 @@ interface %world {
         saddle,
     }
 
+    /// 90-degree clockwise block state rotations around the Y axis.
+    enum block-rotation {
+        none,
+        clockwise-90,
+        clockwise-180,
+        counterclockwise-90,
+    }
+
+    /// Block state mirroring axes.
+    enum block-mirror {
+        none,
+        left-right,
+        front-back,
+    }
+
     /// Defines how a block reacts when pushed by a piston.
     enum piston-behavior {
         /// Normal behavior; the block can be pushed and pulled.
@@ -561,6 +576,9 @@ interface %world {
         get-pickup-delay: func() -> option<u32>;
         /// If this entity is a dropped item entity, sets its pickup delay in ticks.
         set-pickup-delay: func(ticks: u8) -> bool;
+
+        /// Returns the UUIDs of all players currently tracking (seeing) this entity.
+        get-tracked-by: func() -> list<uuid>;
     }
 
     /// Represents a living entity with health, combat stats, attributes, and equipment (mobs, players, armor stands).
@@ -957,14 +975,37 @@ interface %world {
         /// Returns the coordinates `(x, z)` of all force-loaded chunks in this world.
         get-force-loaded-chunks: func() -> list<tuple<s32, s32>>;
 
+        /// Adds a plugin-scoped chunk ticket keeping `(x, z)` loaded until this plugin removes it or unloads.
+        /// Returns `true` if a new ticket was added for this plugin.
+        add-plugin-chunk-ticket: func(x: s32, z: s32) -> bool;
+
+        /// Removes this plugin's chunk ticket for `(x, z)`.
+        /// Returns `true` if this plugin held a ticket for `(x, z)`.
+        remove-plugin-chunk-ticket: func(x: s32, z: s32) -> bool;
+
+        /// Returns all chunk coordinates `(x, z)` currently ticketed by this plugin in this world.
+        get-plugin-chunk-tickets: func() -> list<tuple<s32, s32>>;
+
         /// Gets the block state ID at the specified position.
         get-block-state-id: func(pos: block-pos) -> u16;
+
+        /// Gets block state IDs for a batch of positions in a single host call.
+        get-blocks-batch: func(positions: list<block-pos>) -> list<u16>;
 
         /// Gets detailed block state information at the specified position.
         get-block-state: func(pos: block-pos) -> block-state;
 
         /// Sets the block state at the specified position.
         set-block-state: async func(pos: block-pos, state: u16, update-flags: block-flags);
+
+        /// Sets multiple block states in a single host call.
+        set-blocks-batch: async func(blocks: list<tuple<block-pos, u16>>, update-flags: block-flags);
+
+        /// Rotates a block state ID by the given 90-degree rotation.
+        rotate-block-state: func(state-id: u16, rotation: block-rotation) -> u16;
+
+        /// Mirrors a block state ID across the given axis.
+        mirror-block-state: func(state-id: u16, mirror: block-mirror) -> u16;
 
         /// Breaks the block at the specified position, playing break particles/sounds and optionally dropping its loot.
         break-block: async func(pos: block-pos, drop-items: bool, update-flags: block-flags) -> bool;

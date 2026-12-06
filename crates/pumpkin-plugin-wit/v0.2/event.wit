@@ -1291,9 +1291,20 @@ interface event {
         cancelled: bool
     }
 
+    /// Typed player movement and action input flags.
+    record player-input {
+        forward: bool,
+        backward: bool,
+        left: bool,
+        right: bool,
+        jump: bool,
+        sneak: bool,
+        sprint: bool,
+    }
+
     record player-input-event {
         player: player,
-        input: string,
+        input: player-input,
         cancelled: bool
     }
 

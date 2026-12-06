@@ -9,15 +9,16 @@ use pumpkin_util::math::vector3::Vector3;
 use crate::{
     pumpkin::plugin::{
         display::{
-            BillboardMode, BlockDisplayEntity, DisplayEntity, DisplayTransformation, Host,
-            HostBlockDisplayEntity, HostDisplayEntity, HostInteractionEntity,
-            HostItemDisplayEntity, HostTextDisplayEntity, InteractionEntity, ItemDisplayEntity,
-            ItemDisplayMode, Quaternionf, TextAlignment, TextDisplayEntity, Vector3f,
+            BillboardMode, BlockDisplayEntity, DisplayEntity, DisplayMoveUpdate,
+            DisplayTransformation, Host, HostBlockDisplayEntity, HostDisplayEntity,
+            HostInteractionEntity, HostItemDisplayEntity, HostTextDisplayEntity, InteractionEntity,
+            ItemDisplayEntity, ItemDisplayMode, Quaternionf, TextAlignment, TextDisplayEntity,
+            Vector3f,
         },
         item_stack::ItemStack as WitHostItemStack,
         text::TextComponent,
         uuid::Uuid,
-        world::Entity,
+        world::{Entity, World},
     },
     uuid::UuidExt,
 };
@@ -27,7 +28,72 @@ use pumpkin_core::entity::decoration::display::{
 };
 use pumpkin_wasm_host_common::state::PluginHostState;
 
-impl Host for PluginHostState {}
+impl Host for PluginHostState {
+    fn batch_update_displays(
+        &mut self,
+        target_world: Resource<World>,
+        updates: Vec<DisplayMoveUpdate>,
+    ) -> wasmtime::Result<u32> {
+        let world = self.get(&target_world)?.clone();
+        let mut updated = 0u32;
+        for update in updates {
+            let Some(entity) = world.get_entity_by_id(update.entity_id) else {
+                continue;
+            };
+            let Some(display) = get_display_entity(entity.as_ref()) else {
+                continue;
+            };
+            if let Some(pos) = update.position {
+                entity.teleport(
+                    Vector3::new(pos.0, pos.1, pos.2),
+                    update.yaw,
+                    update.pitch,
+                    world.clone(),
+                );
+            } else if update.yaw.is_some() || update.pitch.is_some() {
+                let inner = entity.get_entity();
+                let yaw = update.yaw.unwrap_or_else(|| inner.yaw.load());
+                let pitch = update.pitch.unwrap_or_else(|| inner.pitch.load());
+                inner.set_rotation(yaw, pitch);
+            }
+            if let Some(transformation) = update.transformation {
+                display.set_translation(Vector3::new(
+                    transformation.translation.x,
+                    transformation.translation.y,
+                    transformation.translation.z,
+                ));
+                display.set_scale(Vector3::new(
+                    transformation.scale.x,
+                    transformation.scale.y,
+                    transformation.scale.z,
+                ));
+                display.set_left_rotation([
+                    transformation.left_rotation.x,
+                    transformation.left_rotation.y,
+                    transformation.left_rotation.z,
+                    transformation.left_rotation.w,
+                ]);
+                display.set_right_rotation([
+                    transformation.right_rotation.x,
+                    transformation.right_rotation.y,
+                    transformation.right_rotation.z,
+                    transformation.right_rotation.w,
+                ]);
+            }
+            if let Some(duration) = update.interpolation_duration {
+                display.set_interpolation_duration(duration);
+            }
+            if let Some(start) = update.interpolation_start {
+                display.set_interpolation_start_delta_ticks(start);
+            }
+            if let Some(duration) = update.teleport_duration {
+                display.set_teleport_duration(duration);
+            }
+            updated = updated.saturating_add(1);
+        }
+        Ok(updated)
+    }
+}
 
 const fn map_billboard_mode(mode: u8) -> BillboardMode {
     match mode {
