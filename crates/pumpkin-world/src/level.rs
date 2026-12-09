@@ -227,6 +227,7 @@ impl Level {
         root_folder: PathBuf,
         world_gen: Arc<WorldGenerator>,
     ) -> Arc<Self> {
+        crate::chunk::io::init_io_pool(level_config.chunk_io_threads);
         let dimension = world_gen.dimension();
         let seed = Seed(world_gen.seed());
         let dim_min_y = dimension.min_y;
