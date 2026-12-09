@@ -175,6 +175,11 @@ pub trait CustomChunkGenerator: Send + Sync {
     fn structure_biome(&self, _x: i32, _y: i32, _z: i32) -> Option<&'static Biome> {
         None
     }
+
+    /// Raw ID of the biome this generator puts at block `(x, y, z)`, for biome searches.
+    fn biome_id_at(&self, _x: i32, _y: i32, _z: i32) -> Option<u8> {
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

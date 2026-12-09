@@ -2489,12 +2489,7 @@ impl CustomChunkGenerator for SyncWasmWorldgen {
         .and_then(|y| i32::try_from(y).ok())
     }
 
-    fn structure_biome(
-        &self,
-        x: i32,
-        y: i32,
-        z: i32,
-    ) -> Option<&'static pumpkin_data::chunk::Biome> {
+    fn biome_id_at(&self, x: i32, y: i32, z: i32) -> Option<u8> {
         self.query("structure_biome", WORKER_QUERY_FUEL_BUDGET, |worker| {
             worker
                 .exports
@@ -2505,13 +2500,19 @@ impl CustomChunkGenerator for SyncWasmWorldgen {
         })
         .flatten()
         .and_then(|id| u8::try_from(id).ok())
-        .and_then(|id| {
-            pumpkin_data::biome::Biome::from_id(id).or_else(|| {
-                // No vanilla structure lists a plugin biome or the void, so this keeps them
-                // out instead of checking the vanilla biome there.
-                pumpkin_world::biome::custom::name(id)
-                    .map(|_| &pumpkin_data::biome::Biome::THE_VOID)
-            })
+        .filter(|&id| is_known_biome_id(id))
+    }
+
+    fn structure_biome(
+        &self,
+        x: i32,
+        y: i32,
+        z: i32,
+    ) -> Option<&'static pumpkin_data::chunk::Biome> {
+        // No vanilla structure lists the void, which keeps them out of unbound plugin biomes.
+        self.biome_id_at(x, y, z).map(|id| {
+            pumpkin_world::biome::worldgen_biome(id)
+                .unwrap_or(&pumpkin_data::biome::Biome::THE_VOID)
         })
     }
 
