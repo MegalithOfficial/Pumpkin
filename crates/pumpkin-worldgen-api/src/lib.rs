@@ -74,6 +74,8 @@ pub mod sys {
         ) -> i32;
         pub safe fn sample_vanilla_biome_id(x: i32, y: i32, z: i32) -> i32;
         pub safe fn sample_vanilla_height(x: i32, z: i32) -> i64;
+        pub fn sample_vanilla_heightmap(out: *mut i32) -> i32;
+        pub fn sample_vanilla_climate_grid(out: *mut super::ClimatePoint, cap: usize) -> i32;
 
         pub safe fn get_block_state_id(x: i32, y: i32, z: i32) -> i32;
         pub safe fn set_block_state_id(x: i32, y: i32, z: i32, state_id: u32);
@@ -149,6 +151,7 @@ pub mod sys {
 
         pub safe fn has_neighbor_access() -> i32;
         pub safe fn get_neighbor_block(dx: i32, y: i32, dz: i32) -> i32;
+        pub safe fn get_neighbor_top_y(dx: i32, dz: i32, kind: i32) -> i32;
         pub safe fn set_neighbor_block(dx: i32, y: i32, dz: i32, state_id: u32);
         pub safe fn set_neighbor_blocks_batch(
             entries: *const super::NeighborBlockEntry,
@@ -193,6 +196,18 @@ pub enum HeightmapKind {
     MotionBlocking = 2,
     /// Highest solid or liquid block, skipping leaves.
     MotionBlockingNoLeaves = 3,
+}
+
+/// Vanilla's multi-noise climate parameters at one biome cell, unquantized.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ClimatePoint {
+    pub temperature: f32,
+    pub humidity: f32,
+    pub continentalness: f32,
+    pub erosion: f32,
+    pub depth: f32,
+    pub weirdness: f32,
 }
 
 /// A vanilla decoration step, in the order they run.
@@ -500,6 +515,28 @@ impl WorldgenChunkBuffer {
         i32::try_from(sys::sample_vanilla_height(x, z)).ok()
     }
 
+    /// [`sample_vanilla_height`](Self::sample_vanilla_height) for every column of this chunk,
+    /// indexed `x * 16 + z`, if a vanilla generator is attached.
+    #[must_use]
+    pub fn sample_vanilla_heightmap(&self) -> Option<[i32; 256]> {
+        let mut out = [0i32; 256];
+        // SAFETY: `out` holds the 256 values the host writes.
+        let count = unsafe { sys::sample_vanilla_heightmap(out.as_mut_ptr()) };
+        (count == 256).then_some(out)
+    }
+
+    /// Vanilla's climate at every biome cell (4x4x4 blocks) of this chunk, indexed like
+    /// [`get_biomes_grid`](Self::get_biomes_grid). Empty without a vanilla generator.
+    #[must_use]
+    pub fn sample_vanilla_climate_grid(&self) -> Vec<ClimatePoint> {
+        let cells = (self.get_height() / 4) as usize * 16;
+        let mut out = vec![ClimatePoint::default(); cells];
+        // SAFETY: `out` has room for `out.len()` points.
+        let count = unsafe { sys::sample_vanilla_climate_grid(out.as_mut_ptr(), out.len()) };
+        out.truncate(usize::try_from(count).unwrap_or(0));
+        out
+    }
+
     pub fn set_block_state_id(&self, x: u8, y: i32, z: u8, state_id: u16) {
         sys::set_block_state_id(i32::from(x), y, i32::from(z), u32::from(state_id));
     }
@@ -766,6 +803,14 @@ impl WorldgenChunkBuffer {
     #[must_use]
     pub fn get_neighbor_block(&self, dx: i32, y: i32, dz: i32) -> u16 {
         optional_state(sys::get_neighbor_block(dx, y, dz)).unwrap_or(0)
+    }
+
+    /// [`get_top_y_by_kind`](Self::get_top_y_by_kind) at `(dx, dz)` from the center chunk's
+    /// origin (`dx`, `dz` in `-16..32`), or `None` outside the region this phase can read.
+    #[must_use]
+    pub fn get_neighbor_top_y(&self, dx: i32, dz: i32, kind: HeightmapKind) -> Option<i32> {
+        let y = sys::get_neighbor_top_y(dx, dz, kind as i32);
+        (y != i32::MIN).then_some(y)
     }
 
     pub fn set_neighbor_block(&self, dx: i32, y: i32, dz: i32, state_id: u16) {
