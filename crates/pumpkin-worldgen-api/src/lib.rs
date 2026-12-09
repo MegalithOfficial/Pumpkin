@@ -62,6 +62,7 @@ pub mod sys {
         pub safe fn get_sea_level() -> i32;
         pub fn get_dimension(out: *mut u8, cap: usize) -> i32;
         pub safe fn run_vanilla() -> i32;
+        pub safe fn run_vanilla_feature_steps(step_mask: u32) -> i32;
         pub safe fn sample_vanilla_biome_id(x: i32, y: i32, z: i32) -> i32;
         pub safe fn sample_vanilla_height(x: i32, z: i32) -> i64;
 
@@ -183,6 +184,23 @@ pub enum HeightmapKind {
     MotionBlocking = 2,
     /// Highest solid or liquid block, skipping leaves.
     MotionBlockingNoLeaves = 3,
+}
+
+/// A vanilla decoration step, in the order they run.
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FeatureStep {
+    RawGeneration = 0,
+    Lakes = 1,
+    LocalModifications = 2,
+    UndergroundStructures = 3,
+    SurfaceStructures = 4,
+    Strongholds = 5,
+    UndergroundOres = 6,
+    UndergroundDecoration = 7,
+    FluidSprings = 8,
+    VegetalDecoration = 9,
+    TopLayerModification = 10,
 }
 
 /// 90-degree step rotation around the vertical Y axis.
@@ -411,6 +429,18 @@ impl WorldgenChunkBuffer {
     )]
     pub fn run_vanilla(&self) -> bool {
         sys::run_vanilla() != 0
+    }
+
+    /// Like [`run_vanilla`](Self::run_vanilla) during the `features` phase, but only places the
+    /// features of `steps`. Structures are still placed in every step. Returns `false` outside
+    /// `features` or once vanilla ran. What it placed stays if the worker traps later.
+    #[expect(
+        clippy::must_use_candidate,
+        reason = "callers usually run vanilla for its effect"
+    )]
+    pub fn run_vanilla_feature_steps(&self, steps: &[FeatureStep]) -> bool {
+        let mask = steps.iter().fold(0, |mask, &step| mask | 1 << step as u32);
+        sys::run_vanilla_feature_steps(mask) != 0
     }
 
     /// Vanilla biome ID at world coordinates `(x, y, z)`, if a vanilla generator is attached.
