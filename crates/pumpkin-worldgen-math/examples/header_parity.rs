@@ -1,6 +1,6 @@
 //! Prints results as `name hex-bits` lines over the fixed input set of
 //! `crates/pumpkin-worldgen-api/tests/header_parity/parity.c`, which prints the same lines
-//! from the C header. `.github/scripts/worldgen_math_parity.sh` diffs the two.
+//! from the C header. `.github/scripts/worldgen_header_parity.sh` diffs the two.
 
 use std::io::{self, BufWriter, Write};
 

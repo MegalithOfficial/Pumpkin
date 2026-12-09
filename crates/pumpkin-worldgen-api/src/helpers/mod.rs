@@ -2,6 +2,9 @@
 //!
 //! All helpers in this module run purely in guest code on top of the existing bulk C ABI
 //! (`set_section_blocks`, `set_column_blocks`, `set_blocks_batch`, `set_neighbor_blocks_batch`).
+//!
+//! C workers get the same helpers from `include/pumpkin_worldgen_helpers.h`, except
+//! [`ChunkColumnCache`] and [`define_blocks!`](crate::define_blocks), which are Rust-only.
 
 pub mod biome_blend;
 pub mod cache;

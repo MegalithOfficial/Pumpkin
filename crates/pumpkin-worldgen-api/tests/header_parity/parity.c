@@ -1,8 +1,7 @@
 /*
  * Prints pumpkin_worldgen_math.h results as "name hex-bits" lines over a fixed input set.
  * The pumpkin-worldgen-math example `header_parity` prints the same lines from Rust, and
- * .github/scripts/worldgen_math_parity.sh diffs the two for native and wasm32 builds.
- * Builds hosted (main writes to stdout) or freestanding on wasm32 (exports the buffer).
+ * .github/scripts/worldgen_header_parity.sh diffs the two for native and wasm32 builds.
  */
 #include "pumpkin_worldgen_math.h"
 
@@ -13,29 +12,7 @@
 
 #define SAMPLES 2000u
 
-static char out[1u << 22];
-static uint32_t len;
-
-static void put_char(char c) {
-    out[len++] = c;
-}
-
-static void line(const char *name, uint64_t value) {
-    static const char HEX[] = "0123456789abcdef";
-    while (*name) put_char(*name++);
-    put_char(' ');
-    for (int shift = 60; shift >= 0; shift -= 4) {
-        put_char(HEX[(value >> shift) & 15u]);
-    }
-    put_char('\n');
-}
-
-static uint64_t f64_bits(double d) {
-    union { double d; uint64_t u; } v;
-    if (d != d) return UINT64_C(0x7FF8000000000000);
-    v.d = d;
-    return v.u;
-}
+#include "driver.h"
 
 static uint64_t f32_bits(float f) {
     union { float f; uint32_t u; } v;
@@ -108,21 +85,3 @@ static void run(void) {
         line("smooth_union", f64_bits(pumpkin_sd_smooth_union(x, y, u * 2.0)));
     }
 }
-
-#if defined(__wasm__) && !defined(__wasi__)
-__attribute__((export_name("parity_run"))) const char *parity_run(void) {
-    run();
-    return out;
-}
-
-__attribute__((export_name("parity_len"))) uint32_t parity_len(void) {
-    return len;
-}
-#else
-#include <stdio.h>
-
-int main(void) {
-    run();
-    return fwrite(out, 1, len, stdout) == len ? 0 : 1;
-}
-#endif

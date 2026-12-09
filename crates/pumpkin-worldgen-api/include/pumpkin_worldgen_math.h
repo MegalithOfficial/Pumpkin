@@ -557,6 +557,161 @@ static inline double pumpkin_sd_smooth_union(double d1, double d2, double k) {
     return d - 0.25 * (overlap / k) * overlap;
 }
 
+static inline double pumpkin_vec3_dot(pumpkin_vec3 a, pumpkin_vec3 b) {
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+static inline double pumpkin_vec3_length(pumpkin_vec3 v) {
+    return pumpkin_hypot(pumpkin_hypot(v.x, v.y), v.z);
+}
+
+static inline pumpkin_vec3 pumpkin_vec3_sub(pumpkin_vec3 a, pumpkin_vec3 b) {
+    pumpkin_vec3 r;
+    r.x = a.x - b.x;
+    r.y = a.y - b.y;
+    r.z = a.z - b.z;
+    return r;
+}
+
+static inline pumpkin_vec3 pumpkin_vec3_scale(pumpkin_vec3 v, double s) {
+    pumpkin_vec3 r;
+    r.x = v.x * s;
+    r.y = v.y * s;
+    r.z = v.z * s;
+    return r;
+}
+
+static inline int pumpkin_isnormal(double x) {
+    double a = PUMPKIN_FABS(x);
+    return a >= DBL_MIN && a <= DBL_MAX;
+}
+
+/* x = m * 2^e with m in [0.5, 1), for finite nonzero x. */
+static inline double pumpkin_frexp(double x, int *e) {
+    int scale = 0;
+    double a = PUMPKIN_FABS(x);
+    if (a < DBL_MIN) {
+        a *= pumpkin_pow2i(54);
+        scale = -54;
+    }
+    union {
+        double d;
+        uint64_t u;
+    } v;
+    v.d = a;
+    *e = (int)((v.u >> 52) & 0x7FFu) - 1022 + scale;
+    v.u = (v.u & UINT64_C(0x800FFFFFFFFFFFFF)) | UINT64_C(0x3FE0000000000000);
+    return v.d;
+}
+
+/* Approximate signed distance to an axis-aligned ellipsoid with radii r (NaN unless all > 0). */
+static inline double pumpkin_sd_ellipsoid(pumpkin_vec3 p, pumpkin_vec3 r) {
+    if (!(r.x > 0.0 && r.y > 0.0 && r.z > 0.0)) {
+        union {
+            uint64_t u;
+            double d;
+        } nan;
+        nan.u = UINT64_C(0x7FF8000000000000);
+        return nan.d;
+    }
+    p.x = PUMPKIN_FABS(p.x);
+    p.y = PUMPKIN_FABS(p.y);
+    p.z = PUMPKIN_FABS(p.z);
+    if (p.x == 0.0 && p.y == 0.0 && p.z == 0.0) {
+        return -pumpkin_fmin(pumpkin_fmin(r.x, r.y), r.z);
+    }
+    pumpkin_vec3 q = {p.x / r.x, p.y / r.y, p.z / r.z};
+    pumpkin_vec3 q2 = {q.x / r.x, q.y / r.y, q.z / r.z};
+    double k0 = pumpkin_vec3_length(q);
+    double k1 = pumpkin_vec3_length(q2);
+    if (pumpkin_isnormal(k0) && pumpkin_isnormal(k1)) {
+        return (k0 / k1) * (k0 - 1.0);
+    }
+
+    /* The estimate is the distance to the supporting plane with normal p / r^2. When a squared
+     * inverse radius leaves the double range, rebuild that direction from split exponents. */
+    double pc[3] = {p.x, p.y, p.z};
+    double rc[3] = {r.x, r.y, r.z};
+    double mant[3];
+    int exps[3];
+    int max_exp = 0;
+    int have_max = 0;
+    for (int i = 0; i < 3; ++i) {
+        if (pc[i] == 0.0) {
+            mant[i] = 0.0;
+            exps[i] = 0;
+            continue;
+        }
+        int ep;
+        int er;
+        double mp = pumpkin_frexp(pc[i], &ep);
+        double mr = pumpkin_frexp(rc[i], &er);
+        mant[i] = mp / (mr * mr);
+        exps[i] = ep - 2 * er;
+        if (!have_max || exps[i] > max_exp) {
+            max_exp = exps[i];
+            have_max = 1;
+        }
+    }
+    double nc[3];
+    for (int i = 0; i < 3; ++i) {
+        int k = exps[i] - max_exp;
+        nc[i] = mant[i] == 0.0 ? 0.0 : mant[i] * pumpkin_pow2i(k < -1080 ? -1080 : k);
+    }
+    pumpkin_vec3 normal = {nc[0], nc[1], nc[2]};
+    pumpkin_vec3 unit = pumpkin_vec3_scale(normal, 1.0 / pumpkin_vec3_length(normal));
+    pumpkin_vec3 extent = {r.x * unit.x, r.y * unit.y, r.z * unit.z};
+    return pumpkin_vec3_dot(p, unit) - pumpkin_vec3_length(extent);
+}
+
+static inline double pumpkin_segment_parameter(pumpkin_vec3 offset, pumpkin_vec3 segment) {
+    double scale = pumpkin_fmax(
+        pumpkin_fmax(PUMPKIN_FABS(segment.x), PUMPKIN_FABS(segment.y)), PUMPKIN_FABS(segment.z)
+    );
+    if (scale == 0.0) {
+        return 0.0;
+    }
+    pumpkin_vec3 direction = {segment.x / scale, segment.y / scale, segment.z / scale};
+    double t = (pumpkin_vec3_dot(offset, direction) / pumpkin_vec3_dot(direction, direction)) / scale;
+    return pumpkin_clamp_f64(t, 0.0, 1.0);
+}
+
+/* Signed distance to a capsule segment from a to b with radius. */
+static inline double pumpkin_sd_capsule(pumpkin_vec3 p, pumpkin_vec3 a, pumpkin_vec3 b,
+                                        double radius) {
+    pumpkin_vec3 pa = pumpkin_vec3_sub(p, a);
+    pumpkin_vec3 ba = pumpkin_vec3_sub(b, a);
+    double h = pumpkin_segment_parameter(pa, ba);
+    if (h == 1.0) {
+        return pumpkin_vec3_length(pumpkin_vec3_sub(p, b)) - radius;
+    }
+    return pumpkin_vec3_length(pumpkin_vec3_sub(pa, pumpkin_vec3_scale(ba, h))) - radius;
+}
+
+/* Heightmaps (indexed x * 16 + z). */
+
+static inline double pumpkin__heightmap_first_difference(const int32_t heights[256], size_t i,
+                                                         size_t fixed, int along_x) {
+#define PUMPKIN__H(k) ((double)heights[along_x ? (k) * 16u + fixed : fixed * 16u + (k)])
+    if (i == 0u) {
+        return -1.5 * PUMPKIN__H(0u) + 2.0 * PUMPKIN__H(1u) - 0.5 * PUMPKIN__H(2u);
+    }
+    if (i == 15u) {
+        return 1.5 * PUMPKIN__H(15u) - 2.0 * PUMPKIN__H(14u) + 0.5 * PUMPKIN__H(13u);
+    }
+    return (PUMPKIN__H(i + 1u) - PUMPKIN__H(i - 1u)) * 0.5;
+#undef PUMPKIN__H
+}
+
+/* Slope magnitude sqrt((dh/dx)^2 + (dh/dz)^2) at (x, z), x and z clamped to 0..15. */
+static inline double pumpkin_heightmap_slope(const int32_t heights[256], size_t x, size_t z) {
+    if (x > 15u) x = 15u;
+    if (z > 15u) z = 15u;
+    double dx = pumpkin__heightmap_first_difference(heights, x, z, 1);
+    double dz = pumpkin__heightmap_first_difference(heights, z, x, 0);
+    return pumpkin_hypot(dx, dz);
+}
+
 #ifdef __cplusplus
 }
 #endif
