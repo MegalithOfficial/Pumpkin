@@ -486,6 +486,24 @@ impl pumpkin::plugin::server::HostServer for PluginHostState {
             .and_then(|raw| u8::try_from(raw).ok()))
     }
 
+    fn set_custom_biome_features(
+        &mut self,
+        _rep: Resource<Server>,
+        id: String,
+        features_from: String,
+    ) -> wasmtime::Result<Result<(), String>> {
+        let Some(raw_id) = pumpkin_world::biome::custom::id(&id) else {
+            return Ok(Err(format!("{id} is not a registered custom biome")));
+        };
+        let Some(biome) = pumpkin_world::biome::id_by_name(&features_from)
+            .and_then(pumpkin_data::chunk::Biome::from_id)
+        else {
+            return Ok(Err(format!("{features_from} is not a vanilla biome")));
+        };
+        pumpkin_world::biome::custom::set_features_from(raw_id, biome);
+        Ok(Ok(()))
+    }
+
     fn set_server_links(
         &mut self,
         _rep: Resource<Server>,

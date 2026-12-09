@@ -6945,7 +6945,7 @@ impl World {
                     (position.0.z & 15) as usize,
                 )
                 .unwrap_or(0);
-            Biome::from_id(id).unwrap_or(&Biome::PLAINS)
+            pumpkin_world::biome::worldgen_biome(id).unwrap_or(&Biome::PLAINS)
         } else {
             &Biome::PLAINS
         }
