@@ -10,58 +10,28 @@ use crate::{
     },
     pumpkin::plugin::event::{
         BellRingEvent as BellRingEventData, BlockBreakEvent as BlockBreakEventData,
-        BlockBrushEvent as BlockBrushEventData, BlockBurnEvent as BlockBurnEventData,
-        BlockCanBuildEvent as BlockCanBuildEventData, BlockCookEvent as BlockCookEventData,
-        BlockDamageAbortEvent as BlockDamageAbortEventData,
+        BlockBurnEvent as BlockBurnEventData, BlockCanBuildEvent as BlockCanBuildEventData,
         BlockDamageEvent as BlockDamageEventData, BlockDestroyEvent as BlockDestroyEventData,
         BlockDispenseArmorEvent as BlockDispenseArmorEventData,
-        BlockDispenseLootEvent as BlockDispenseLootEventData,
-        BlockDropItemEvent as BlockDropItemEventData, BlockExplodeEvent as BlockExplodeEventData,
         BlockFadeEvent as BlockFadeEventData, BlockFertilizeEvent as BlockFertilizeEventData,
         BlockFormEvent as BlockFormEventData, BlockFromToEvent as BlockFromToEventData,
         BlockGrowEvent as BlockGrowEventData, BlockIgniteEvent as BlockIgniteEventData,
-        BlockMultiPlaceEvent as BlockMultiPlaceEventData,
-        BlockPistonExtendEvent as BlockPistonExtendEventData,
-        BlockPistonRetractEvent as BlockPistonRetractEventData,
-        BlockPlaceEvent as BlockPlaceEventData, BlockReceiveGameEvent as BlockReceiveGameEventData,
+        BlockMultiPlaceEvent as BlockMultiPlaceEventData, BlockPlaceEvent as BlockPlaceEventData,
+        BlockReceiveGameEvent as BlockReceiveGameEventData,
         BlockShearEntityEvent as BlockShearEntityEventData,
-        CampfireStartEvent as CampfireStartEventData,
         CauldronLevelChangeEvent as CauldronLevelChangeEventData,
-        CrafterCraftEvent as CrafterCraftEventData,
         EntityBlockFormEvent as EntityBlockFormEventData,
-        VaultDisplayItemEvent as VaultDisplayItemEventData,
     },
 };
 use pumpkin_core::plugin::block::{
-    bell_ring::BellRingEvent,
-    block_break::BlockBreakEvent,
-    block_brush::BlockBrushEvent,
-    block_burn::BlockBurnEvent,
-    block_can_build::BlockCanBuildEvent,
-    block_cook::BlockCookEvent,
-    block_damage::BlockDamageEvent,
-    block_damage_abort::BlockDamageAbortEvent,
-    block_destroy::BlockDestroyEvent,
-    block_dispense_armor::BlockDispenseArmorEvent,
-    block_dispense_loot::BlockDispenseLootEvent,
-    block_drop_item::BlockDropItemEvent,
-    block_explode::BlockExplodeEvent,
-    block_fade::BlockFadeEvent,
-    block_fertilize::BlockFertilizeEvent,
-    block_form::BlockFormEvent,
-    block_from_to::BlockFromToEvent,
-    block_grow::BlockGrowEvent,
-    block_ignite::BlockIgniteEvent,
-    block_multi_place::BlockMultiPlaceEvent,
-    block_piston::{BlockPistonExtendEvent, BlockPistonRetractEvent},
-    block_place::BlockPlaceEvent,
-    block_receive_game::BlockReceiveGameEvent,
-    block_shear_entity::BlockShearEntityEvent,
-    campfire_start::CampfireStartEvent,
-    cauldron_level_change::CauldronLevelChangeEvent,
-    crafter_craft::CrafterCraftEvent,
-    entity_block_form::EntityBlockFormEvent,
-    vault_display_item::VaultDisplayItemEvent,
+    bell_ring::BellRingEvent, block_break::BlockBreakEvent, block_burn::BlockBurnEvent,
+    block_can_build::BlockCanBuildEvent, block_damage::BlockDamageEvent,
+    block_destroy::BlockDestroyEvent, block_dispense_armor::BlockDispenseArmorEvent,
+    block_fade::BlockFadeEvent, block_fertilize::BlockFertilizeEvent, block_form::BlockFormEvent,
+    block_from_to::BlockFromToEvent, block_grow::BlockGrowEvent, block_ignite::BlockIgniteEvent,
+    block_multi_place::BlockMultiPlaceEvent, block_place::BlockPlaceEvent,
+    block_receive_game::BlockReceiveGameEvent, block_shear_entity::BlockShearEntityEvent,
+    cauldron_level_change::CauldronLevelChangeEvent, entity_block_form::EntityBlockFormEvent,
 };
 
 impl ToFromWasmEvent for BlockBreakEvent {
@@ -400,114 +370,6 @@ impl ToFromWasmEvent for BlockFadeEvent {
     }
 }
 
-impl ToFromWasmEvent for BlockExplodeEvent {
-    type Wit = BlockExplodeEventData;
-
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
-        let target_world = state
-            .add(self.world.clone())
-            .expect("failed to add world resource");
-        Ok(Self::Wit {
-            target_world,
-            block_pos: to_wasm_block_position(self.block_pos),
-            yield_rate: self.yield_rate,
-            affected_blocks: self
-                .affected_blocks
-                .iter()
-                .copied()
-                .map(to_wasm_block_position)
-                .collect(),
-            cancelled: self.cancelled,
-        })
-    }
-
-    fn from_wasm_event(data: Self::Wit, state: &mut PluginHostState) -> wasmtime::Result<Self> {
-        Ok(Self {
-            world: consume_world(state, &data.target_world),
-            block_pos: from_wasm_block_position(data.block_pos),
-            yield_rate: data.yield_rate,
-            affected_blocks: data
-                .affected_blocks
-                .into_iter()
-                .map(from_wasm_block_position)
-                .collect(),
-            cancelled: data.cancelled,
-        })
-    }
-}
-
-impl ToFromWasmEvent for BlockPistonExtendEvent {
-    type Wit = BlockPistonExtendEventData;
-
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
-        let target_world = state
-            .add(self.world.clone())
-            .expect("failed to add world resource");
-        Ok(Self::Wit {
-            target_world,
-            block_pos: to_wasm_block_position(self.block_pos),
-            direction: self.direction.clone(),
-            blocks: self
-                .blocks
-                .iter()
-                .copied()
-                .map(to_wasm_block_position)
-                .collect(),
-            cancelled: self.cancelled,
-        })
-    }
-
-    fn from_wasm_event(data: Self::Wit, state: &mut PluginHostState) -> wasmtime::Result<Self> {
-        Ok(Self {
-            world: consume_world(state, &data.target_world),
-            block_pos: from_wasm_block_position(data.block_pos),
-            direction: data.direction,
-            blocks: data
-                .blocks
-                .into_iter()
-                .map(from_wasm_block_position)
-                .collect(),
-            cancelled: data.cancelled,
-        })
-    }
-}
-
-impl ToFromWasmEvent for BlockPistonRetractEvent {
-    type Wit = BlockPistonRetractEventData;
-
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
-        let target_world = state
-            .add(self.world.clone())
-            .expect("failed to add world resource");
-        Ok(Self::Wit {
-            target_world,
-            block_pos: to_wasm_block_position(self.block_pos),
-            direction: self.direction.clone(),
-            blocks: self
-                .blocks
-                .iter()
-                .copied()
-                .map(to_wasm_block_position)
-                .collect(),
-            cancelled: self.cancelled,
-        })
-    }
-
-    fn from_wasm_event(data: Self::Wit, state: &mut PluginHostState) -> wasmtime::Result<Self> {
-        Ok(Self {
-            world: consume_world(state, &data.target_world),
-            block_pos: from_wasm_block_position(data.block_pos),
-            direction: data.direction,
-            blocks: data
-                .blocks
-                .into_iter()
-                .map(from_wasm_block_position)
-                .collect(),
-            cancelled: data.cancelled,
-        })
-    }
-}
-
 impl ToFromWasmEvent for BellRingEvent {
     type Wit = BellRingEventData;
 
@@ -535,103 +397,6 @@ impl ToFromWasmEvent for BellRingEvent {
     }
 }
 
-impl ToFromWasmEvent for BlockBrushEvent {
-    type Wit = BlockBrushEventData;
-
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
-        let target_world = state
-            .add(self.world.clone())
-            .expect("failed to add world resource");
-        let player = state
-            .add(self.player.clone())
-            .expect("failed to add player resource");
-        let item = state
-            .add(Arc::new(Mutex::new(self.item.clone())))
-            .expect("failed to add item stack resource");
-        Ok(Self::Wit {
-            block_pos: to_wasm_block_position(self.block_pos),
-            target_world,
-            player,
-            item,
-            cancelled: self.cancelled,
-        })
-    }
-
-    fn apply_wasm_event(
-        &mut self,
-        data: Self::Wit,
-        state: &mut PluginHostState,
-    ) -> wasmtime::Result<()> {
-        data.cleanup_event(state);
-        self.cancelled = data.cancelled;
-        Ok(())
-    }
-}
-
-impl ToFromWasmEvent for BlockCookEvent {
-    type Wit = BlockCookEventData;
-
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
-        let target_world = state
-            .add(self.world.clone())
-            .expect("failed to add world resource");
-        let source = state
-            .add(Arc::new(Mutex::new(self.source.clone())))
-            .expect("failed to add item stack resource");
-        let result = state
-            .add(Arc::new(Mutex::new(self.result.clone())))
-            .expect("failed to add item stack resource");
-        Ok(Self::Wit {
-            block_pos: to_wasm_block_position(self.block_pos),
-            target_world,
-            source,
-            result,
-            cancelled: self.cancelled,
-        })
-    }
-
-    fn apply_wasm_event(
-        &mut self,
-        data: Self::Wit,
-        state: &mut PluginHostState,
-    ) -> wasmtime::Result<()> {
-        data.cleanup_event(state);
-        self.cancelled = data.cancelled;
-        Ok(())
-    }
-}
-
-impl ToFromWasmEvent for BlockDamageAbortEvent {
-    type Wit = BlockDamageAbortEventData;
-
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
-        let player = state
-            .add(self.player.clone())
-            .expect("failed to add player resource");
-        let target_world = state
-            .add(self.world.clone())
-            .expect("failed to add world resource");
-        let item_in_hand = state
-            .add(Arc::new(Mutex::new(self.item_in_hand.clone())))
-            .expect("failed to add item stack resource");
-        Ok(Self::Wit {
-            player,
-            block_pos: to_wasm_block_position(self.block_pos),
-            target_world,
-            item_in_hand,
-        })
-    }
-
-    fn apply_wasm_event(
-        &mut self,
-        data: Self::Wit,
-        state: &mut PluginHostState,
-    ) -> wasmtime::Result<()> {
-        data.cleanup_event(state);
-        Ok(())
-    }
-}
-
 impl ToFromWasmEvent for BlockDispenseArmorEvent {
     type Wit = BlockDispenseArmorEventData;
 
@@ -647,81 +412,6 @@ impl ToFromWasmEvent for BlockDispenseArmorEvent {
             target_world,
             target_entity_id: self.target.get_entity().entity_id,
             item,
-            cancelled: self.cancelled,
-        })
-    }
-
-    fn apply_wasm_event(
-        &mut self,
-        data: Self::Wit,
-        state: &mut PluginHostState,
-    ) -> wasmtime::Result<()> {
-        data.cleanup_event(state);
-        self.cancelled = data.cancelled;
-        Ok(())
-    }
-}
-
-impl ToFromWasmEvent for BlockDispenseLootEvent {
-    type Wit = BlockDispenseLootEventData;
-
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
-        let target_world = state
-            .add(self.world.clone())
-            .expect("failed to add world resource");
-        let items = self
-            .items
-            .iter()
-            .map(|i| {
-                state
-                    .add(Arc::new(Mutex::new(i.clone())))
-                    .expect("failed to add item stack resource")
-            })
-            .collect();
-        Ok(Self::Wit {
-            block_pos: to_wasm_block_position(self.block_pos),
-            target_world,
-            items,
-            cancelled: self.cancelled,
-        })
-    }
-
-    fn apply_wasm_event(
-        &mut self,
-        data: Self::Wit,
-        state: &mut PluginHostState,
-    ) -> wasmtime::Result<()> {
-        data.cleanup_event(state);
-        self.cancelled = data.cancelled;
-        Ok(())
-    }
-}
-
-impl ToFromWasmEvent for BlockDropItemEvent {
-    type Wit = BlockDropItemEventData;
-
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
-        let target_world = state
-            .add(self.world.clone())
-            .expect("failed to add world resource");
-        let player = self
-            .player
-            .as_ref()
-            .map(|p| state.add(p.clone()).expect("failed to add player resource"));
-        let items = self
-            .items
-            .iter()
-            .map(|i| {
-                state
-                    .add(Arc::new(Mutex::new(i.clone())))
-                    .expect("failed to add item stack resource")
-            })
-            .collect();
-        Ok(Self::Wit {
-            block_pos: to_wasm_block_position(self.block_pos),
-            target_world,
-            player,
-            items,
             cancelled: self.cancelled,
         })
     }
@@ -866,38 +556,6 @@ impl ToFromWasmEvent for BlockShearEntityEvent {
     }
 }
 
-impl ToFromWasmEvent for CampfireStartEvent {
-    type Wit = CampfireStartEventData;
-
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
-        let target_world = state
-            .add(self.world.clone())
-            .expect("failed to add world resource");
-        let item = state
-            .add(Arc::new(Mutex::new(self.item.clone())))
-            .expect("failed to add item stack resource");
-        Ok(Self::Wit {
-            block_pos: to_wasm_block_position(self.block_pos),
-            target_world,
-            item,
-            slot: self.slot,
-            cooking_time: self.cooking_time,
-            cancelled: self.cancelled,
-        })
-    }
-
-    fn apply_wasm_event(
-        &mut self,
-        data: Self::Wit,
-        state: &mut PluginHostState,
-    ) -> wasmtime::Result<()> {
-        data.cleanup_event(state);
-        self.cooking_time = data.cooking_time;
-        self.cancelled = data.cancelled;
-        Ok(())
-    }
-}
-
 impl ToFromWasmEvent for CauldronLevelChangeEvent {
     type Wit = CauldronLevelChangeEventData;
 
@@ -928,35 +586,6 @@ impl ToFromWasmEvent for CauldronLevelChangeEvent {
     }
 }
 
-impl ToFromWasmEvent for CrafterCraftEvent {
-    type Wit = CrafterCraftEventData;
-
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
-        let target_world = state
-            .add(self.world.clone())
-            .expect("failed to add world resource");
-        let result = state
-            .add(Arc::new(Mutex::new(self.result.clone())))
-            .expect("failed to add item stack resource");
-        Ok(Self::Wit {
-            block_pos: to_wasm_block_position(self.block_pos),
-            target_world,
-            result,
-            cancelled: self.cancelled,
-        })
-    }
-
-    fn apply_wasm_event(
-        &mut self,
-        data: Self::Wit,
-        state: &mut PluginHostState,
-    ) -> wasmtime::Result<()> {
-        data.cleanup_event(state);
-        self.cancelled = data.cancelled;
-        Ok(())
-    }
-}
-
 impl ToFromWasmEvent for EntityBlockFormEvent {
     type Wit = EntityBlockFormEventData;
 
@@ -980,35 +609,6 @@ impl ToFromWasmEvent for EntityBlockFormEvent {
     ) -> wasmtime::Result<()> {
         data.cleanup_event(state);
         self.new_state_id = BlockStateId::new_or_air(data.new_state_id);
-        self.cancelled = data.cancelled;
-        Ok(())
-    }
-}
-
-impl ToFromWasmEvent for VaultDisplayItemEvent {
-    type Wit = VaultDisplayItemEventData;
-
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
-        let target_world = state
-            .add(self.world.clone())
-            .expect("failed to add world resource");
-        let item = state
-            .add(Arc::new(Mutex::new(self.item.clone())))
-            .expect("failed to add item stack resource");
-        Ok(Self::Wit {
-            block_pos: to_wasm_block_position(self.block_pos),
-            target_world,
-            item,
-            cancelled: self.cancelled,
-        })
-    }
-
-    fn apply_wasm_event(
-        &mut self,
-        data: Self::Wit,
-        state: &mut PluginHostState,
-    ) -> wasmtime::Result<()> {
-        data.cleanup_event(state);
         self.cancelled = data.cancelled;
         Ok(())
     }

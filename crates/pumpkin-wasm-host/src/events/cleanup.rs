@@ -87,6 +87,19 @@ mod tests {
     use pumpkin_data::item_stack::ItemStack;
 
     #[test]
+    fn failed_list_allocation_releases_the_partial_list_and_prior_fields() {
+        let mut state = PluginHostState::new();
+        state.resource_table.set_max_capacity(2);
+        let event = PiglinBarterEvent::new(
+            1,
+            ItemStack::EMPTY.clone(),
+            vec![ItemStack::EMPTY.clone(); 2],
+        );
+        assert!(event.to_wasm_event(&mut state).is_err());
+        assert!(state.resource_table.is_empty());
+    }
+
+    #[test]
     fn cancel_only_writeback_releases_scalar_and_list_handles() -> wasmtime::Result<()> {
         let mut state = PluginHostState::new();
         let mut event = PiglinBarterEvent::new(

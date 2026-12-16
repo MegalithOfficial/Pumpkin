@@ -3065,6 +3065,7 @@ version = "0.3.0+26.4-26.70"
 dependencies = [
  "heck",
  "hex",
+ "proc-macro2",
  "quote",
  "serde",
  "serde_json",

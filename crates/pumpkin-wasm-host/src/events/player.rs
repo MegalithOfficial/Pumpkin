@@ -18,25 +18,18 @@ use crate::{
             InventoryCloseEvent as InventoryCloseEventData,
             PlayerAnimationEvent as PlayerAnimationEventData,
             PlayerChangedMainHandEvent as PlayerChangedMainHandEventData,
-            PlayerChatEvent as PlayerChatEventData,
-            PlayerCustomPayloadEvent as PlayerCustomPayloadEventData,
             PlayerEggThrowEvent as PlayerEggThrowEventData, PlayerFishEvent as PlayerFishEventData,
             PlayerFishState as WasmPlayerFishState,
             PlayerGamemodeChangeEvent as PlayerGamemodeChangeEventData,
-            PlayerHarvestBlockEvent as PlayerHarvestBlockEventData,
             PlayerInteractEntityEvent as PlayerInteractEntityEventData,
             PlayerInteractEvent as PlayerInteractEventData,
             PlayerInteractUnknownEntityEvent as PlayerInteractUnknownEntityEventData,
-            PlayerPortalEvent as PlayerPortalEventData,
             PlayerPreLoginEvent as PlayerPreLoginEventData,
-            PlayerSpawnChangeEvent as PlayerSpawnChangeEventData,
-            PlayerTakeLecternBookEvent as PlayerTakeLecternBookEventData,
         },
         uuid::Uuid as WitUuid,
     },
     uuid::UuidExt,
 };
-use bytes::Bytes;
 use pumpkin_core::plugin::player::{
     async_player_pre_login::AsyncPlayerPreLoginEvent,
     changed_main_hand::PlayerChangedMainHandEvent,
@@ -45,17 +38,11 @@ use pumpkin_core::plugin::player::{
     inventory_close::InventoryCloseEvent,
     inventory_interact::InventoryClickEvent,
     player_animation::{PlayerAnimationEvent, PlayerAnimationType},
-    player_chat::PlayerChatEvent,
-    player_custom_payload::PlayerCustomPayloadEvent,
     player_gamemode_change::PlayerGamemodeChangeEvent,
-    player_harvest_block::PlayerHarvestBlockEvent,
     player_interact_entity_event::PlayerInteractEntityEvent,
     player_interact_event::{InteractAction, PlayerInteractEvent},
     player_interact_unknown_entity_event::PlayerInteractUnknownEntityEvent,
-    player_portal::PlayerPortalEvent,
     player_pre_login::PlayerPreLoginEvent,
-    player_spawn_change::PlayerSpawnChangeEvent,
-    player_take_lectern_book::PlayerTakeLecternBookEvent,
 };
 
 const fn to_wasm_fish_state(state: PlayerFishState) -> WasmPlayerFishState {
@@ -151,44 +138,6 @@ impl ToFromWasmEvent for InventoryClickEvent {
     }
 }
 
-impl ToFromWasmEvent for PlayerChatEvent {
-    type Wit = PlayerChatEventData;
-
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
-        let player = state
-            .add(self.player.clone())
-            .expect("failed to add player resource");
-        let recipients = self
-            .recipients
-            .iter()
-            .cloned()
-            .map(|recipient| state.add(recipient).expect("failed to add player resource"))
-            .collect();
-
-        Ok(Self::Wit {
-            player,
-            message: self.message.clone(),
-            recipients,
-            signature: self.signature.clone(),
-            cancelled: self.cancelled,
-        })
-    }
-
-    fn from_wasm_event(data: Self::Wit, state: &mut PluginHostState) -> wasmtime::Result<Self> {
-        Ok(Self {
-            player: consume_player(state, &data.player),
-            message: data.message,
-            recipients: data
-                .recipients
-                .into_iter()
-                .map(|recipient| consume_player(state, &recipient))
-                .collect(),
-            signature: data.signature,
-            cancelled: data.cancelled,
-        })
-    }
-}
-
 impl ToFromWasmEvent for PlayerChangedMainHandEvent {
     type Wit = PlayerChangedMainHandEventData;
 
@@ -233,30 +182,6 @@ impl ToFromWasmEvent for PlayerGamemodeChangeEvent {
             previous_gamemode: from_wasm_game_mode(data.previous_gamemode),
             new_gamemode: from_wasm_game_mode(data.new_gamemode),
             cancelled: data.cancelled,
-        })
-    }
-}
-
-impl ToFromWasmEvent for PlayerCustomPayloadEvent {
-    type Wit = PlayerCustomPayloadEventData;
-
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
-        let player = state
-            .add(self.player.clone())
-            .expect("failed to add player resource");
-
-        Ok(Self::Wit {
-            player,
-            channel: self.channel.clone(),
-            data: self.data.to_vec(),
-        })
-    }
-
-    fn from_wasm_event(data: Self::Wit, state: &mut PluginHostState) -> wasmtime::Result<Self> {
-        Ok(Self {
-            player: consume_player(state, &data.player),
-            channel: data.channel,
-            data: Bytes::from(data.data),
         })
     }
 }
@@ -534,77 +459,6 @@ impl ToFromWasmEvent for PlayerAnimationEvent {
     }
 }
 
-impl ToFromWasmEvent for PlayerHarvestBlockEvent {
-    type Wit = PlayerHarvestBlockEventData;
-
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
-        let player = state
-            .add(self.player.clone())
-            .expect("failed to add player resource");
-        let harvested_items = self
-            .harvested_items
-            .iter()
-            .map(|i| {
-                state
-                    .add(Arc::new(Mutex::new(i.clone())))
-                    .expect("failed to add item stack resource")
-            })
-            .collect();
-        Ok(Self::Wit {
-            player,
-            block_pos: to_wasm_block_position(self.block_pos),
-            harvested_items,
-            cancelled: self.cancelled,
-        })
-    }
-
-    fn apply_wasm_event(
-        &mut self,
-        data: Self::Wit,
-        state: &mut PluginHostState,
-    ) -> wasmtime::Result<()> {
-        data.cleanup_event(state);
-        self.cancelled = data.cancelled;
-        Ok(())
-    }
-}
-
-impl ToFromWasmEvent for PlayerPortalEvent {
-    type Wit = PlayerPortalEventData;
-
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
-        let player = state
-            .add(self.player.clone())
-            .expect("failed to add player resource");
-        Ok(Self::Wit {
-            player,
-            from_pos: to_wasm_block_position(self.from_pos),
-            to_pos: self.to_pos.map(to_wasm_block_position),
-            cancelled: self.cancelled,
-        })
-    }
-
-    fn apply_wasm_event(
-        &mut self,
-        data: Self::Wit,
-        state: &mut PluginHostState,
-    ) -> wasmtime::Result<()> {
-        data.cleanup_event(state);
-        self.cancelled = data.cancelled;
-        self.to_pos = data.to_pos.map(from_wasm_block_position);
-        Ok(())
-    }
-
-    fn from_wasm_event(data: Self::Wit, state: &mut PluginHostState) -> wasmtime::Result<Self> {
-        Ok(Self {
-            player: consume_player(state, &data.player),
-            from_pos: from_wasm_block_position(data.from_pos),
-            to_pos: data.to_pos.map(from_wasm_block_position),
-            cancelled: data.cancelled,
-        })
-    }
-}
-
 impl ToFromWasmEvent for PlayerPreLoginEvent {
     type Wit = PlayerPreLoginEventData;
 
@@ -642,70 +496,5 @@ impl ToFromWasmEvent for PlayerPreLoginEvent {
             kick_message: consume_text_component(state, &data.kick_message),
             cancelled: data.cancelled,
         })
-    }
-}
-
-impl ToFromWasmEvent for PlayerSpawnChangeEvent {
-    type Wit = PlayerSpawnChangeEventData;
-
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
-        let player = state
-            .add(self.player.clone())
-            .expect("failed to add player resource");
-        Ok(Self::Wit {
-            player,
-            new_spawn: self.new_spawn.map(to_wasm_block_position),
-            forced: self.forced,
-            cancelled: self.cancelled,
-        })
-    }
-
-    fn apply_wasm_event(
-        &mut self,
-        data: Self::Wit,
-        state: &mut PluginHostState,
-    ) -> wasmtime::Result<()> {
-        data.cleanup_event(state);
-        self.cancelled = data.cancelled;
-        self.new_spawn = data.new_spawn.map(from_wasm_block_position);
-        Ok(())
-    }
-
-    fn from_wasm_event(data: Self::Wit, state: &mut PluginHostState) -> wasmtime::Result<Self> {
-        Ok(Self {
-            player: consume_player(state, &data.player),
-            new_spawn: data.new_spawn.map(from_wasm_block_position),
-            forced: data.forced,
-            cancelled: data.cancelled,
-        })
-    }
-}
-
-impl ToFromWasmEvent for PlayerTakeLecternBookEvent {
-    type Wit = PlayerTakeLecternBookEventData;
-
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
-        let player = state
-            .add(self.player.clone())
-            .expect("failed to add player resource");
-        let book = state
-            .add(Arc::new(Mutex::new(self.book.clone())))
-            .expect("failed to add item stack resource");
-        Ok(Self::Wit {
-            player,
-            block_pos: to_wasm_block_position(self.block_pos),
-            book,
-            cancelled: self.cancelled,
-        })
-    }
-
-    fn apply_wasm_event(
-        &mut self,
-        data: Self::Wit,
-        state: &mut PluginHostState,
-    ) -> wasmtime::Result<()> {
-        data.cleanup_event(state);
-        self.cancelled = data.cancelled;
-        Ok(())
     }
 }

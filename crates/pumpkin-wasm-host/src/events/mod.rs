@@ -36,6 +36,45 @@ pub use cleanup::*;
 
 impl pumpkin::plugin::event::Host for PluginHostState {}
 
+fn map_event_resources<I: Iterator, T: CleanupEvent>(
+    state: &mut PluginHostState,
+    values: I,
+    mut add: impl FnMut(&mut PluginHostState, I::Item) -> wasmtime::Result<T>,
+) -> wasmtime::Result<Vec<T>> {
+    let mut handles = Vec::with_capacity(values.size_hint().0);
+    for value in values {
+        match add(state, value) {
+            Ok(handle) => handles.push(handle),
+            Err(error) => {
+                handles.cleanup_event(state);
+                return Err(error);
+            }
+        }
+    }
+    Ok(handles)
+}
+
+fn consume_event_resources<T: CleanupEvent, V>(
+    state: &mut PluginHostState,
+    handles: Vec<T>,
+    mut take: impl FnMut(&mut PluginHostState, T) -> wasmtime::Result<V>,
+) -> wasmtime::Result<Vec<V>> {
+    let mut values = Vec::with_capacity(handles.len());
+    let mut handles = handles.into_iter();
+    while let Some(handle) = handles.next() {
+        match take(state, handle) {
+            Ok(value) => values.push(value),
+            Err(error) => {
+                for remaining in handles {
+                    remaining.cleanup_event(state);
+                }
+                return Err(error);
+            }
+        }
+    }
+    Ok(values)
+}
+
 fn take_event_resource<T: crate::state::FromResource>(
     state: &mut PluginHostState,
     resource: Resource<T>,
@@ -435,6 +474,23 @@ mod tests {
             ServerBroadcastEvent::new(TextComponent::text("hello"), TextComponent::text("server"));
         assert!(event.to_wasm_event(&mut state).is_err());
         assert!(state.resource_table.is_empty());
+    }
+
+    #[test]
+    fn stale_list_entry_does_not_leak_later_handles() -> wasmtime::Result<()> {
+        use crate::pumpkin::plugin::text::TextComponent as TextResource;
+        let mut state = PluginHostState::new();
+        let handles =
+            super::map_event_resources(&mut state, ["a", "b", "c"].into_iter(), |state, text| {
+                state.add::<TextResource>(TextComponent::text(text))
+            })?;
+        handles[1].cleanup_event(&mut state);
+        assert!(
+            super::consume_event_resources(&mut state, handles, super::take_event_resource)
+                .is_err()
+        );
+        assert!(state.resource_table.is_empty());
+        Ok(())
     }
 
     #[test]

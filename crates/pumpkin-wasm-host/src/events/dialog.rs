@@ -1,4 +1,3 @@
-use bytes::Bytes;
 use pumpkin_protocol::java::client::dialog::{
     ActionButton as ProtocolActionButton, Dialog as ProtocolDialog, DialogAction,
     DialogBody as ProtocolDialogBody, DialogInput as ProtocolDialogInput, DialogLink,
@@ -11,10 +10,7 @@ use crate::{
     events::{ToFromWasmEvent, consume_player},
     player::text_component_from_resource,
     pumpkin::plugin::{
-        event::{
-            DialogClickActionEvent as DialogClickActionEventData,
-            DialogShowEvent as DialogShowEventData,
-        },
+        event::DialogShowEvent as DialogShowEventData,
         java_dialogs::{
             Action, ActionButton, AfterAction, CustomClickAction, Dialog, DialogBody, DialogInput,
             DialogInputBool, DialogInputNumberRange, DialogInputSingleOption, DialogInputText,
@@ -22,7 +18,7 @@ use crate::{
         },
     },
 };
-use pumpkin_core::plugin::api::events::dialog::{DialogClickActionEvent, DialogShowEvent};
+use pumpkin_core::plugin::api::events::dialog::DialogShowEvent;
 
 #[allow(clippy::too_many_lines)]
 pub(crate) fn protocol_dialog_from_wasm(
@@ -344,30 +340,6 @@ pub(crate) fn protocol_dialog_to_wasm(
         }),
         can_close_with_escape: dialog.can_close_with_escape,
         external_title,
-    }
-}
-
-impl ToFromWasmEvent for DialogClickActionEvent {
-    type Wit = DialogClickActionEventData;
-
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
-        Ok(Self::Wit {
-            player: state
-                .add(self.player.clone())
-                .expect("failed to add player resource"),
-            id: self.id.clone(),
-            payload: self.payload.as_ref().map(|p| p.to_vec()),
-            cancelled: self.cancelled,
-        })
-    }
-
-    fn from_wasm_event(data: Self::Wit, state: &mut PluginHostState) -> wasmtime::Result<Self> {
-        Ok(Self {
-            player: consume_player(state, &data.player),
-            id: data.id,
-            payload: data.payload.map(Bytes::from),
-            cancelled: data.cancelled,
-        })
     }
 }
 
