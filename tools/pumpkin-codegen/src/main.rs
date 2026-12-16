@@ -139,15 +139,20 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     let filters: Vec<String> = std::env::args().skip(1).collect();
     let contract = &pumpkin_api_compiler::CURRENT;
     let resolved_ir = format!("event-ir-v{}", contract.version);
-    if let Some(mode) = filters
-        .iter()
-        .find(|f| matches!(f.as_str(), "event-ir" | "event-wit") || f.starts_with("event-ir-v"))
-    {
+    if let Some(mode) = filters.iter().find(|f| {
+        matches!(
+            f.as_str(),
+            "event-ir" | "event-wit" | "event-wit-check" | "event-wit-sync"
+        ) || f.starts_with("event-ir-v")
+    }) {
         if filters.len() != 1 {
             return Err(format!("{mode} cannot be combined with other outputs").into());
         }
         if mode.starts_with("event-ir-v") && mode != &resolved_ir {
             return Err(format!("unsupported event contract {mode}, use {resolved_ir}").into());
+        }
+        if matches!(mode.as_str(), "event-wit-check" | "event-wit-sync") {
+            return contract.sync_events(mode == "event-wit-check");
         }
         let events = pumpkin_api_compiler::events::collect()?;
         let mut out = std::io::stdout().lock();
@@ -295,12 +300,14 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // If any arguments are given, treat them as file-stem filters.
     // e.g. `cargo run -- chest_loot` only regenerates chest_loot.rs.
-    if filters.iter().any(|f| f == "wit") {
+    if filters.is_empty() || filters.iter().any(|f| f == "wit") {
         wit::v0_2::main();
-        return Ok(());
+        contract.sync_events(false)?;
+        if !filters.is_empty() {
+            return Ok(());
+        }
     }
     let build_functions: Vec<_> = if filters.is_empty() {
-        wit::v0_2::main();
         build_functions
     } else {
         build_functions

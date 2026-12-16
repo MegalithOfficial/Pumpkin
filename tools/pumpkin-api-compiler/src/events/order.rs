@@ -64,9 +64,7 @@ pub(super) fn resolve_with_lock<'a>(
         );
         let mut json = serde_json::to_string_pretty(&locked).map_err(|e| e.to_string())?;
         json.push('\n');
-        let tmp = path.with_extension("lock.tmp");
-        fs::write(&tmp, json)
-            .and_then(|()| fs::rename(&tmp, path))
+        crate::output::write_changed(path, json.as_bytes())
             .map_err(|e| format!("{}: {e}", path.display()))?;
     }
     Ok(ordered)

@@ -1,5 +1,7 @@
 //! Shared Rust frontend and plugin contract generation for Cargo and the codegen CLI.
 pub mod events;
+mod output;
+pub use output::prepare_bindings;
 
 // Only the development contract is projected from today's Rust declarations.
 pub const CURRENT: events::Contract = events::Contract {

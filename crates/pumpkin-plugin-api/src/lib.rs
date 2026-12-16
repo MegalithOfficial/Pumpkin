@@ -55,8 +55,8 @@ pub mod worldgen;
     missing_docs
 )]
 pub mod wit {
-    wit_bindgen::generate!({
-        path: "../pumpkin-plugin-wit/v0.2",
+    include!(concat!(env!("OUT_DIR"), "/wit_path.rs"));
+    plugin_bindgen!(wit_bindgen::generate {
         world: "plugin",
         pub_export_macro: true,
         additional_type_attributes: {

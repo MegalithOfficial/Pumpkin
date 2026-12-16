@@ -1,19 +1,19 @@
 #![allow(clippy::empty_enums)]
 
+include!(concat!(env!("OUT_DIR"), "/wit_path.rs"));
+
 macro_rules! define_bindings {
     (
         imports: { $($imports:tt)* },
     ) => {
-        wasmtime::component::bindgen!({
-            path: "../pumpkin-plugin-wit/v0.2",
+        plugin_bindgen!(wasmtime::component::bindgen {
             world: "plugin",
             imports: { $($imports)* },
             exports: { default: async | store | trappable },
         });
 
         pub mod native {
-            pumpkin_native_wit::bindgen!({
-                path: "../pumpkin-plugin-wit/v0.2",
+            plugin_bindgen!(pumpkin_native_wit::bindgen {
                 world: "plugin",
                 store_data: crate::state::PluginHostState,
                 imports: { $($imports)* },

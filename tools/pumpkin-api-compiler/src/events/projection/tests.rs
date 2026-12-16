@@ -3,12 +3,6 @@ use crate::CURRENT as CONTRACT;
 use crate::events::{self, Writeback};
 use wit_encoder::{InterfaceItem, PackageItem, TypeDefKind};
 
-fn wit_dir() -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../crates/pumpkin-plugin-wit")
-        .join(format!("v{}", CONTRACT.version))
-}
-
 fn resolve(events: &BTreeMap<String, Event>) -> Result<Vec<ResolvedEvent<'_>>, String> {
     let locked = CONTRACT.read_lock().unwrap();
     assert_eq!(
@@ -24,8 +18,21 @@ fn matches_published_event_types_and_records() {
     let events = events::collect().unwrap();
     let resolved = resolve(&events).unwrap();
     let mut parser = wit_parser::Resolve::default();
-    parser.push_dir(wit_dir()).unwrap();
+    parser.push_dir(CONTRACT.wit_dir()).unwrap();
     let packages = wit_encoder::packages_from_parsed(&parser);
+    // Pin the pre-generation event interface independently of the tracked output.
+    // This digest excludes documentation and declaration layout, but includes ABI order.
+    use sha2::{Digest, Sha256};
+    let interface = event_interface(&packages);
+    let digest = Sha256::digest(serde_json::to_vec(interface).unwrap());
+    let expected =
+        std::fs::read_to_string(std::path::Path::new(CONTRACT.lock).with_file_name("event.sha256"))
+            .unwrap();
+    assert_eq!(
+        hex::encode(digest),
+        expected.trim(),
+        "review the public event ABI before updating the baseline"
+    );
     let definitions = event_definitions(&packages);
     let TypeDefKind::Enum(cases) = definitions["event-type"] else {
         panic!("expected event-type enum")
@@ -216,7 +223,8 @@ fn incomplete_projections_and_invalid_defaults_fail() {
 
 #[test]
 fn generated_interface_preserves_package_contract() {
-    let dir = wit_dir();
+    CONTRACT.sync_events(true).unwrap();
+    let dir = CONTRACT.wit_dir();
     let mut baseline = wit_parser::Resolve::default();
     baseline.push_dir(&dir).unwrap();
     let generated = CONTRACT.render(&events::collect().unwrap()).unwrap();
@@ -277,16 +285,19 @@ fn generated_interface_preserves_package_contract() {
     );
 }
 
-fn event_definitions(packages: &[wit_encoder::Package]) -> BTreeMap<&str, &TypeDefKind> {
-    let interface = packages
+fn event_interface(packages: &[wit_encoder::Package]) -> &wit_encoder::Interface {
+    packages
         .iter()
         .flat_map(|p| p.items())
         .find_map(|item| match item {
             PackageItem::Interface(i) if i.name().raw_name() == "event" => Some(i),
             _ => None,
         })
-        .unwrap();
-    interface
+        .unwrap()
+}
+
+fn event_definitions(packages: &[wit_encoder::Package]) -> BTreeMap<&str, &TypeDefKind> {
+    event_interface(packages)
         .items()
         .iter()
         .filter_map(|item| match item {
@@ -299,7 +310,7 @@ fn event_definitions(packages: &[wit_encoder::Package]) -> BTreeMap<&str, &TypeD
 #[test]
 fn old_join_handler_preserves_new_fields() {
     let mut parser = wit_parser::Resolve::default();
-    parser.push_dir(wit_dir()).unwrap();
+    parser.push_dir(CONTRACT.wit_dir()).unwrap();
     let packages = wit_encoder::packages_from_parsed(&parser);
     let definitions = event_definitions(&packages);
     let TypeDefKind::Record(previous) = definitions["player-join-event"] else {

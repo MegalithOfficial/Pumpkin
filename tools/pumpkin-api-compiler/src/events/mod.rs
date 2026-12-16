@@ -77,12 +77,16 @@ impl Contract {
     }
 }
 
+pub(crate) const SOURCE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../crates/pumpkin-core/src/plugin/api/events"
+);
+
 /// The dispatcher keys payloads by their unqualified Rust names.
 pub fn collect() -> Result<BTreeMap<String, Event>, String> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../crates/pumpkin-core/src/plugin/api/events");
+    let root = Path::new(SOURCE);
     let mut events = BTreeMap::new();
-    read_module(&root, "pumpkin_core::plugin::api::events", &mut events)?;
+    read_module(root, "pumpkin_core::plugin::api::events", &mut events)?;
     Ok(events)
 }
 

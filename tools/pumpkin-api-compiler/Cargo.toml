@@ -13,10 +13,13 @@ serde.workspace = true
 serde_json.workspace = true
 syn.workspace = true
 wit-encoder = "0.264"
+wit-parser.workspace = true
+tempfile.workspace = true
 
 [dev-dependencies]
+sha2.workspace = true
+hex.workspace = true
 syn = { workspace = true, features = ["visit"] }
-wit-parser.workspace = true
 
 [lints.cargo]
 unused_dependencies = "deny"

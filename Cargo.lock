@@ -3064,10 +3064,13 @@ name = "pumpkin-api-compiler"
 version = "0.3.0+26.4-26.70"
 dependencies = [
  "heck",
+ "hex",
  "quote",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "syn 3.0.10",
+ "tempfile",
  "wit-encoder",
  "wit-parser 0.264.0",
 ]
@@ -3364,6 +3367,7 @@ name = "pumpkin-plugin-api"
 version = "0.3.0+26.4-26.70"
 dependencies = [
  "postcard",
+ "pumpkin-api-compiler",
  "serde_json",
  "tokio",
  "tracing",
@@ -3465,6 +3469,7 @@ dependencies = [
  "hex",
  "hyper",
  "postcard",
+ "pumpkin-api-compiler",
  "pumpkin-auth",
  "pumpkin-config",
  "pumpkin-core",
