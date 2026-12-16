@@ -1,4 +1,8 @@
 (component
+  (import "pumpkin:plugin/uuid@0.2.0" (instance $ids
+    (type $record (record (field "high" u64) (field "low" u64)))
+    (export "uuid" (type (eq $record)))))
+  (alias export $ids "uuid" (type $uuid))
   (import "pumpkin:plugin/datapack@0.2.0" (instance $packs
     (export "datapack-manager" (type $manager (sub resource)))
     (export "[method]datapack-manager.is-enabled"
@@ -6,6 +10,16 @@
   (alias export $packs "datapack-manager" (type $manager))
   (import "pumpkin:plugin/server@0.2.0" (instance $server
     (export "server" (type $s (sub resource)))
+    (export "whitelist-manager" (type $whitelist (sub resource)))
+    (export "[method]server.get-whitelist-manager"
+      (func (param "self" (borrow $s)) (result (own $whitelist))))
+    (export "[method]whitelist-manager.is-enabled"
+      (func (param "self" (borrow $whitelist)) (result bool)))
+    (export "[method]whitelist-manager.remove-player"
+      (func (param "self" (borrow $whitelist)) (param "id" $uuid) (result bool)))
+    (export "[method]whitelist-manager.add-player"
+      (func (param "self" (borrow $whitelist)) (param "name" string)
+       (param "id" $uuid) (result bool)))
     (export "[method]server.get-player-count" (func (param "self" (borrow $s)) (result u32)))
     (export "[method]server.get-datapack-manager"
       (func (param "self" (borrow $s)) (result (own $manager))))))
@@ -15,9 +29,18 @@
   (core func $get (canon lower (func $server "[method]server.get-datapack-manager")))
   (core func $enabled (canon lower (func $packs "[method]datapack-manager.is-enabled")
     (memory (core memory $data "memory"))))
+  (alias export $server "whitelist-manager" (type $whitelist))
+  (core func $list (canon lower (func $server "[method]server.get-whitelist-manager")))
+  (core func $active (canon lower (func $server "[method]whitelist-manager.is-enabled")))
+  (core func $remove (canon lower (func $server "[method]whitelist-manager.remove-player")))
+  (core func $drop-list (canon resource.drop $whitelist))
   (core func $drop (canon resource.drop $manager))
   (core func $release (canon resource.drop $s))
   (core module $probe
+    (import "" "list" (func $list (param i32) (result i32)))
+    (import "" "active" (func $active (param i32) (result i32)))
+    (import "" "remove" (func $remove (param i32 i64 i64) (result i32)))
+    (import "" "drop-list" (func $drop-list (param i32)))
     (import "" "get" (func $get (param i32) (result i32)))
     (import "" "enabled" (func $enabled (param i32 i32 i32) (result i32)))
     (import "" "drop" (func $drop (param i32)))
@@ -26,8 +49,14 @@
       local.get 0 call $get local.tee $manager
       i32.const 0 i32.const 7 call $enabled
       local.get $manager call $drop
+      local.get 0 call $list local.tee $manager call $active i32.and
+      local.get $manager i64.const 17 i64.const 31 call $remove i32.eqz i32.and
+      local.get $manager call $drop-list
       local.get 0 call $release))
   (core instance $probe (instantiate $probe (with "" (instance
+    (export "list" (func $list)) (export "active" (func $active))
+    (export "remove" (func $remove))
+    (export "drop-list" (func $drop-list))
     (export "get" (func $get)) (export "enabled" (func $enabled))
     (export "drop" (func $drop)) (export "release" (func $release))))))
   (func (export "probe") (param "server" (borrow $s)) (result bool)

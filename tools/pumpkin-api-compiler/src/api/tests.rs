@@ -229,3 +229,46 @@ fn rejects_unsupported_resource_ownership_before_generation() {
         assert!(discover("meters", &source).is_err(), "{method}");
     }
 }
+
+#[test]
+fn shared_types_resolve_across_modules_in_any_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("lib.rs"), "pub mod reports; pub mod samples;").unwrap();
+    fs::write(
+        root.join("reports.rs"),
+        r#"
+        use pumpkin_macros::api;
+        use super::samples::Reading as Value;
+        #[api]
+        pub struct Report { pub readings: Vec<Value> }
+        #[api]
+        pub fn latest() -> Option<Value> { None }
+    "#,
+    )
+    .unwrap();
+    let samples = root.join("samples.rs");
+    fs::write(
+        &samples,
+        "use pumpkin_macros::api; #[api] pub struct Reading { pub amount: u32 }",
+    )
+    .unwrap();
+    let interfaces = collect(root).unwrap();
+    let mut resolve = Resolve::default();
+    let source = format!(
+        "package test:shared;\n{}\n{}",
+        operations::wit(&interfaces[0]),
+        operations::wit(&interfaces[1])
+    );
+    let package = resolve.push_str("test.wit", &source).unwrap();
+    let map = &resolve.packages[package].interfaces;
+    let source = resolve.interfaces[map["samples"]].types["reading"];
+    let alias = resolve.interfaces[map["reports"]].types["reading"];
+    assert!(matches!(resolve.types[alias].kind, TypeDefKind::Type(Type::Id(id)) if id == source));
+    fs::write(&samples, "pub struct Reading { pub amount: u32 }").unwrap();
+    assert!(
+        collect(root)
+            .unwrap_err()
+            .contains("does not export API value Reading")
+    );
+}

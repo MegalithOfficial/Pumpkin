@@ -14,7 +14,7 @@ use crate::{
 use pumpkin_core::plugin::{Context, PluginMetadata, cache::calculate_hash_for_bytes, permissions};
 use pumpkin_plugin_runtime::RuntimeSpawner;
 
-mod legacy_datapack;
+mod legacy_managers;
 
 #[derive(Clone, Copy, Default)]
 struct SocketPolicy {
@@ -374,7 +374,7 @@ fn setup_linker(engine: &Engine) -> wasmtime::Result<Linker<PluginHostState>> {
     wasmtime_wasi::p3::add_to_linker(&mut linker)?;
     wasmtime_wasi_http::p3::add_to_linker(&mut linker)?;
     crate::add_to_linker(&mut linker)?;
-    legacy_datapack::add_to_linker(&mut linker)?;
+    legacy_managers::add_to_linker(&mut linker)?;
     Ok(linker)
 }
 

@@ -239,3 +239,31 @@ async fn old_and_new_handlers_share_event_without_erasing_hidden_fields() -> was
     }
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn whitelist_uses_shared_uuid_without_retaining_a_manager() -> wasmtime::Result<()> {
+    use pumpkin_wasm_host::pumpkin::plugin::{uuid::Uuid, whitelist::Host};
+    let mut state = PluginHostState::new();
+    assert!(state.list_entries().is_err());
+    let (_dir, server) = test_server().await?;
+    let id = Uuid { high: 17, low: 31 };
+    server
+        .data
+        .whitelist_config
+        .write()
+        .map_err(|_| wasmtime::Error::msg("whitelist lock poisoned"))?
+        .whitelist
+        .push(pumpkin_config::whitelist::WhitelistEntry::new(
+            uuid::Uuid::from_u64_pair(id.high, id.low),
+            "Alex".into(),
+        ));
+    state.server = Some(server);
+    assert!(state.is_whitelisted(id)?);
+    assert!(!state.is_whitelisted(Uuid { high: 31, low: 17 })?);
+    let entries = state.list_entries()?;
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].name, "Alex");
+    assert_eq!((entries[0].uuid.high, entries[0].uuid.low), (17, 31));
+    assert!(state.resource_table.is_empty());
+    Ok(())
+}

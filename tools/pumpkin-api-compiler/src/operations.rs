@@ -17,6 +17,7 @@ impl Value {
             Self::Scalar(s) => crate::primitive(s).unwrap().to_string(),
             Self::Str => "string".into(),
             Self::Named(name)
+            | Self::Imported { name, .. }
             | Self::Resource {
                 name,
                 borrowed: false,
@@ -41,6 +42,11 @@ impl Value {
                 quote!(#ty)
             }
             Self::Str => quote!(String),
+            Self::Imported { module, name } => {
+                let module = format_ident!("{}", module.to_snake_case());
+                let ty = format_ident!("{}", name.to_upper_camel_case());
+                quote!(crate::pumpkin::plugin::#module::#ty)
+            }
             Self::Named(name) => {
                 let ty = format_ident!("{}", name.to_upper_camel_case());
                 quote!(#module::#ty)
@@ -66,7 +72,7 @@ impl Value {
     }
 
     fn mapper(&self) -> Option<TokenStream> {
-        if matches!(self, Self::Named(_)) {
+        if matches!(self, Self::Named(_) | Self::Imported { .. }) {
             return Some(quote!(Into::into));
         }
         self.transformed(quote!(item))
@@ -75,7 +81,7 @@ impl Value {
 
     fn transformed(&self, expr: TokenStream) -> Option<TokenStream> {
         match self {
-            Self::Named(_) => Some(quote!(#expr.into())),
+            Self::Named(_) | Self::Imported { .. } => Some(quote!(#expr.into())),
             Self::Str | Self::Slice(_) => Some(quote!(&#expr)),
             Self::Option(inner) => inner.mapper().map(|f| quote!(#expr.map(#f))),
             Self::List(inner) => inner
@@ -184,6 +190,12 @@ pub fn wit(api: &Interface) -> String {
         writeln!(wit, "@since(version = {version})").unwrap();
     }
     writeln!(wit, "interface {} {{", wire_name(&api.name)).unwrap();
+    for (module, ty) in &api.imports {
+        writeln!(wit, "    use {}.{{{}}};", wire_name(module), wire_name(ty)).unwrap();
+    }
+    if !api.imports.is_empty() {
+        wit.push('\n');
+    }
     for def in &api.types {
         declaration(&mut wit, def);
         wit.push('\n');

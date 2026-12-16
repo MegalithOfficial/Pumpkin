@@ -870,9 +870,6 @@ mod resource_with {
     impl FromResource for plugin::server::BanManager {
         type Internal = Arc<Server>;
     }
-    impl FromResource for plugin::server::WhitelistManager {
-        type Internal = Arc<Server>;
-    }
 
     #[allow(clippy::wildcard_imports)]
     mod block_entities {

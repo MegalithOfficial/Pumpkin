@@ -99,6 +99,7 @@ pub enum Value {
     Scalar(String),
     Str,
     Named(String),
+    Imported { module: String, name: String },
     Resource { name: String, borrowed: bool },
     List(Box<Value>),
     Slice(Box<Value>),
@@ -139,6 +140,7 @@ pub struct Interface {
     pub module: String,
     pub name: String,
     pub types: Vec<Definition>,
+    pub imports: BTreeSet<(String, String)>,
     pub resources: BTreeMap<String, String>,
     pub operations: Vec<Operation>,
 }
@@ -197,6 +199,19 @@ pub fn collect(root: &Path) -> Result<Vec<Interface>, String> {
         }
         interfaces.push(interface);
     }
+    for interface in &interfaces {
+        for (source, ty) in &interface.imports {
+            let exported = interfaces
+                .iter()
+                .any(|other| other.name == *source && other.types.iter().any(|d| d.name == *ty));
+            if !exported {
+                return Err(format!(
+                    "{}: {source} does not export API value {ty}",
+                    interface.name
+                ));
+            }
+        }
+    }
     Ok(interfaces)
 }
 
@@ -213,6 +228,20 @@ struct Resolver<'a> {
 }
 
 impl Value {
+    fn imports(&self, result: &mut BTreeSet<(String, String)>) {
+        match self {
+            Self::Imported { module, name } => {
+                result.insert((module.clone(), name.clone()));
+            }
+            Self::List(t) | Self::Option(t) => t.imports(result),
+            Self::Result(ok, err) => {
+                ok.imports(result);
+                err.imports(result);
+            }
+            _ => {}
+        }
+    }
+
     // Container elements cannot borrow a temporary value or transfer a handle
     // without a cleanup plan for failures partway through the container.
     fn data(&self) -> Result<(), String> {
@@ -303,6 +332,16 @@ impl Resolver<'_> {
                     (_, []) => {
                         if let Some(name) = self.values.get(path) {
                             return Ok(Value::Named(name.clone()));
+                        }
+                        if let Some((module, name)) = path.rsplit_once("::")
+                            && module != self.module
+                            && let Some(module) = module.strip_prefix("pumpkin_plugin_host::")
+                            && !module.contains("::")
+                        {
+                            return Ok(Value::Imported {
+                                module: module.to_kebab_case(),
+                                name: name.into(),
+                            });
                         }
                         if let Some(name) = self.resources.get(path) {
                             return Ok(Value::Resource {
@@ -762,15 +801,31 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
             _ => {}
         }
     }
+    let mut imports = BTreeSet::new();
+    for operation in &operations {
+        operation.result.imports(&mut imports);
+        for p in &operation.params {
+            if let Parameter::Guest(_, value) = p {
+                value.imports(&mut imports);
+            }
+        }
+    }
     for def in &types {
         for (name, ty) in &def.fields {
             if def.variant && *ty == Value::Unit {
                 continue;
             }
+            ty.imports(&mut imports);
             ty.data().map_err(|e| format!("{}.{name}: {e}", def.name))?;
         }
     }
+    for (_, name) in &imports {
+        if !seen.insert(name.to_kebab_case()) {
+            return Err(format!("ambiguous imported value {name}"));
+        }
+    }
     Ok(Interface {
+        imports,
         since,
         module: module.clone(),
         name: name.to_kebab_case(),

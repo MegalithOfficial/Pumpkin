@@ -25,7 +25,6 @@ use crate::{
             server::{
                 BanManager as WitBanManager, BannedIpEntry, BannedPlayerEntry, Difficulty,
                 Dimension, OpEntry, OpManager as WitOpManager, Server, SysInfo,
-                WhitelistEntry as WitWhitelistEntry, WhitelistManager as WitWhitelistManager,
             },
             uuid::Uuid as WitUuid,
         },
@@ -348,14 +347,6 @@ impl pumpkin::plugin::server::HostServer for PluginHostState {
         &mut self,
         _rep: Resource<Server>,
     ) -> wasmtime::Result<Resource<WitBanManager>> {
-        let server = self.require_server()?;
-        self.add(server.clone())
-    }
-
-    fn get_whitelist_manager(
-        &mut self,
-        _rep: Resource<Server>,
-    ) -> wasmtime::Result<Resource<WitWhitelistManager>> {
         let server = self.require_server()?;
         self.add(server.clone())
     }
@@ -1335,121 +1326,6 @@ impl pumpkin::plugin::server::HostBanManagerWithStore<PluginHostState>
 
             if log_to_console {
                 tracing::info!("Banned IP {}: {}", ip_addr, reason_text);
-            }
-        })
-        .await
-    }
-}
-
-impl pumpkin::plugin::server::HostWhitelistManager for PluginHostState {
-    fn is_enabled(&mut self, _res: Resource<WitWhitelistManager>) -> wasmtime::Result<bool> {
-        let server = self.require_server()?;
-        Ok(server.white_list.load(std::sync::atomic::Ordering::Relaxed))
-    }
-
-    fn is_whitelisted(
-        &mut self,
-        _res: Resource<WitWhitelistManager>,
-        id: WitUuid,
-    ) -> wasmtime::Result<bool> {
-        let server = self.require_server()?;
-        let uuid = WitUuid::from_wit(&id);
-        let whitelist = server.data.whitelist_config.read().unwrap();
-        Ok(whitelist.whitelist.iter().any(|e| e.uuid == uuid))
-    }
-
-    fn add_player(
-        &mut self,
-        _res: Resource<WitWhitelistManager>,
-        name: String,
-        id: WitUuid,
-    ) -> wasmtime::Result<bool> {
-        let server = self.require_server()?;
-        let uuid = WitUuid::from_wit(&id);
-        let mut config = server.data.whitelist_config.write().unwrap();
-        if config.whitelist.iter().any(|e| e.uuid == uuid) {
-            Ok(false)
-        } else {
-            config
-                .whitelist
-                .push(pumpkin_config::whitelist::WhitelistEntry::new(uuid, name));
-            config.save();
-            Ok(true)
-        }
-    }
-
-    fn remove_player(
-        &mut self,
-        _res: Resource<WitWhitelistManager>,
-        id: WitUuid,
-    ) -> wasmtime::Result<bool> {
-        let server = self.require_server()?;
-        let uuid = WitUuid::from_wit(&id);
-        let mut config = server.data.whitelist_config.write().unwrap();
-        Ok(config
-            .whitelist
-            .iter()
-            .position(|e| e.uuid == uuid)
-            .is_some_and(|pos| {
-                config.whitelist.remove(pos);
-                config.save();
-                true
-            }))
-    }
-
-    fn list_entries(
-        &mut self,
-        _res: Resource<WitWhitelistManager>,
-    ) -> wasmtime::Result<Vec<WitWhitelistEntry>> {
-        let server = self.require_server()?;
-        let config = server.data.whitelist_config.read().unwrap();
-        Ok(config
-            .whitelist
-            .iter()
-            .map(|e| WitWhitelistEntry {
-                uuid: WitUuid::to_wit(&e.uuid),
-                name: e.name.clone(),
-            })
-            .collect())
-    }
-
-    fn drop(&mut self, rep: Resource<WitWhitelistManager>) -> wasmtime::Result<()> {
-        self.drop(rep)
-    }
-}
-
-impl pumpkin::plugin::server::HostWhitelistManagerWithStore<PluginHostState>
-    for HasSelf<PluginHostState>
-{
-    async fn set_enabled(
-        accessor: &Accessor<PluginHostState, Self>,
-        _res: Resource<WitWhitelistManager>,
-        enabled: bool,
-    ) -> wasmtime::Result<()> {
-        let server = accessor.server()?;
-
-        run_blocking(accessor, move || {
-            server
-                .white_list
-                .store(enabled, std::sync::atomic::Ordering::Relaxed);
-            if enabled && server.basic_config.enforce_whitelist {
-                let to_kick: Vec<_> = {
-                    let whitelist = server.data.whitelist_config.read().unwrap();
-                    server
-                        .get_all_players()
-                        .into_iter()
-                        .filter(|player| !whitelist.is_whitelisted(&player.gameprofile))
-                        .collect()
-                };
-                for player in to_kick {
-                    player.kick(
-                        pumpkin_core::net::DisconnectReason::Kicked,
-                        &pumpkin_macros::translate_cross!(
-                            pumpkin_data::translation::java::MULTIPLAYER_DISCONNECT_NOT_WHITELISTED,
-                            pumpkin_data::translation::bedrock::DISCONNECT_KICKED
-                        ),
-                    );
-                }
             }
         })
         .await

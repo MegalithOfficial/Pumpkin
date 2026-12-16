@@ -113,33 +113,6 @@ interface server {
         list-ip-bans: func() -> list<banned-ip-entry>;
     }
 
-    /// Represents a player entry in the server whitelist.
-    record whitelist-entry {
-        uuid: uuid,
-        name: string,
-    }
-
-    /// Global manager for the server whitelist.
-    resource whitelist-manager {
-        /// Returns whether the whitelist is currently enabled.
-        is-enabled: func() -> bool;
-
-        /// Enables or disables the server whitelist. If enabled and enforce-whitelist is set, kicks non-whitelisted players.
-        set-enabled: async func(enabled: bool);
-
-        /// Checks if a player UUID is on the whitelist.
-        is-whitelisted: func(id: uuid) -> bool;
-
-        /// Adds a player to the whitelist (online or offline). Returns true if newly added.
-        add-player: func(name: string, id: uuid) -> bool;
-
-        /// Removes a player from the whitelist. Returns true if the player was on the whitelist.
-        remove-player: func(id: uuid) -> bool;
-
-        /// Returns all whitelisted player entries.
-        list-entries: func() -> list<whitelist-entry>;
-    }
-
     /// Represents the difficulty setting of a Minecraft server.
     enum difficulty {
         /// Hostile mobs do not spawn. Players regain health automatically.
@@ -332,9 +305,6 @@ interface server {
 
         /// Returns the global ban manager for querying and modifying player and IP bans.
         get-ban-manager: func() -> ban-manager;
-
-        /// Returns the global whitelist manager for querying and modifying the server whitelist.
-        get-whitelist-manager: func() -> whitelist-manager;
 
         /// Returns detailed information about an advancement by its ID (e.g., "minecraft:story/mine_stone" or "story/mine_stone").
         get-advancement: func(id: string) -> option<advancement-info>;

@@ -1,0 +1,28 @@
+// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+interface whitelist {
+    use uuid.{uuid};
+
+    /// A player entry in the server whitelist.
+    record whitelist-entry {
+        uuid: uuid,
+        name: string,
+    }
+
+    /// Returns whether the server whitelist is enabled.
+    is-enabled: func() -> bool;
+
+    /// Enables or disables the whitelist, enforcing it immediately when configured.
+    set-enabled: async func(enabled: bool);
+
+    /// Checks whether a player UUID is on the whitelist.
+    is-whitelisted: func(id: uuid) -> bool;
+
+    /// Adds a player and returns whether a new entry was added.
+    add-player: async func(name: string, id: uuid) -> bool;
+
+    /// Removes a player and returns whether an entry was present.
+    remove-player: async func(id: uuid) -> bool;
+
+    /// Returns all whitelisted players in configuration order.
+    list-entries: func() -> list<whitelist-entry>;
+}

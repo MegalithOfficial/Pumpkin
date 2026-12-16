@@ -60,6 +60,7 @@ world plugin {
     import datapack;
     import logging;
     import uuid;
+    import whitelist;
     /// Provides custom enchantment registration and management.
     import enchantments;
     /// Provides damage types.

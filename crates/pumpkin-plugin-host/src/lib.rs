@@ -4,6 +4,7 @@ use std::sync::Arc;
 pub mod datapack;
 pub mod logging;
 pub mod uuid;
+pub mod whitelist;
 
 /// Failure to access the host traps the call. Guest-visible errors stay inside the result.
 pub type HostResult<T> = Result<T, &'static str>;
