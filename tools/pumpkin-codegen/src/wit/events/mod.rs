@@ -11,11 +11,19 @@ use syn::{Attribute, Fields, Item, ItemStruct, Token, punctuated::Punctuated};
 use types::Names;
 pub use types::Type;
 
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Writeback {
+    Replace,
+    Only(Vec<String>),
+}
+
 #[derive(Debug, Serialize)]
 pub struct Event {
     pub path: String,
     pub docs: Option<String>,
     pub cancellable: bool,
+    pub writeback: Writeback,
     pub fields: Vec<Field>,
 }
 
@@ -124,6 +132,63 @@ fn derives_event(attrs: &[Attribute]) -> syn::Result<bool> {
     Ok(false)
 }
 
+fn event_attr<'a>(attrs: &'a [Attribute], path: &str) -> Result<Option<&'a Attribute>, String> {
+    let mut attrs = attrs.iter().filter(|a| a.path().is_ident("event"));
+    let first = attrs.next();
+    if attrs.next().is_some() {
+        return Err(format!("{path}: duplicate #[event] attribute"));
+    }
+    Ok(first)
+}
+
+fn writeback(item: &ItemStruct, path: &str, cancellable: bool) -> Result<Writeback, String> {
+    let attr = event_attr(&item.attrs, path)?;
+    let selective = match attr {
+        None => false,
+        Some(attr) => match attr
+            .parse_args::<syn::Meta>()
+            .map_err(|e| format!("{path}: {e}"))?
+        {
+            syn::Meta::Path(key) if key.is_ident("cancel_only") && cancellable => false,
+            syn::Meta::NameValue(meta)
+                if meta.path.is_ident("writeback")
+                    && matches!(&meta.value, syn::Expr::Lit(syn::ExprLit { lit: syn::Lit::Str(value), .. }) if value.value() == "selective") =>
+            {
+                true
+            }
+            _ => {
+                return Err(format!(
+                    "{path}: expected selective writeback or cancel_only on a cancellable event"
+                ));
+            }
+        },
+    };
+    let mut fields = Vec::new();
+    for field in &item.fields {
+        let name = field.ident.as_ref().expect("named event field");
+        let Some(marker) = event_attr(&field.attrs, &format!("{path}.{name}"))? else {
+            continue;
+        };
+        if !selective
+            || !marker
+                .parse_args::<syn::Ident>()
+                .is_ok_and(|id| id == "writable")
+        {
+            return Err(format!(
+                "{path}.{name}: expected #[event(writable)] on a selective event"
+            ));
+        }
+        fields.push(name.to_string());
+    }
+    if attr.is_none() {
+        return Ok(Writeback::Replace);
+    }
+    if cancellable {
+        fields.push("cancelled".into());
+    }
+    Ok(Writeback::Only(fields))
+}
+
 fn parse_event(item: &ItemStruct, path: String, names: &Names) -> Result<Event, String> {
     let Fields::Named(fields) = &item.fields else {
         return Err(format!("{path}: expected named fields"));
@@ -166,6 +231,7 @@ fn parse_event(item: &ItemStruct, path: String, names: &Names) -> Result<Event, 
         });
     }
     Ok(Event {
+        writeback: writeback(item, &path, cancellable)?,
         path,
         docs: extract_doc_comments(&item.attrs),
         cancellable,

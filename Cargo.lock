@@ -3118,6 +3118,7 @@ dependencies = [
  "syn 3.0.10",
  "uuid",
  "wit-encoder",
+ "wit-parser 0.264.0",
 ]
 
 [[package]]

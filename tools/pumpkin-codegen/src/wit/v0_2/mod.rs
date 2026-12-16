@@ -6,7 +6,7 @@ pub mod data_component;
 pub mod enchantment;
 pub mod entity_status;
 pub mod entity_type;
-//pub mod event;
+pub mod event;
 pub mod game_event;
 pub mod game_rules;
 pub mod java_packet;

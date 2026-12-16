@@ -11,9 +11,10 @@ use syn::{Block as SynBlock, Expr, Field, Fields, ItemStruct, Stmt, parse_macro_
 
 /// Derives the `Payload` trait for an event struct, enabling it to be used in the plugin system.
 ///
-/// # Arguments
-/// - `item` – The input `TokenStream` representing the struct to derive `Event` for.
-#[proc_macro_derive(Event)]
+/// Event codegen defaults to replacing the payload. Use `#[event(cancel_only)]`
+/// for cancellation alone, or `#[event(writeback = "selective")]` and mark
+/// writable fields with `#[event(writable)]`. Both include cancellation when supported.
+#[proc_macro_derive(Event, attributes(event))]
 pub fn event(item: TokenStream) -> TokenStream {
     let ast = parse_macro_input!(item as DeriveInput);
     let name = &ast.ident;

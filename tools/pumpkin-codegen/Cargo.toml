@@ -30,6 +30,10 @@ syn = { version = "3.0", features = ["full", "extra-traits"] }
 pumpkin-util = { path = "../../crates/pumpkin-util", features = ["codegen"] }
 pumpkin-nbt = { path = "../../crates/pumpkin-nbt" }
 
+[dev-dependencies]
+syn = { version = "3.0", features = ["visit"] }
+wit-parser = "0.264"
+
 [lints.cargo]
 unused_dependencies = "deny"
 

@@ -1,0 +1,172 @@
+//! Conversions for v0.2 event fields. Packet fields have different wire types.
+use crate::wit::events::Type;
+use heck::ToKebabCase;
+use serde::Serialize;
+use wit_encoder::Type as Wit;
+
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Conversion {
+    Direct,
+    OwnedResource,
+    Enum,
+    Record,
+    Position,
+    // The dialog adapter owns the nested text and item handles.
+    Dialog,
+    Text,
+    Bytes,
+    NarrowU32,
+    BlockStateId,
+    EntityId,
+    EntityWorld,
+    EnchantmentValue,
+    RawPacket,
+    ChunkX,
+    ChunkZ,
+    EnchantmentOffers,
+    ServerboundPacket,
+    ClientboundPacket,
+    Option(Box<Self>),
+    List(Box<Self>),
+    Tuple(Vec<Self>),
+}
+
+pub(super) fn named(ty: &Type, expected: &str) -> bool {
+    matches!(ty, Type::Named { path, args } if path == expected && args.is_empty())
+}
+
+pub(super) fn arc_dyn(ty: &Type, expected: &[&str]) -> bool {
+    let Type::Named { path, args } = ty else {
+        return false;
+    };
+    path == "std::sync::Arc" && matches!(args.as_slice(), [Type::Dyn(bounds)] if bounds == expected)
+}
+
+pub(super) fn map(ty: &Type) -> Result<(Wit, Conversion), String> {
+    use Conversion as C;
+    match ty {
+        Type::Named { path, args } => match (path.as_str(), args.as_slice()) {
+            ("Option", [inner]) => {
+                let (ty, conversion) = map(inner)?;
+                Ok((Wit::option(ty), C::Option(Box::new(conversion))))
+            }
+            ("Vec", [inner]) => {
+                let (ty, conversion) = map(inner)?;
+                Ok((Wit::list(ty), C::List(Box::new(conversion))))
+            }
+            ("std::sync::Arc", [Type::Named { path, args }])
+                if args.is_empty()
+                    && matches!(
+                        path.as_str(),
+                        "pumpkin_core::entity::player::Player" | "pumpkin_core::world::World"
+                    ) =>
+            {
+                Ok((wit_name(path), C::OwnedResource))
+            }
+            _ if arc_dyn(ty, &["pumpkin_core::entity::EntityBase"]) => Ok((Wit::S32, C::EntityId)),
+            ("pumpkin_util::math::vector3::Vector3", [inner]) if named(inner, "f64") => {
+                Ok((Wit::named("position"), C::Position))
+            }
+            (_, []) => scalar(path),
+            _ => Err(format!("unsupported generic type {ty:?}")),
+        },
+        Type::Reference {
+            lifetime: Some(lifetime),
+            mutable: false,
+            target,
+        } if lifetime == "'static"
+            && (named(target, "pumpkin_data::Block")
+                || named(target, "pumpkin_data::entity::EntityType")) =>
+        {
+            Ok((Wit::String, C::Text))
+        }
+        Type::Tuple(items) => match items.as_slice() {
+            [id, bytes] if named(id, "i32") && named(bytes, "bytes::Bytes") => {
+                Ok((Wit::named("raw-packet"), C::RawPacket))
+            }
+            [
+                Type::Reference {
+                    lifetime: Some(l),
+                    mutable: false,
+                    target,
+                },
+                level,
+            ] if l == "'static"
+                && named(target, "pumpkin_data::Enchantment")
+                && named(level, "i32") =>
+            {
+                Ok((Wit::named("enchantment-value"), C::EnchantmentValue))
+            }
+            _ => {
+                let (types, conversions): (Vec<_>, Vec<_>) =
+                    items.iter().map(map).collect::<Result<_, _>>()?;
+                Ok((Wit::tuple(types), C::Tuple(conversions)))
+            }
+        },
+        _ => Err(format!("unsupported field type {ty:?}")),
+    }
+}
+
+fn wit_name(path: &str) -> Wit {
+    let ident = path.rsplit_once("::").map_or(path, |(_, ident)| ident);
+    Wit::named(ident.to_kebab_case())
+}
+
+fn scalar(path: &str) -> Result<(Wit, Conversion), String> {
+    use Conversion as C;
+    Ok(match path {
+        "bool" => (Wit::Bool, C::Direct),
+        "String" => (Wit::String, C::Direct),
+        "u8" => (Wit::U8, C::Direct),
+        "u16" => (Wit::U16, C::Direct),
+        "pumpkin_data::BlockStateId" => (Wit::U16, C::BlockStateId),
+        "u32" => (Wit::U32, C::Direct),
+        "u64" => (Wit::U64, C::Direct),
+        "i16" => (Wit::S16, C::Direct),
+        "i32" => (Wit::S32, C::Direct),
+        "i64" => (Wit::S64, C::Direct),
+        "f32" => (Wit::F32, C::Direct),
+        "f64" => (Wit::F64, C::Direct),
+        "usize" => (Wit::U32, C::NarrowU32),
+        "bytes::Bytes" => (Wit::list(Wit::U8), C::Bytes),
+        "pumpkin_util::text::TextComponent" | "pumpkin_data::item_stack::ItemStack" => {
+            (wit_name(path), C::OwnedResource)
+        }
+        "uuid::Uuid"
+        | "pumpkin_util::math::position::BlockPos"
+        | "pumpkin_core::plugin::api::events::server::list_ping::ServerListPingAddress" => {
+            (wit_name(path), C::Record)
+        }
+        "pumpkin_protocol::java::client::dialog::Dialog" => (wit_name(path), C::Dialog),
+        "pumpkin_util::GameMode"
+        | "pumpkin_util::Hand"
+        | "pumpkin_inventory::screen_handler::ClickType"
+        | "pumpkin_data::damage::DamageType"
+        | "pumpkin_util::version::JavaMinecraftVersion"
+        | "pumpkin_util::version::BedrockMinecraftVersion"
+        | "pumpkin_core::plugin::api::events::player::fish::PlayerFishState"
+        | "pumpkin_core::plugin::api::events::player::player_interact_event::InteractAction"
+        | "pumpkin_core::plugin::api::events::entity::entity_target::TargetReason" => {
+            (wit_name(path), C::Enum)
+        }
+        "pumpkin_data::screen::WindowType" => (Wit::named("screen"), C::Enum),
+        "pumpkin_protocol::ConnectionState" => (Wit::named("java-connection-state"), C::Enum),
+        "pumpkin_protocol::java::server::play::ActionType" => {
+            (Wit::named("entity-interaction-action"), C::Enum)
+        }
+        "pumpkin_core::plugin::api::events::server::server_load::LoadType" => {
+            (Wit::named("server-load-type"), C::Enum)
+        }
+        "std::net::SocketAddr"
+        | "pumpkin_data::BlockDirection"
+        | "pumpkin_core::plugin::api::events::block::cauldron_level_change::CauldronChangeReason"
+        | "pumpkin_core::plugin::api::events::entity::entity_dye::DyeColor"
+        | "pumpkin_core::plugin::api::events::player::player_animation::PlayerAnimationType"
+        | "pumpkin_core::plugin::api::events::world::portal_create::PortalType"
+        | "pumpkin_core::plugin::api::events::world::structure_grow::TreeType" => {
+            (Wit::String, C::Text)
+        }
+        _ => return Err(format!("no v0.2 event mapping for {path}")),
+    })
+}

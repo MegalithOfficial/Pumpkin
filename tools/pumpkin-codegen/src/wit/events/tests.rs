@@ -136,3 +136,30 @@ fn discovery_uses_the_derive_and_dispatch_name() {
     assert_eq!(events.len(), 1);
     assert!(error.contains("test::first::Tick") && error.contains("test::second::Tick"));
 }
+
+#[test]
+fn writeback_annotations() {
+    let policy = |source: &str| {
+        let item = syn::parse_str(source).unwrap();
+        parse_event(&item, "test::Tick".into(), &Names::default()).map(|e| e.writeback)
+    };
+    assert_eq!(policy("struct Tick {}").unwrap(), Writeback::Replace);
+    assert_eq!(
+        policy("#[cancellable] #[event(cancel_only)] struct Tick {}").unwrap(),
+        Writeback::Only(vec!["cancelled".into()])
+    );
+    assert_eq!(policy(r#"#[event(writeback = "selective")] struct Tick { first: i32, #[event(writable)] next: i32 }"#).unwrap(), Writeback::Only(vec!["next".into()]));
+    for source in [
+        "#[event(cancel_only)] struct Tick {}",
+        "#[event()] struct Tick {}",
+        "struct Tick { #[event(writable)] field: bool }",
+        "#[cancellable] #[event(cancel_only)] struct Tick { #[event(writable)] field: bool }",
+        "#[cancellable] #[event(cancel_only)] #[event(cancel_only)] struct Tick {}",
+        r#"#[event(writeback = "typo")] struct Tick {}"#,
+    ] {
+        assert!(
+            policy(source).unwrap_err().contains("test::Tick"),
+            "{source}"
+        );
+    }
+}

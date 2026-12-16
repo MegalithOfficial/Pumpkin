@@ -137,13 +137,23 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::env::set_current_dir(manifest_dir).expect("Failed to set current dir to manifest dir");
 
     let filters: Vec<String> = std::env::args().skip(1).collect();
-    if filters.iter().any(|f| f == "event-ir") {
+    if let Some(mode) = filters
+        .iter()
+        .find(|f| matches!(f.as_str(), "event-ir" | "event-ir-v0.2"))
+    {
         if filters.len() != 1 {
-            return Err("event-ir cannot be combined with other outputs".into());
+            return Err(format!("{mode} cannot be combined with other outputs").into());
         }
         let events = wit::events::collect()?;
         let mut out = std::io::stdout().lock();
-        serde_json::to_writer_pretty(&mut out, &events)?;
+        if mode == "event-ir-v0.2" {
+            serde_json::to_writer_pretty(
+                &mut out,
+                &wit::v0_2::event::resolve_and_update(&events)?,
+            )?;
+        } else {
+            serde_json::to_writer_pretty(&mut out, &events)?;
+        }
         writeln!(out)?;
         return Ok(());
     }
