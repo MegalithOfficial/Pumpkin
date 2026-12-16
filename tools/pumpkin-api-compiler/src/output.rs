@@ -102,10 +102,7 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
     let events = events::collect()?;
     let (resolved, wit) = CURRENT.compile(&events)?;
     let (files, package) = CURRENT.package(wit)?;
-    let registrations = match target {
-        BindingTarget::Host => events::bindings::host(&resolved),
-        BindingTarget::Sdk => events::bindings::sdk(&resolved, &package)?,
-    };
+    let registrations = events::bindings::generate(target, &resolved, &package)?;
     fs::create_dir_all(&dir)?;
     for (name, contents) in &files {
         write_changed(&dir.join(name), contents.as_bytes())?;

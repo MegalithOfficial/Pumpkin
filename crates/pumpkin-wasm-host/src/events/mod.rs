@@ -135,7 +135,15 @@ macro_rules! impl_event_getter_setter {
 
 // Keep dispatch names and resource accessors tied to the same core payload.
 macro_rules! host_events {
-    ($($variant:ident => $payload:path, $getter:ident, $setter:ident;)*) => {
+    ($($variant:ident => $payload:path, $getter:ident, $setter:ident, $record:ident { $($field:ident),* };)*) => {
+        $(
+            impl CleanupEvent for pumpkin::plugin::event::$record {
+                fn cleanup_event(&self, _state: &mut PluginHostState) {
+                    $(self.$field.cleanup_event(_state);)*
+                }
+            }
+        )*
+
         pub(crate) fn event_type_to_name(event_type: EventType) -> &'static str {
             match event_type {
                 $(EventType::$variant => <$payload>::get_name_static(),)*
