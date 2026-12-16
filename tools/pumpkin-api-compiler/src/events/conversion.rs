@@ -1,6 +1,5 @@
-//! One-to-one host conversions. Projections with defaults or custom ownership
-//! still use their handwritten adapters until both directions can be generated.
-use super::{Conversion, ResolvedEvent, Writeback};
+//! Host event conversions and selective writeback.
+use super::{Conversion, FieldDefault, ResolvedEvent, WireField, Writeback};
 use heck::{ToSnakeCase, ToUpperCamelCase};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
@@ -33,6 +32,14 @@ fn resource(
             quote!(state.add(#value.clone())),
             Some(quote!(take_event_resource(state, #input))),
         )),
+        Conversion::EntityWorld => Some((
+            quote!(state.add(#value.get_entity().world.load_full())),
+            None,
+        )),
+        Conversion::Dialog => Some((
+            quote!(dialog::protocol_dialog_to_wasm(state, &#value)),
+            Some(quote!(dialog::take_dialog(state, #input))),
+        )),
         Conversion::SharedItemStack => Some((
             quote!(state.add(Arc::new(tokio::sync::Mutex::new(#value.clone())))),
             None,
@@ -62,8 +69,256 @@ fn resource(
     }
 }
 
+fn enum_conversion(
+    name: &str,
+    value: &TokenStream,
+    input: &TokenStream,
+) -> Result<(TokenStream, TokenStream), String> {
+    Ok(match name {
+        "damage-type" => (
+            quote!(crate::living_entity::to_wit_damage_type(&#value)),
+            quote!(crate::living_entity::from_wit_damage_type(#input)),
+        ),
+        "interact-action" => (
+            quote!(player::to_wasm_interact_action(&#value)),
+            quote!(player::from_wasm_interact_action(#input)),
+        ),
+        other => {
+            let (to, from) = match other {
+                "hand" => (quote!(to_wasm_hand), quote!(from_wasm_hand)),
+                "game-mode" => (quote!(to_wasm_game_mode), quote!(from_wasm_game_mode)),
+                "click-type" => (quote!(to_wasm_click_type), quote!(from_wasm_click_type)),
+                "entity-interaction-action" => (
+                    quote!(to_wasm_entity_interaction_action),
+                    quote!(from_wasm_entity_interaction_action),
+                ),
+                "player-fish-state" => (
+                    quote!(player::to_wasm_fish_state),
+                    quote!(player::from_wasm_fish_state),
+                ),
+                "target-reason" => (
+                    quote!(entity::to_wit_target_reason),
+                    quote!(entity::from_wit_target_reason),
+                ),
+                "server-load-type" => {
+                    (quote!(server::to_load_type), quote!(server::from_load_type))
+                }
+                _ => return Err(format!("unknown event enum {other}")),
+            };
+            (quote!(#to(#value)), quote!(#from(#input)))
+        }
+    })
+}
+
+enum Value {
+    ReadOnly(TokenStream),
+    Both(TokenStream, TokenStream),
+    Resource,
+}
+
+fn value_conversion(
+    event: &ResolvedEvent<'_>,
+    field: &WireField<'_>,
+    value: &TokenStream,
+    input: &TokenStream,
+) -> Result<Value, String> {
+    let (outgoing, incoming) = match &field.conversion {
+        conversion if direct(conversion) => {
+            let output = if needs_clone(&field.ty) {
+                quote!(#value.clone())
+            } else {
+                value.clone()
+            };
+            (output, input.clone())
+        }
+        Conversion::NarrowU32 => (quote!(#value as u32), quote!(#input as usize)),
+        Conversion::BlockName => {
+            let name = if event.case == "player-interact" {
+                quote!(#value.name.to_string())
+            } else {
+                quote!(to_wasm_block_name(#value))
+            };
+            (name, quote!(from_wasm_block_name(&#input)))
+        }
+        Conversion::EntityType => (
+            quote!(to_wasm_entity_type(#value)),
+            quote!(from_wasm_entity_type(&#input)),
+        ),
+        Conversion::Text => (
+            quote!(#value.to_string()),
+            quote!(#input.parse().unwrap_or_default()),
+        ),
+        Conversion::SocketAddress => (
+            quote!(#value.to_string()),
+            quote! {
+                #input.parse().unwrap_or_else(|_| {
+                    std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, 0))
+                })
+            },
+        ),
+        Conversion::PortalType => (
+            quote!(format!("{:?}", #value)),
+            quote!(world::portal_type(&#input)),
+        ),
+        Conversion::TreeType => (
+            quote!(format!("{:?}", #value)),
+            quote!(world::tree_type(&#input)),
+        ),
+        Conversion::Animation => (
+            quote!(format!("{:?}", #value)),
+            quote!(player::animation_type(&#input)),
+        ),
+        Conversion::DebugName | Conversion::EntityId => {
+            let out = if field.conversion == Conversion::EntityId {
+                quote!(#value.get_entity().entity_id)
+            } else {
+                quote!(format!("{:?}", #value))
+            };
+            return Ok(Value::ReadOnly(out));
+        }
+        Conversion::Option(inner)
+            if **inner == Conversion::EntityId || **inner == Conversion::DebugName =>
+        {
+            let out = if **inner == Conversion::EntityId {
+                quote!(#value.as_ref().map(|e| e.get_entity().entity_id))
+            } else {
+                quote!(#value.map(|d| format!("{d:?}")))
+            };
+            return Ok(Value::ReadOnly(out));
+        }
+        Conversion::List(inner) if **inner == Conversion::RawPacket => (
+            quote! {
+                #value.iter().map(|(id, payload)| pumpkin::plugin::event::RawPacket {
+                    packet_id: *id,
+                    payload: payload.to_vec(),
+                }).collect()
+            },
+            quote!(#input.into_iter().map(|p| (p.packet_id, p.payload.into())).collect()),
+        ),
+        Conversion::List(inner) if **inner == Conversion::EnchantmentValue => (
+            quote! {
+                #value.iter().map(|(enc, level)| pumpkin::plugin::event::EnchantmentValue {
+                    enchantment: crate::item_stack::to_wit_enchantment(enc),
+                    level: *level as u32,
+                }).collect()
+            },
+            quote! {
+                #input.into_iter().map(|ev| (
+                    crate::item_stack::from_wit_enchantment(ev.enchantment),
+                    ev.level as i32,
+                )).collect()
+            },
+        ),
+        Conversion::List(inner) if matches!(inner.as_ref(), Conversion::Tuple(v) if v.as_slice() == [Conversion::BlockPosition, Conversion::BlockStateId]) => {
+            (
+                quote!(#value.iter().map(|(pos, id)| (to_wasm_block_position(*pos), id.as_u16())).collect()),
+                quote! {
+                    #input.into_iter().map(|(pos, id)| (
+                        from_wasm_block_position(pos),
+                        pumpkin_data::BlockStateId::new_or_air(id),
+                    )).collect()
+                },
+            )
+        }
+        Conversion::Record if field.ty == Wit::named("uuid") => (
+            quote!(WitUuid::to_wit(&#value)),
+            quote!(WitUuid::from_wit(&#input)),
+        ),
+        Conversion::Option(inner)
+            if **inner == Conversion::Record && field.ty == Wit::option(Wit::named("uuid")) =>
+        {
+            (
+                quote!(#value.as_ref().map(WitUuid::to_wit)),
+                quote!(#input.as_ref().map(WitUuid::from_wit)),
+            )
+        }
+        Conversion::Record if field.ty == Wit::named("server-list-ping-address") => (
+            quote! {
+                pumpkin::plugin::event::ServerListPingAddress {
+                    host: #value.host().to_string(),
+                    port: #value.port(),
+                }
+            },
+            quote! {
+                pumpkin_core::plugin::server::list_ping::ServerListPingAddress::new(
+                    #input.host, #input.port,
+                )
+            },
+        ),
+        Conversion::Option(inner)
+            if **inner == Conversion::Enum && field.ty == Wit::option(Wit::named("screen")) =>
+        {
+            (
+                quote!(#value.map(crate::gui::to_wit_screen)),
+                quote!(#input.map(crate::gui::from_wit_screen)),
+            )
+        }
+        Conversion::Option(inner)
+            if **inner == Conversion::Enum
+                && field.ty == Wit::option(Wit::named("block-direction")) =>
+        {
+            (
+                quote!(#value.map(crate::mob::to_wit_block_direction)),
+                quote!(#input.map(crate::mob::from_wit_block_direction)),
+            )
+        }
+        Conversion::Enum => {
+            let Wit::Named(name) = &field.ty else {
+                return Err(format!("invalid enum {}", field.name));
+            };
+            let output = match name.raw_name() {
+                "java-minecraft-version" => quote!(crate::player::to_wasm_java_version),
+                "bedrock-minecraft-version" => quote!(crate::player::to_wasm_bedrock_version),
+                "java-connection-state" => quote!(server::to_wasm_java_connection_state),
+                other => {
+                    let (to, from) = enum_conversion(other, value, input)?;
+                    return Ok(Value::Both(to, from));
+                }
+            };
+            return Ok(Value::ReadOnly(quote!(#output(#value))));
+        }
+        Conversion::Bytes => (quote!(#value.to_vec()), quote!(#input.into())),
+        Conversion::Option(inner) if **inner == Conversion::Bytes => (
+            quote!(#value.as_ref().map(|bytes| bytes.to_vec())),
+            quote!(#input.map(Into::into)),
+        ),
+        Conversion::Option(inner) if **inner == Conversion::BlockPosition => (
+            quote!(#value.map(to_wasm_block_position)),
+            quote!(#input.map(from_wasm_block_position)),
+        ),
+        Conversion::List(inner) if **inner == Conversion::BlockPosition => (
+            quote!(#value.iter().copied().map(to_wasm_block_position).collect()),
+            quote!(#input.into_iter().map(from_wasm_block_position).collect()),
+        ),
+        Conversion::BlockPosition => (
+            quote!(to_wasm_block_position(#value)),
+            quote!(from_wasm_block_position(#input)),
+        ),
+        Conversion::Position => (
+            quote!(to_wasm_position(#value)),
+            quote!(from_wasm_position(#input)),
+        ),
+        Conversion::BlockStateId => (
+            quote!(#value.as_u16()),
+            quote!(pumpkin_data::BlockStateId::new_or_air(#input)),
+        ),
+        _ => return Ok(Value::Resource),
+    };
+    Ok(Value::Both(outgoing, incoming))
+}
+
 pub(super) fn generate(event: &ResolvedEvent<'_>) -> Result<Option<String>, String> {
-    if !event.defaults.is_empty() {
+    // Retargeting requires a live lookup in the returned player’s world.
+    if event.case == "player-interact-entity" {
+        let Writeback::Only(fields) = &event.core.writeback else {
+            return Err(format!("{} requires selective writeback", event.record));
+        };
+        if fields != &["target", "action", "sneaking", "cancelled"] {
+            return Err(format!(
+                "{}: update the live entity adapter for {fields:?}",
+                event.record
+            ));
+        }
         return Ok(None);
     }
     let mut encode = Vec::new();
@@ -74,56 +329,131 @@ pub(super) fn generate(event: &ResolvedEvent<'_>) -> Result<Option<String>, Stri
     let mut allocations = Vec::new();
     let mut handles = Vec::new();
     let mut takes = Vec::new();
+    for (name, default) in &event.defaults {
+        let core = format_ident!("{}", name);
+        let expr = match default {
+            FieldDefault::Air => quote!(&Block::AIR),
+            FieldDefault::Snow => quote!(&Block::SNOW),
+            FieldDefault::Water => quote!(&Block::WATER),
+            FieldDefault::Ice => quote!(&Block::ICE),
+            FieldDefault::Fire => quote!(&Block::FIRE),
+            FieldDefault::White => {
+                quote!(pumpkin_core::plugin::entity::entity_dye::DyeColor::White)
+            }
+            FieldDefault::None => quote!(None),
+        };
+        decode.push(quote!(#core: #expr));
+    }
     for field in &event.fields {
+        if field.writable
+            && matches!(event.core.writeback, Writeback::Only(_))
+            && matches!(
+                field.conversion,
+                Conversion::ServerboundPacket
+                    | Conversion::ClientboundPacket
+                    | Conversion::EnchantmentOffers
+                    | Conversion::ChunkX
+                    | Conversion::ChunkZ
+            )
+        {
+            return Err(format!(
+                "{}: selective writeback requires an adapter for {}",
+                event.record, field.name
+            ));
+        }
+        match field.conversion {
+            Conversion::ServerboundPacket | Conversion::ClientboundPacket => {
+                let method = if field.conversion == Conversion::ServerboundPacket {
+                    quote!(serverbound)
+                } else {
+                    quote!(clientbound)
+                };
+                encode.push(quote!(packet: server::#method(self)));
+                reconstruct = false;
+                continue;
+            }
+            Conversion::EnchantmentOffers => {
+                encode.push(quote!(offers: enchantment::offers(self)));
+                takes.push(quote! {
+                    let (level_requirements, enchantment_id, enchantment_level) =
+                        enchantment::decode_offers(data.offers);
+                });
+                decode.push(quote!(
+                    level_requirements,
+                    enchantment_id,
+                    enchantment_level
+                ));
+                continue;
+            }
+            Conversion::ChunkX => {
+                let (position, chunk) = match event.case.as_str() {
+                    "chunk-load" | "chunk-save" => (
+                        quote!(
+                            self.chunk
+                                .try_read()
+                                .map_or((0, 0), |guard| (guard.x, guard.z))
+                        ),
+                        quote!(chunk: Arc::new(tokio::sync::RwLock::new(world::chunk(data.chunk_x, data.chunk_z)))),
+                    ),
+                    "chunk-send" => (
+                        quote!((self.chunk.x, self.chunk.z)),
+                        quote!(chunk: Arc::new(world::chunk(data.chunk_x, data.chunk_z))),
+                    ),
+                    _ => (
+                        quote!((self.chunk_pos.x, self.chunk_pos.y)),
+                        quote!(chunk_pos: pumpkin_util::math::vector2::Vector2::new(data.chunk_x, data.chunk_z)),
+                    ),
+                };
+                allocations.push(quote!(let (chunk_x, chunk_z) = #position;));
+                encode.push(quote!(chunk_x, chunk_z));
+                decode.push(chunk);
+                continue;
+            }
+            Conversion::ChunkZ => continue,
+            _ => {}
+        }
         let [source] = field.sources.as_slice() else {
-            return Ok(None);
+            return Err(format!(
+                "{}: missing projection for {}",
+                event.record, field.name
+            ));
         };
         let core = format_ident!("{}", source);
         let wire = format_ident!("{}", field.name.to_snake_case());
         let value = quote!(self.#core);
         let input = quote!(data.#wire);
-        let (outgoing, incoming) = match &field.conversion {
-            conversion if direct(conversion) => {
-                let output = if needs_clone(&field.ty) {
-                    quote!(#value.clone())
-                } else {
-                    value
-                };
-                (output, input)
+        let (outgoing, incoming) = match value_conversion(event, field, &value, &input)? {
+            Value::Both(to, from) => (to, from),
+            Value::ReadOnly(to) => {
+                if field.writable {
+                    return Err(format!(
+                        "{}: no reverse mapping for {}",
+                        event.record, field.name
+                    ));
+                }
+                reconstruct &= event.defaults.contains_key(source);
+                encode.push(quote!(#wire: #to));
+                continue;
             }
-            Conversion::Bytes => (quote!(#value.to_vec()), quote!(#input.into())),
-            Conversion::Option(inner) if **inner == Conversion::Bytes => (
-                quote!(#value.as_ref().map(|bytes| bytes.to_vec())),
-                quote!(#input.map(Into::into)),
-            ),
-            Conversion::Option(inner) if **inner == Conversion::BlockPosition => (
-                quote!(#value.map(to_wasm_block_position)),
-                quote!(#input.map(from_wasm_block_position)),
-            ),
-            Conversion::List(inner) if **inner == Conversion::BlockPosition => (
-                quote!(#value.iter().copied().map(to_wasm_block_position).collect()),
-                quote!(#input.into_iter().map(from_wasm_block_position).collect()),
-            ),
-            Conversion::BlockPosition => (
-                quote!(to_wasm_block_position(#value)),
-                quote!(from_wasm_block_position(#input)),
-            ),
-            Conversion::Position => (
-                quote!(to_wasm_position(#value)),
-                quote!(from_wasm_position(#input)),
-            ),
-            Conversion::BlockStateId => (
-                quote!(#value.as_u16()),
-                quote!(pumpkin_data::BlockStateId::new_or_air(#input)),
-            ),
-            conversion => {
-                let Some((allocate, take)) = resource(conversion, value, input) else {
-                    return Ok(None);
+            Value::Resource => {
+                let conversion = &field.conversion;
+
+                let Some((allocate, mut take)) = resource(conversion, value, input) else {
+                    return Err(format!(
+                        "{}: unsupported conversion for {}: {:?}",
+                        event.record, field.name, conversion
+                    ));
                 };
+                if field.conversion == Conversion::SharedItemStack && field.writable {
+                    take = Some(quote!(enchantment::take_item(state, data.#wire)));
+                }
                 consumes |= field.writable;
                 let handle = format_ident!("handle_{}", wire);
                 // Failed allocations must release all earlier fields of this record.
-                let add = if handles.is_empty() {
+                let add = if event.case == "entity-dye" && *source == "player" {
+                    // v0.2 still exposes the dye event without a player when the table is full.
+                    quote!(#allocate.unwrap_or_default())
+                } else if handles.is_empty() {
                     quote!(#allocate?)
                 } else {
                     quote! {
@@ -140,6 +470,8 @@ pub(super) fn generate(event: &ResolvedEvent<'_>) -> Result<Option<String>, Stri
                 // Delay error propagation until all incoming handles have been consumed.
                 if let Some(take) = take {
                     takes.push(quote!(let #handle = #take;));
+                } else if event.defaults.contains_key(source) {
+                    takes.push(quote!(data.#wire.cleanup_event(state);));
                 } else {
                     reconstruct = false;
                 }
@@ -148,7 +480,9 @@ pub(super) fn generate(event: &ResolvedEvent<'_>) -> Result<Option<String>, Stri
             }
         };
         encode.push(quote!(#wire: #outgoing));
-        decode.push(quote!(#core: #incoming));
+        if !event.defaults.contains_key(source) {
+            decode.push(quote!(#core: #incoming));
+        }
         if field.writable {
             assignments.push((core, incoming));
         }
@@ -169,7 +503,7 @@ pub(super) fn generate(event: &ResolvedEvent<'_>) -> Result<Option<String>, Stri
             }
         }
     } else if consumes || matches!(event.core.writeback, Writeback::Replace) {
-        return Ok(None);
+        return Err(format!("{} cannot reconstruct the event", event.record));
     } else {
         quote!()
     };

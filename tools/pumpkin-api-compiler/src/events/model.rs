@@ -3,6 +3,24 @@ use serde::Serialize;
 use std::collections::{BTreeMap, HashSet};
 use wit_encoder::Type as Wit;
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub enum FieldDefault {
+    #[serde(rename = "Block::AIR")]
+    Air,
+    #[serde(rename = "Block::WATER")]
+    Water,
+    #[serde(rename = "Block::SNOW")]
+    Snow,
+    #[serde(rename = "Block::ICE")]
+    Ice,
+    #[serde(rename = "Block::FIRE")]
+    Fire,
+    #[serde(rename = "None")]
+    None,
+    #[serde(rename = "DyeColor::White")]
+    White,
+}
+
 #[derive(Debug, Serialize)]
 pub struct ResolvedEvent<'a> {
     pub core: &'a Event,
@@ -10,7 +28,7 @@ pub struct ResolvedEvent<'a> {
     pub record: String,
     pub fields: Vec<WireField<'a>>,
     // The existing host reconstructs some fields from constants, even on a full replace.
-    pub defaults: BTreeMap<&'a str, &'static str>,
+    pub defaults: BTreeMap<&'a str, FieldDefault>,
 }
 
 #[derive(Debug, Serialize)]
@@ -36,6 +54,13 @@ pub enum Conversion {
     // The dialog adapter owns the nested text and item handles.
     Dialog,
     Text,
+    SocketAddress,
+    DebugName,
+    BlockName,
+    EntityType,
+    PortalType,
+    TreeType,
+    Animation,
     Bytes,
     NarrowU32,
     BlockStateId,

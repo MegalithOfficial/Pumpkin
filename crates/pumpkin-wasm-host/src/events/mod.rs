@@ -13,21 +13,19 @@ use crate::pumpkin::{
     self,
     plugin::event::{Event as WasmEvent, EventType},
 };
-use crate::{plugin::WasmPlugin, state::PluginHostState};
+use crate::{
+    plugin::WasmPlugin, pumpkin::plugin::uuid::Uuid as WitUuid, state::PluginHostState,
+    uuid::UuidExt,
+};
 use pumpkin_core::{
-    entity::player::Player,
     plugin::{BoxFuture, DynEventHandler, EventPriority, Payload, QueuedEvent},
     server::Server,
-    world::World,
 };
 
-pub mod block;
 pub mod cleanup;
 pub mod dialog;
 pub mod enchantment;
 pub mod entity;
-pub mod hanging;
-pub mod inventory;
 pub mod player;
 pub mod server;
 pub mod world;
@@ -374,36 +372,6 @@ pub(super) const fn from_wasm_click_type(click_type: pumpkin::plugin::gui::Click
         pumpkin::plugin::gui::ClickType::NumberKey => ClickType::NumberKey(0), // Default to 0
         pumpkin::plugin::gui::ClickType::Unknown => ClickType::Unknown,
     }
-}
-
-pub(super) fn consume_player(
-    state: &mut PluginHostState,
-    player: &Resource<pumpkin::plugin::player::Player>,
-) -> Arc<Player> {
-    state
-        .resource_table
-        .delete::<Arc<Player>>(Resource::new_own(player.rep()))
-        .expect("invalid player resource handle")
-}
-
-pub(super) fn consume_text_component(
-    state: &mut PluginHostState,
-    text_component: &Resource<pumpkin::plugin::text::TextComponent>,
-) -> pumpkin_util::text::TextComponent {
-    state
-        .resource_table
-        .delete::<pumpkin_util::text::TextComponent>(Resource::new_own(text_component.rep()))
-        .expect("invalid text-component resource handle")
-}
-
-pub(super) fn consume_world(
-    state: &mut PluginHostState,
-    world: &Resource<pumpkin::plugin::world::World>,
-) -> Arc<World> {
-    state
-        .resource_table
-        .delete::<Arc<World>>(Resource::new_own(world.rep()))
-        .expect("invalid world resource handle")
 }
 
 impl DynEventHandler for WasmPluginEventHandler {

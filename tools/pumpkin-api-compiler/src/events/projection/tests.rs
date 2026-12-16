@@ -83,10 +83,16 @@ fn projections_and_writeback() {
     );
     assert!(!field("packet-received", "packet").writable);
     assert!(field("packet-received", "raw-payload").writable);
-    assert_eq!(event("block-damage").defaults["block"], "Block::AIR");
+    assert_eq!(
+        event("block-damage").defaults["block"],
+        events::FieldDefault::Air
+    );
     assert!(!field("inventory-click", "cursor").writable);
     assert!(!field("entity-dye", "color").writable);
-    assert_eq!(event("entity-dye").defaults["color"], "DyeColor::White");
+    assert_eq!(
+        event("entity-dye").defaults["color"],
+        events::FieldDefault::White
+    );
     assert_eq!(
         field("player-move", "from-position").conversion,
         Conversion::Position
@@ -128,80 +134,6 @@ fn invalid_mappings_fail_at_the_field() {
     assert!(error.contains("unknown"));
 }
 
-// Keep this comparison until generated implementations replace the handwritten host.
-#[test]
-fn matches_host_writeback() {
-    use syn::{Expr, ImplItem, Item, Member, visit::Visit};
-    #[derive(Default)]
-    struct Assignments(Vec<String>);
-    impl<'ast> Visit<'ast> for Assignments {
-        fn visit_expr_assign(&mut self, assign: &'ast syn::ExprAssign) {
-            if let Expr::Field(field) = assign.left.as_ref()
-                && matches!(field.base.as_ref(), Expr::Path(p) if p.path.is_ident("self"))
-                && let Member::Named(id) = &field.member
-            {
-                self.0.push(id.to_string());
-            }
-            syn::visit::visit_expr_assign(self, assign);
-        }
-    }
-    let dir = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../crates/pumpkin-wasm-host/src/events"
-    );
-    let mut policies = events::collect().unwrap();
-    let generated = resolve(&policies)
-        .unwrap()
-        .iter()
-        .filter_map(|event| events::conversion::generate(event).unwrap())
-        .collect::<Vec<_>>()
-        .join("\n");
-    let adapters = std::fs::read_dir(dir)
-        .unwrap()
-        .map(|file| file.unwrap().path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
-        .map(|path| std::fs::read_to_string(path).unwrap());
-    for source in adapters.chain([generated]) {
-        for item in syn::parse_file(&source).unwrap().items {
-            let Item::Impl(item) = item else { continue };
-            let Some((path, _)) = item.trait_ else {
-                continue;
-            };
-            if !path.is_ident("ToFromWasmEvent") {
-                continue;
-            }
-            let syn::Type::Path(ty) = *item.self_ty else {
-                panic!("expected named event")
-            };
-            let name = ty.path.segments.last().unwrap().ident.to_string();
-            let policy = policies.remove(name.as_str()).unwrap().writeback;
-            let apply = item.items.iter().find_map(|i| match i {
-                ImplItem::Fn(f) if f.sig.ident == "apply_wasm_event" => Some(&f.block),
-                _ => None,
-            });
-            let Some(block) = apply else {
-                assert_eq!(policy, Writeback::Replace, "{name}");
-                continue;
-            };
-            let Writeback::Only(expected) = policy else {
-                panic!("{name} overrides apply_wasm_event")
-            };
-            let mut assignments = Assignments::default();
-            assignments.visit_block(block);
-            let mut fields = assignments.0;
-            let mut expected = expected;
-            fields.sort();
-            expected.sort();
-            assert_eq!(fields, expected, "{name}");
-        }
-    }
-    assert!(
-        policies.is_empty(),
-        "missing host implementations: {:?}",
-        policies.keys()
-    );
-}
-
 #[test]
 fn incomplete_projections_and_invalid_defaults_fail() {
     let mut events = events::collect().unwrap();
@@ -220,7 +152,7 @@ fn incomplete_projections_and_invalid_defaults_fail() {
         .find(|f| f.name == "block")
         .unwrap()
         .ty = Type::Named {
-        path: "bool".into(),
+        path: "String".into(),
         args: vec![],
     };
     let error = resolve_event("BlockDamageEvent", damage).unwrap_err();
@@ -365,4 +297,17 @@ fn resource_tuple_fails_before_host_generation() {
         error.contains("player:") && error.contains("tuple"),
         "{error}"
     );
+}
+
+#[test]
+fn live_entity_adapter_rejects_new_write_permissions() {
+    let mut events = events::collect().unwrap();
+    let event = events.get_mut("PlayerInteractEntityEvent").unwrap();
+    let Writeback::Only(fields) = &mut event.writeback else {
+        panic!("expected selective retargeting")
+    };
+    fields.push("player".into());
+    let resolved = resolve_event("PlayerInteractEntityEvent", event).unwrap();
+    let err = events::conversion::generate(&resolved).unwrap_err();
+    assert!(err.contains("live entity adapter"), "{err}");
 }

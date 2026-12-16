@@ -11,7 +11,7 @@ mod order;
 mod projection;
 mod types;
 
-pub use model::{Conversion, ResolvedEvent, WireField};
+pub use model::{Conversion, FieldDefault, ResolvedEvent, WireField};
 
 use crate::extract_doc_comments;
 use serde::Serialize;

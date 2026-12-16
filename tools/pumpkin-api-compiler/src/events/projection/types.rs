@@ -62,7 +62,14 @@ pub(super) fn map(ty: &Type) -> Result<(Wit, Conversion), String> {
             && (named(target, "pumpkin_data::Block")
                 || named(target, "pumpkin_data::entity::EntityType")) =>
         {
-            Ok((Wit::String, C::Text))
+            Ok((
+                Wit::String,
+                if named(target, "pumpkin_data::Block") {
+                    C::BlockName
+                } else {
+                    C::EntityType
+                },
+            ))
         }
         Type::Tuple(items) => match items.as_slice() {
             [id, bytes] if named(id, "i32") && named(bytes, "bytes::Bytes") => {
@@ -145,14 +152,20 @@ fn scalar(path: &str) -> Result<(Wit, Conversion), String> {
         "pumpkin_core::plugin::api::events::server::server_load::LoadType" => {
             (Wit::named("server-load-type"), C::Enum)
         }
-        "std::net::SocketAddr"
-        | "pumpkin_data::BlockDirection"
+        "std::net::SocketAddr" => (Wit::String, C::SocketAddress),
+        "pumpkin_data::BlockDirection"
         | "pumpkin_core::plugin::api::events::block::cauldron_level_change::CauldronChangeReason"
-        | "pumpkin_core::plugin::api::events::entity::entity_dye::DyeColor"
-        | "pumpkin_core::plugin::api::events::player::player_animation::PlayerAnimationType"
-        | "pumpkin_core::plugin::api::events::world::portal_create::PortalType"
-        | "pumpkin_core::plugin::api::events::world::structure_grow::TreeType" => {
-            (Wit::String, C::Text)
+        | "pumpkin_core::plugin::api::events::entity::entity_dye::DyeColor" => {
+            (Wit::String, C::DebugName)
+        }
+        "pumpkin_core::plugin::api::events::player::player_animation::PlayerAnimationType" => {
+            (Wit::String, C::Animation)
+        }
+        "pumpkin_core::plugin::api::events::world::portal_create::PortalType" => {
+            (Wit::String, C::PortalType)
+        }
+        "pumpkin_core::plugin::api::events::world::structure_grow::TreeType" => {
+            (Wit::String, C::TreeType)
         }
         _ => return Err(format!("no event mapping for {path}")),
     })

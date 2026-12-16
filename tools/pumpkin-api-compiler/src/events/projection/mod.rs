@@ -1,6 +1,6 @@
 //! Project the current Rust API into wire fields. Historical migrations live separately.
 mod types;
-use crate::events::{Conversion, Event, ResolvedEvent, Type};
+use crate::events::{Conversion, Event, FieldDefault, ResolvedEvent, Type};
 use heck::ToKebabCase;
 use std::collections::BTreeMap;
 use types::named;
@@ -74,8 +74,19 @@ pub(super) fn resolve_event<'a>(name: &str, core: &'a Event) -> Result<ResolvedE
                     types::map(&field.ty).map_err(|e| format!("{source}: {e}"))?
                 };
                 if let Some((default, expected, exposed)) = default_value(name, source) {
-                    if ty != expected {
-                        return Err(format!("{source}: incompatible default {default} for {ty}"));
+                    // Several unrelated Rust values share the WIT string representation.
+                    let compatible = match default {
+                        FieldDefault::White => named(
+                            &field.ty,
+                            "pumpkin_core::plugin::api::events::entity::entity_dye::DyeColor",
+                        ),
+                        FieldDefault::None => matches!(conversion, Conversion::Option(_)),
+                        _ => conversion == Conversion::BlockName,
+                    };
+                    if !compatible || ty != expected {
+                        return Err(format!(
+                            "{source}: incompatible default {default:?} for {ty}"
+                        ));
                     }
                     event.defaults.insert(source, default);
                     if !exposed {
@@ -155,21 +166,27 @@ fn check_chunk(name: &str, ty: &Type) -> Result<(), String> {
 }
 
 // Some fields are returned by getters but ignored when reconstructing core events.
-fn default_value(event: &str, field: &str) -> Option<(&'static str, Wit, bool)> {
+fn default_value(event: &str, field: &str) -> Option<(FieldDefault, Wit, bool)> {
     Some(match (event, field) {
-        ("BlockDamageEvent", "block") => ("Block::AIR", Wit::String, false),
-        ("BlockFromToEvent", "block") => ("Block::WATER", Wit::String, false),
-        ("BlockFormEvent", "block") => ("Block::SNOW", Wit::String, false),
-        ("BlockFadeEvent", "block") => ("Block::ICE", Wit::String, false),
-        ("BlockIgniteEvent", "igniting_block") => ("Block::FIRE", Wit::String, false),
-        ("BlockIgniteEvent", "player") => ("None", Wit::option(Wit::named("player")), false),
-        ("PlayerInteractEntityEvent", "target_position") => {
-            ("None", Wit::option(Wit::named("position")), false)
+        ("BlockDamageEvent", "block") => (FieldDefault::Air, Wit::String, false),
+        ("BlockFromToEvent", "block") => (FieldDefault::Water, Wit::String, false),
+        ("BlockFormEvent", "block") => (FieldDefault::Snow, Wit::String, false),
+        ("BlockFadeEvent", "block") => (FieldDefault::Ice, Wit::String, false),
+        ("BlockIgniteEvent", "igniting_block") => (FieldDefault::Fire, Wit::String, false),
+        ("BlockIgniteEvent", "player") => {
+            (FieldDefault::None, Wit::option(Wit::named("player")), false)
         }
-        ("InventoryClickEvent", "cursor" | "clicked_item") => {
-            ("None", Wit::option(Wit::named("item-stack")), true)
-        }
-        ("EntityDyeEvent", "color") => ("DyeColor::White", Wit::String, true),
+        ("PlayerInteractEntityEvent", "target_position") => (
+            FieldDefault::None,
+            Wit::option(Wit::named("position")),
+            false,
+        ),
+        ("InventoryClickEvent", "cursor" | "clicked_item") => (
+            FieldDefault::None,
+            Wit::option(Wit::named("item-stack")),
+            true,
+        ),
+        ("EntityDyeEvent", "color") => (FieldDefault::White, Wit::String, true),
         _ => return None,
     })
 }

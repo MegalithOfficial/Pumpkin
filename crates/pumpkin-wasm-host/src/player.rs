@@ -625,16 +625,6 @@ const fn from_wasm_bedrock_status_flag(flag: pumpkin::plugin::player::BedrockSta
     }
 }
 
-pub(crate) fn text_component_from_resource(
-    state: &PluginHostState,
-    text: &Resource<pumpkin::plugin::text::TextComponent>,
-) -> pumpkin_util::text::TextComponent {
-    state
-        .get(text)
-        .expect("invalid text-component resource handle")
-        .clone()
-}
-
 pub(crate) const fn to_wit_permission_level(
     level: PermissionLvl,
 ) -> pumpkin::plugin::permission::PermissionLevel {
@@ -4275,9 +4265,8 @@ impl pumpkin::plugin::player::HostJavaPlayerWithStore<PluginHostState>
     ) -> wasmtime::Result<()> {
         let (player, protocol_dialog) = accessor.with(|mut host| -> wasmtime::Result<_> {
             let state = host.get();
-            let player = state.get(&player)?.clone();
-            let protocol_dialog = super::events::dialog::protocol_dialog_from_wasm(state, &dialog);
-            Ok((player, protocol_dialog))
+            let protocol_dialog = super::events::dialog::take_dialog(state, dialog)?;
+            Ok((state.get(&player)?.clone(), protocol_dialog))
         })?;
 
         let operation = async move {
