@@ -62,6 +62,7 @@ world plugin {
     import logging;
     import operators;
     import permission;
+    import server-status;
     import uuid;
     import whitelist;
     /// Provides custom enchantment registration and management.

@@ -5,8 +5,7 @@ interface server {
     use %world.{%world, generator-phases};
     use text.{text-component};
     use uuid.{uuid};
-    use recipe.{recipe-manager};
-    use enchantments.{enchantment-manager, custom-enchantment};
+    use enchantments.{custom-enchantment};
     use permission.{permission, permission-level};
     use advancement.{advancement-info};
 
@@ -216,17 +215,11 @@ interface server {
         /// Returns the target Minecraft version string supported by this server (e.g. `"1.21.4"`).
         get-minecraft-version: func() -> string;
 
-        /// Returns the recipe manager to register custom recipes.
-        get-recipe-manager: func() -> recipe-manager;
-
         /// Returns detailed information about an advancement by its ID (e.g., "minecraft:story/mine_stone" or "story/mine_stone").
         get-advancement: func(id: string) -> option<advancement-info>;
 
         /// Returns a list of all registered advancement IDs on the server.
         get-all-advancement-ids: func() -> list<string>;
-
-        /// Returns the global enchantment manager for registering and querying custom enchantments.
-        get-enchantment-manager: func() -> enchantment-manager;
 
         /// Returns information about an enchantment by its ID (vanilla or custom).
         get-enchantment: async func(id: string) -> option<custom-enchantment>;

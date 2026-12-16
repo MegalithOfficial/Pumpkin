@@ -1,0 +1,14 @@
+// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+interface server-status {
+    /// Returns whether the server difficulty is locked.
+    is-difficulty-locked: func() -> bool;
+
+    /// Counts online players across all worlds.
+    get-player-count: func() -> u32;
+
+    /// Returns the average server tick duration in milliseconds.
+    get-mspt: func() -> f64;
+
+    /// Returns the server tick rate in ticks per second.
+    get-tps: func() -> f64;
+}

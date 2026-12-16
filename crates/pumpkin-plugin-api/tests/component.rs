@@ -376,8 +376,6 @@ struct EntityResource;
 struct ChunkResource;
 struct ItemResource;
 struct TextResource;
-struct RecipeResource;
-struct EnchantmentResource;
 
 #[expect(
     clippy::too_many_lines,
@@ -521,22 +519,6 @@ fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
             },
         )
         .expect("broadcast");
-    server
-        .func_wrap(
-            "[method]server.get-recipe-manager",
-            |_, (_server,): (Resource<ServerResource>,)| {
-                Ok((Resource::<RecipeResource>::new_own(0),))
-            },
-        )
-        .expect("recipe manager");
-    server
-        .func_wrap(
-            "[method]server.get-enchantment-manager",
-            |_, (_server,): (Resource<ServerResource>,)| {
-                Ok((Resource::<EnchantmentResource>::new_own(0),))
-            },
-        )
-        .expect("enchantment manager");
     let mut player = interface!("player", "player" => PlayerResource);
     player
         .func_wrap(
@@ -568,59 +550,57 @@ fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
             },
         )
         .expect("set ender chest item");
-    let mut recipes = interface!("recipe", "recipe-manager" => RecipeResource);
+    let mut recipes = linker
+        .instance("pumpkin:plugin/recipe@0.2.1")
+        .expect("recipe");
     recipes
-        .func_new_concurrent(
-            "[method]recipe-manager.register-shaped",
-            |accessor, _, params, _| {
-                Box::pin(async move {
-                    assert_eq!(params[1], Val::String("fixture:diamond".into()));
-                    let Val::Record(fields) = &params[2] else {
-                        return Err(wasmtime::Error::msg("expected a shaped recipe"));
-                    };
-                    assert_eq!(
-                        fields
-                            .iter()
-                            .find(|(name, _)| name == "pattern")
-                            .map(|(_, value)| value),
-                        Some(&Val::List(vec![
-                            Val::String("D".into()),
-                            Val::String("D".into())
-                        ]))
-                    );
-                    accessor.with(|mut store| {
-                        store
-                            .data_mut()
-                            .calls
-                            .lock()
-                            .expect("calls")
-                            .push("recipe".into());
-                        release_values(&mut store, params)
-                    })
+        .func_new_concurrent("register-shaped", |accessor, _, params, _| {
+            Box::pin(async move {
+                assert_eq!(params[0], Val::String("fixture:diamond".into()));
+                let Val::Record(fields) = &params[1] else {
+                    return Err(wasmtime::Error::msg("expected a shaped recipe"));
+                };
+                assert_eq!(
+                    fields
+                        .iter()
+                        .find(|(name, _)| name == "pattern")
+                        .map(|(_, value)| value),
+                    Some(&Val::List(vec![
+                        Val::String("D".into()),
+                        Val::String("D".into())
+                    ]))
+                );
+                accessor.with(|mut store| {
+                    store
+                        .data_mut()
+                        .calls
+                        .lock()
+                        .expect("calls")
+                        .push("recipe".into());
+                    release_values(&mut store, params)
                 })
-            },
-        )
+            })
+        })
         .expect("register recipe");
-    let mut enchantments = interface!("enchantments", "enchantment-manager" => EnchantmentResource);
+    let mut enchantments = linker
+        .instance("pumpkin:plugin/enchantments@0.2.1")
+        .expect("enchantments");
     enchantments
-        .func_new_concurrent(
-            "[method]enchantment-manager.register-enchantment",
-            |accessor, _, params, results| {
-                Box::pin(async move {
-                    accessor.with(|mut store| {
-                        store
-                            .data_mut()
-                            .calls
-                            .lock()
-                            .expect("calls")
-                            .push("enchantment".into());
-                        release_values(&mut store, params)
-                    })?;
-                    results[0] = Val::Result(Ok(None));
-                    Ok(())
-                })
-            },
-        )
+        .func_new_concurrent("register-enchantment", |accessor, _, params, results| {
+            Box::pin(async move {
+                accessor.with(|mut store| {
+                    store
+                        .data_mut()
+                        .calls
+                        .lock()
+                        .expect("calls")
+                        .push("enchantment".into());
+                    release_values(&mut store, params)
+                })?;
+                results[0] = Val::Result(Ok(None));
+                Ok(())
+            })
+        })
         .expect("register enchantment");
     let mut world =
         interface!("world", "entity" => EntityResource, "chunk-buffer" => ChunkResource);
@@ -862,9 +842,7 @@ fn release_value(
                 EntityResource,
                 ChunkResource,
                 ItemResource,
-                TextResource,
-                RecipeResource,
-                EnchantmentResource
+                TextResource
             );
             Err(wasmtime::Error::msg("unrecognized fixture resource"))
         }

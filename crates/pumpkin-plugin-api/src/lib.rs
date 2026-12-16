@@ -92,7 +92,7 @@ pub use wit::pumpkin::plugin::{
     event as events_wit, game_events as game_events_wit, gui, i18n, inventory as inventory_wit,
     ipc, item_stack, java_dialogs, java_packets, operators, particles, permission, player,
     potions as potions_wit, recipe as recipe_wit, scoreboard, screens as screens_wit, server,
-    statistics as statistics_wit, uuid, whitelist, world,
+    server_status, statistics as statistics_wit, uuid, whitelist, world,
 };
 
 // Convenience re-exports of commonly-used plugin types so plugin authors can
@@ -107,7 +107,7 @@ pub use display::{
 };
 pub use enchantment::{
     AttributeModifierSlot, CustomEnchantment, CustomEnchantmentValue, Enchantment,
-    EnchantmentBuilder, EnchantmentError, EnchantmentManager, RegistrableEnchantment,
+    EnchantmentBuilder, EnchantmentError, RegistrableEnchantment,
 };
 pub use entity_statuses_wit::EntityStatus;
 pub use events::{EventAccessError, EventHandler, EventKind, EventRef};
@@ -126,8 +126,8 @@ pub use mobs::{
 pub use persistent_data::PersistentDataHolder;
 pub use potions_wit::PotionType;
 pub use recipe::{
-    CookingRecipeBuilder, Ingredient, RecipeCategory, RecipeError, RecipeManager,
-    RegistrableRecipe, ShapedRecipeBuilder, ShapelessRecipeBuilder,
+    CookingRecipeBuilder, Ingredient, RecipeCategory, RecipeError, RegistrableRecipe,
+    ShapedRecipeBuilder, ShapelessRecipeBuilder,
 };
 pub use screens_wit::Screen;
 pub use statistics_wit::{CustomStatistic, StatisticCategory};

@@ -792,7 +792,7 @@ mod resource_with {
         command::CommandSender,
         entity::{EntityBase, player::Player},
         plugin::{Context, QueuedEvent, api::gui::PluginGui},
-        server::{RecipeManager, Server},
+        server::Server,
         world::World,
     };
     use pumpkin_util::text::TextComponent;
@@ -858,12 +858,7 @@ mod resource_with {
     impl FromResource for plugin::item_stack::ItemStack {
         type Internal = Arc<Mutex<pumpkin_data::item_stack::ItemStack>>;
     }
-    impl FromResource for plugin::recipe::RecipeManager {
-        type Internal = Arc<RecipeManager>;
-    }
-    impl FromResource for plugin::enchantments::EnchantmentManager {
-        type Internal = Arc<pumpkin_core::server::enchantment::EnchantmentManager>;
-    }
+
     #[allow(clippy::wildcard_imports)]
     mod block_entities {
         use super::super::pumpkin::plugin;

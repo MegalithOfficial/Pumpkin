@@ -16,9 +16,7 @@
 //! };
 //!
 //! async fn register_enchantments(server: &Server) {
-//!     let manager = server.get_enchantment_manager();
-//!
-//!     manager.register(
+//!     server.register_enchantment(
 //!         EnchantmentBuilder::new("my_plugin:lifesteal", TextComponent::text("Life Steal"))
 //!             .max_level(3)
 //!             .anvil_cost(4)
@@ -44,7 +42,7 @@
 //! ```
 
 pub use crate::wit::pumpkin::plugin::enchantments::{
-    AttributeModifierSlot, CustomEnchantment, Enchantment, EnchantmentManager,
+    AttributeModifierSlot, CustomEnchantment, Enchantment,
 };
 pub use crate::wit::pumpkin::plugin::item_stack::CustomEnchantmentValue;
 use crate::{Context, Server, TextComponent};
@@ -196,12 +194,12 @@ impl EnchantmentBuilder {
         })
     }
 
-    /// Registers this custom enchantment directly with the provided [`EnchantmentManager`].
+    /// Registers this custom enchantment with the active server.
     ///
     /// # Errors
     /// Returns [`EnchantmentError`] if validation or registration fails.
-    pub async fn register(self, manager: &EnchantmentManager) -> Result<(), EnchantmentError> {
-        manager.register(self).await
+    pub async fn register(self) -> Result<(), EnchantmentError> {
+        RegistrableEnchantment::register(self).await
     }
 
     /// Registers this custom enchantment with the server.
@@ -209,8 +207,7 @@ impl EnchantmentBuilder {
     /// # Errors
     /// Returns [`EnchantmentError`] if validation or registration fails.
     pub async fn register_to_server(self, server: &Server) -> Result<(), EnchantmentError> {
-        let manager = server.get_enchantment_manager();
-        manager.register(self).await
+        server.register_enchantment(self).await
     }
 
     /// Registers this custom enchantment with the plugin context.
@@ -218,79 +215,37 @@ impl EnchantmentBuilder {
     /// # Errors
     /// Returns [`EnchantmentError`] if validation or registration fails.
     pub async fn register_to_context(self, context: &Context) -> Result<(), EnchantmentError> {
-        let manager = context.get_enchantment_manager();
-        manager.register(self).await
+        context.register_enchantment(self).await
     }
 }
 
-/// Trait for enchantment types that can be registered with an [`EnchantmentManager`].
+/// Trait for enchantment types that can be registered with the active server.
 pub trait RegistrableEnchantment {
-    /// Registers this enchantment with the provided enchantment manager.
+    /// Registers this enchantment with the active server.
     ///
     /// # Errors
     /// Returns [`EnchantmentError`] if validation or registration fails.
-    async fn register(self, manager: &EnchantmentManager) -> Result<(), EnchantmentError>;
+    async fn register(self) -> Result<(), EnchantmentError>;
 }
 
 impl RegistrableEnchantment for EnchantmentBuilder {
-    async fn register(self, manager: &EnchantmentManager) -> Result<(), EnchantmentError> {
+    async fn register(self) -> Result<(), EnchantmentError> {
         let enchantment = self.build()?;
-        manager
-            .register_enchantment(enchantment)
+        crate::enchantments_wit::register_enchantment(enchantment)
             .await
             .map_err(EnchantmentError::RegistrationFailed)
     }
 }
 
 impl RegistrableEnchantment for CustomEnchantment {
-    async fn register(self, manager: &EnchantmentManager) -> Result<(), EnchantmentError> {
-        manager
-            .register_enchantment(self)
+    async fn register(self) -> Result<(), EnchantmentError> {
+        crate::enchantments_wit::register_enchantment(self)
             .await
             .map_err(EnchantmentError::RegistrationFailed)
     }
 }
 
-impl EnchantmentManager {
-    /// Registers a custom enchantment with the server.
-    ///
-    /// Accepts [`EnchantmentBuilder`] or a [`CustomEnchantment`].
-    ///
-    /// # Errors
-    /// Returns [`EnchantmentError`] if registration or validation fails.
-    pub async fn register(
-        &self,
-        enchantment: impl RegistrableEnchantment,
-    ) -> Result<(), EnchantmentError> {
-        enchantment.register(self).await
-    }
-
-    /// Gets an enchantment definition by its ID (custom or vanilla).
-    #[must_use]
-    pub async fn get(&self, id: &str) -> Option<CustomEnchantment> {
-        self.get_enchantment(id.to_string()).await
-    }
-
-    /// Checks if an enchantment ID is registered on the server.
-    #[must_use]
-    pub async fn has(&self, id: &str) -> bool {
-        self.has_enchantment(id.to_string()).await
-    }
-
-    /// Returns all registered enchantment IDs (custom and vanilla).
-    #[must_use]
-    pub async fn get_all_ids(&self) -> Vec<String> {
-        self.get_all_enchantment_ids().await
-    }
-}
-
 impl Context {
-    /// Returns the global enchantment manager for registering and querying custom enchantments.
-    #[must_use]
-    pub fn get_enchantment_manager(&self) -> EnchantmentManager {
-        self.get_server().get_enchantment_manager()
-    }
-
     /// Registers a custom enchantment with the server.
     ///
     /// # Errors
@@ -299,13 +254,13 @@ impl Context {
         &self,
         enchantment: impl RegistrableEnchantment,
     ) -> Result<(), EnchantmentError> {
-        self.get_enchantment_manager().register(enchantment).await
+        enchantment.register().await
     }
 
     /// Gets an enchantment definition by its ID.
     #[must_use]
     pub async fn get_enchantment(&self, id: &str) -> Option<CustomEnchantment> {
-        self.get_server().get_enchantment(id.to_string()).await
+        crate::enchantments_wit::get_enchantment(id.to_owned()).await
     }
 }
 
@@ -318,7 +273,7 @@ impl Server {
         &self,
         enchantment: impl RegistrableEnchantment,
     ) -> Result<(), EnchantmentError> {
-        self.get_enchantment_manager().register(enchantment).await
+        enchantment.register().await
     }
 }
 

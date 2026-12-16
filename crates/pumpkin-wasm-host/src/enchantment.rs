@@ -1,25 +1,17 @@
 use super::AccessorExt;
 use crate::pumpkin::plugin::enchantments::{
     AttributeModifierSlot as WitAttributeModifierSlot, CustomEnchantment as WitCustomEnchantment,
-    EnchantmentManager as WitEnchantmentManager, HostEnchantmentManager,
-    HostEnchantmentManagerWithStore,
+    HostWithStore,
 };
 use crate::state::PluginHostState;
 use pumpkin_core::server::enchantment::CustomEnchantmentEntry;
 use pumpkin_data::enchantment::{AttributeModifierSlot, Enchantment};
 use pumpkin_util::text::TextComponent;
-use wasmtime::component::{Accessor, HasSelf, Resource};
+use wasmtime::component::{Accessor, HasSelf};
 
-impl HostEnchantmentManager for PluginHostState {
-    fn drop(&mut self, rep: Resource<WitEnchantmentManager>) -> wasmtime::Result<()> {
-        self.drop(rep)
-    }
-}
-
-impl HostEnchantmentManagerWithStore<PluginHostState> for HasSelf<PluginHostState> {
+impl HostWithStore<PluginHostState> for HasSelf<PluginHostState> {
     async fn register_enchantment(
         accessor: &Accessor<PluginHostState, Self>,
-        _res: Resource<WitEnchantmentManager>,
         enchantment: WitCustomEnchantment,
     ) -> wasmtime::Result<Result<(), String>> {
         let description = accessor.take_res(enchantment.description)?;
@@ -40,7 +32,6 @@ impl HostEnchantmentManagerWithStore<PluginHostState> for HasSelf<PluginHostStat
 
     async fn get_enchantment(
         accessor: &Accessor<PluginHostState, Self>,
-        _res: Resource<WitEnchantmentManager>,
         id: String,
     ) -> wasmtime::Result<Option<WitCustomEnchantment>> {
         let server = accessor.server()?;
@@ -87,7 +78,6 @@ impl HostEnchantmentManagerWithStore<PluginHostState> for HasSelf<PluginHostStat
 
     async fn has_enchantment(
         accessor: &Accessor<PluginHostState, Self>,
-        _res: Resource<WitEnchantmentManager>,
         id: String,
     ) -> wasmtime::Result<bool> {
         let server = accessor.server()?;
@@ -99,7 +89,6 @@ impl HostEnchantmentManagerWithStore<PluginHostState> for HasSelf<PluginHostStat
 
     async fn get_all_enchantment_ids(
         accessor: &Accessor<PluginHostState, Self>,
-        _res: Resource<WitEnchantmentManager>,
     ) -> wasmtime::Result<Vec<String>> {
         let server = accessor.server()?;
         let mut ids = server.enchantment_manager.get_all_ids().await;

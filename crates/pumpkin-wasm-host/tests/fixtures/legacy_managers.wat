@@ -8,8 +8,20 @@
     (export "[method]datapack-manager.is-enabled"
       (func (param "self" (borrow $manager)) (param "name" string) (result bool)))))
   (alias export $packs "datapack-manager" (type $manager))
+  (import "pumpkin:plugin/recipe@0.2.0" (instance $recipe
+    (export "recipe-manager" (type (sub resource)))))
+  (alias export $recipe "recipe-manager" (type $recipe))
+  (import "pumpkin:plugin/enchantments@0.2.0" (instance $enchantment
+    (export "enchantment-manager" (type $ench (sub resource)))
+    (export "[method]enchantment-manager.has-enchantment"
+      (func async (param "self" (borrow $ench)) (param "id" string) (result bool)))))
+  (alias export $enchantment "enchantment-manager" (type $enchantment))
   (import "pumpkin:plugin/server@0.2.0" (instance $server
     (export "server" (type $s (sub resource)))
+    (export "[method]server.get-recipe-manager"
+      (func (param "self" (borrow $s)) (result (own $recipe))))
+    (export "[method]server.get-enchantment-manager"
+      (func (param "self" (borrow $s)) (result (own $enchantment))))
     (export "op-manager" (type $ops (sub resource)))
     (export "[method]server.get-op-manager"
       (func (param "self" (borrow $s)) (result (own $ops))))
@@ -36,6 +48,10 @@
   (alias export $server "server" (type $s))
   (core module $data (memory (export "memory") 1) (data (i32.const 0) "vanilla"))
   (core instance $data (instantiate $data))
+  (core func $recipe (canon lower (func $server "[method]server.get-recipe-manager")))
+  (core func $drop-recipe (canon resource.drop $recipe))
+  (core func $enchantment (canon lower (func $server "[method]server.get-enchantment-manager")))
+  (core func $drop-enchantment (canon resource.drop $enchantment))
   (core func $get (canon lower (func $server "[method]server.get-datapack-manager")))
   (core func $enabled (canon lower (func $packs "[method]datapack-manager.is-enabled")
     (memory (core memory $data "memory"))))
@@ -55,6 +71,10 @@
   (core func $drop (canon resource.drop $manager))
   (core func $release (canon resource.drop $s))
   (core module $probe
+    (import "" "recipe" (func $recipe (param i32) (result i32)))
+    (import "" "drop-recipe" (func $drop-recipe (param i32)))
+    (import "" "enchantment" (func $enchantment (param i32) (result i32)))
+    (import "" "drop-enchantment" (func $drop-enchantment (param i32)))
     (import "" "ops" (func $ops (param i32) (result i32)))
     (import "" "is-op" (func $is-op (param i32 i64 i64) (result i32)))
     (import "" "drop-ops" (func $drop-ops (param i32)))
@@ -82,8 +102,12 @@
       local.get 0 call $bans local.tee $manager
       i64.const 17 i64.const 31 call $is-player-banned i32.eqz i32.and
       local.get $manager call $drop-bans
+      local.get 0 call $recipe call $drop-recipe
+      local.get 0 call $enchantment call $drop-enchantment
       local.get 0 call $release))
   (core instance $probe (instantiate $probe (with "" (instance
+    (export "recipe" (func $recipe)) (export "drop-recipe" (func $drop-recipe))
+    (export "enchantment" (func $enchantment)) (export "drop-enchantment" (func $drop-enchantment))
     (export "ops" (func $ops)) (export "is-op" (func $is-op)) (export "drop-ops" (func $drop-ops))
     (export "bans" (func $bans)) (export "is-player-banned" (func $is-player-banned)) (export "drop-bans" (func $drop-bans))
     (export "list" (func $list)) (export "active" (func $active))

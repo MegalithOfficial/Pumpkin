@@ -16,9 +16,7 @@
 //! };
 //!
 //! async fn register_recipes(server: &Server) {
-//!     let manager = server.get_recipe_manager();
-//!
-//!     manager.register(
+//!     server.register_recipe(
 //!         ShapedRecipeBuilder::new("my_plugin:super_sword", ItemStack::new("minecraft:diamond_sword", 1))
 //!             .pattern([
 //!                 " D ",
@@ -42,9 +40,7 @@
 //! };
 //!
 //! async fn register_recipes(server: &Server) {
-//!     let manager = server.get_recipe_manager();
-//!
-//!     manager.register(
+//!     server.register_recipe(
 //!         ShapelessRecipeBuilder::new("my_plugin:flint_from_gravel", ItemStack::new("minecraft:flint", 1))
 //!             .ingredient_count("minecraft:gravel", 3)
 //!             .category(RecipeCategory::Misc)
@@ -60,9 +56,7 @@
 //! };
 //!
 //! async fn register_recipes(server: &Server) {
-//!     let manager = server.get_recipe_manager();
-//!
-//!     manager.register(
+//!     server.register_recipe(
 //!         CookingRecipeBuilder::smelting(
 //!             "my_plugin:fast_iron",
 //!             "minecraft:raw_iron",
@@ -78,8 +72,8 @@
 use std::collections::HashMap;
 
 pub use crate::wit::pumpkin::plugin::recipe::{
-    CookingRecipe, CookingType, Ingredient as WitIngredient, RecipeCategory, RecipeManager,
-    ShapedRecipe, ShapelessRecipe,
+    CookingRecipe, CookingType, Ingredient as WitIngredient, RecipeCategory, ShapedRecipe,
+    ShapelessRecipe,
 };
 use crate::{Context, ItemStack, Server};
 
@@ -443,12 +437,12 @@ impl ShapedRecipeBuilder {
         Ok((self.id, recipe))
     }
 
-    /// Registers this shaped recipe directly with the provided [`RecipeManager`].
+    /// Registers this shaped recipe with the active server.
     ///
     /// # Errors
     /// Returns [`RecipeError`] if validation fails.
-    pub async fn register(self, manager: &RecipeManager) -> Result<(), RecipeError> {
-        manager.register(self).await
+    pub async fn register(self) -> Result<(), RecipeError> {
+        RegistrableRecipe::register(self).await
     }
 
     /// Registers this shaped recipe with the server.
@@ -456,8 +450,7 @@ impl ShapedRecipeBuilder {
     /// # Errors
     /// Returns [`RecipeError`] if validation fails.
     pub async fn register_to_server(self, server: &Server) -> Result<(), RecipeError> {
-        let manager = server.get_recipe_manager();
-        self.register(&manager).await
+        server.register_recipe(self).await
     }
 
     /// Registers this shaped recipe with the plugin context.
@@ -465,8 +458,7 @@ impl ShapedRecipeBuilder {
     /// # Errors
     /// Returns [`RecipeError`] if validation fails.
     pub async fn register_to_context(self, context: &Context) -> Result<(), RecipeError> {
-        let manager = context.get_recipe_manager();
-        self.register(&manager).await
+        context.register_recipe(self).await
     }
 }
 
@@ -597,12 +589,12 @@ impl ShapelessRecipeBuilder {
         Ok((self.id, recipe))
     }
 
-    /// Registers this shapeless recipe directly with the provided [`RecipeManager`].
+    /// Registers this shapeless recipe with the active server.
     ///
     /// # Errors
     /// Returns [`RecipeError`] if validation fails.
-    pub async fn register(self, manager: &RecipeManager) -> Result<(), RecipeError> {
-        manager.register(self).await
+    pub async fn register(self) -> Result<(), RecipeError> {
+        RegistrableRecipe::register(self).await
     }
 
     /// Registers this shapeless recipe with the server.
@@ -610,8 +602,7 @@ impl ShapelessRecipeBuilder {
     /// # Errors
     /// Returns [`RecipeError`] if validation fails.
     pub async fn register_to_server(self, server: &Server) -> Result<(), RecipeError> {
-        let manager = server.get_recipe_manager();
-        self.register(&manager).await
+        server.register_recipe(self).await
     }
 
     /// Registers this shapeless recipe with the plugin context.
@@ -619,8 +610,7 @@ impl ShapelessRecipeBuilder {
     /// # Errors
     /// Returns [`RecipeError`] if validation fails.
     pub async fn register_to_context(self, context: &Context) -> Result<(), RecipeError> {
-        let manager = context.get_recipe_manager();
-        self.register(&manager).await
+        context.register_recipe(self).await
     }
 }
 
@@ -787,12 +777,12 @@ impl CookingRecipeBuilder {
         Ok((self.id, self.cooking_type, recipe))
     }
 
-    /// Registers this cooking recipe directly with the provided [`RecipeManager`].
+    /// Registers this cooking recipe with the active server.
     ///
     /// # Errors
     /// Returns [`RecipeError`] if validation fails.
-    pub async fn register(self, manager: &RecipeManager) -> Result<(), RecipeError> {
-        manager.register(self).await
+    pub async fn register(self) -> Result<(), RecipeError> {
+        RegistrableRecipe::register(self).await
     }
 
     /// Registers this cooking recipe with the server.
@@ -800,8 +790,7 @@ impl CookingRecipeBuilder {
     /// # Errors
     /// Returns [`RecipeError`] if validation fails.
     pub async fn register_to_server(self, server: &Server) -> Result<(), RecipeError> {
-        let manager = server.get_recipe_manager();
-        self.register(&manager).await
+        server.register_recipe(self).await
     }
 
     /// Registers this cooking recipe with the plugin context.
@@ -809,51 +798,44 @@ impl CookingRecipeBuilder {
     /// # Errors
     /// Returns [`RecipeError`] if validation fails.
     pub async fn register_to_context(self, context: &Context) -> Result<(), RecipeError> {
-        let manager = context.get_recipe_manager();
-        self.register(&manager).await
+        context.register_recipe(self).await
     }
 }
 
-/// Trait for recipe types that can be registered with a [`RecipeManager`].
+/// Trait for recipe types that can be registered with the active server.
 pub trait RegistrableRecipe {
-    /// Registers this recipe with the provided recipe manager.
+    /// Registers this recipe with the active server.
     ///
     /// # Errors
     /// Returns [`RecipeError`] if validation or registration fails.
-    async fn register(self, manager: &RecipeManager) -> Result<(), RecipeError>;
+    async fn register(self) -> Result<(), RecipeError>;
 }
 
 impl RegistrableRecipe for ShapedRecipeBuilder {
-    async fn register(self, manager: &RecipeManager) -> Result<(), RecipeError> {
+    async fn register(self) -> Result<(), RecipeError> {
         let (id, recipe) = self.build()?;
-        manager.register_shaped(id, recipe).await;
+        crate::recipe_wit::register_shaped(id, recipe).await;
         Ok(())
     }
 }
 
 impl RegistrableRecipe for ShapelessRecipeBuilder {
-    async fn register(self, manager: &RecipeManager) -> Result<(), RecipeError> {
+    async fn register(self) -> Result<(), RecipeError> {
         let (id, recipe) = self.build()?;
-        manager.register_shapeless(id, recipe).await;
+        crate::recipe_wit::register_shapeless(id, recipe).await;
         Ok(())
     }
 }
 
 impl RegistrableRecipe for CookingRecipeBuilder {
-    async fn register(self, manager: &RecipeManager) -> Result<(), RecipeError> {
+    async fn register(self) -> Result<(), RecipeError> {
         let (id, cooking_type, recipe) = self.build()?;
-        manager.register_cooking(id, cooking_type, recipe).await;
+        crate::recipe_wit::register_cooking(id, cooking_type, recipe).await;
         Ok(())
     }
 }
 
 impl Context {
-    /// Returns the global recipe manager for registering custom recipes.
-    #[must_use]
-    pub fn get_recipe_manager(&self) -> RecipeManager {
-        self.get_server().get_recipe_manager()
-    }
-
     /// Registers a custom recipe with the server.
     ///
     /// Accepts any recipe builder ([`ShapedRecipeBuilder`], [`ShapelessRecipeBuilder`], [`CookingRecipeBuilder`]).
@@ -861,7 +843,7 @@ impl Context {
     /// # Errors
     /// Returns [`RecipeError`] if validation fails.
     pub async fn register_recipe(&self, recipe: impl RegistrableRecipe) -> Result<(), RecipeError> {
-        self.get_recipe_manager().register(recipe).await
+        recipe.register().await
     }
 
     /// Registers a shaped crafting recipe.
@@ -906,7 +888,7 @@ impl Server {
     /// # Errors
     /// Returns [`RecipeError`] if validation fails.
     pub async fn register_recipe(&self, recipe: impl RegistrableRecipe) -> Result<(), RecipeError> {
-        self.get_recipe_manager().register(recipe).await
+        recipe.register().await
     }
 
     /// Registers a shaped crafting recipe.
@@ -940,61 +922,6 @@ impl Server {
         builder: CookingRecipeBuilder,
     ) -> Result<(), RecipeError> {
         self.register_recipe(builder).await
-    }
-}
-
-impl RecipeManager {
-    /// Registers a custom recipe with the server.
-    ///
-    /// Accepts any recipe builder ([`ShapedRecipeBuilder`], [`ShapelessRecipeBuilder`], [`CookingRecipeBuilder`]).
-    ///
-    /// # Examples
-    /// ```rust,ignore
-    /// manager.register(
-    ///     ShapedRecipeBuilder::new("my:sword", output)
-    ///         .pattern([" D ", " D ", " S "])
-    ///         .key('D', "diamond")
-    ///         .key('S', "stick")
-    /// ).await?;
-    /// ```
-    ///
-    /// # Errors
-    /// Returns [`RecipeError`] if recipe validation fails.
-    pub async fn register(&self, recipe: impl RegistrableRecipe) -> Result<(), RecipeError> {
-        recipe.register(self).await
-    }
-
-    /// Registers a shaped crafting recipe from a builder.
-    ///
-    /// # Errors
-    /// Returns [`RecipeError`] if validation fails.
-    pub async fn register_shaped_recipe(
-        &self,
-        builder: ShapedRecipeBuilder,
-    ) -> Result<(), RecipeError> {
-        self.register(builder).await
-    }
-
-    /// Registers a shapeless crafting recipe from a builder.
-    ///
-    /// # Errors
-    /// Returns [`RecipeError`] if validation fails.
-    pub async fn register_shapeless_recipe(
-        &self,
-        builder: ShapelessRecipeBuilder,
-    ) -> Result<(), RecipeError> {
-        self.register(builder).await
-    }
-
-    /// Registers a cooking recipe from a builder.
-    ///
-    /// # Errors
-    /// Returns [`RecipeError`] if validation fails.
-    pub async fn register_cooking_recipe(
-        &self,
-        builder: CookingRecipeBuilder,
-    ) -> Result<(), RecipeError> {
-        self.register(builder).await
     }
 }
 

@@ -19,6 +19,14 @@
         "to": "pumpkin:plugin/bans",
         "getter": "pumpkin:plugin/server/[method]server.get-ban-manager",
         "suspend": true
+      },
+      "pumpkin:plugin/recipe/type:recipe-manager": {
+        "to": "pumpkin:plugin/recipe",
+        "getter": "pumpkin:plugin/server/[method]server.get-recipe-manager"
+      },
+      "pumpkin:plugin/enchantments/type:enchantment-manager": {
+        "to": "pumpkin:plugin/enchantments",
+        "getter": "pumpkin:plugin/server/[method]server.get-enchantment-manager"
       }
     },
     "adapters": {

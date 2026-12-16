@@ -74,16 +74,13 @@ interface recipe {
         campfire,
     }
 
-    /// Common interface for registering recipes.
-    resource recipe-manager {
-        /// Registers a shaped crafting recipe.
-        register-shaped: async func(id: string, recipe: shaped-recipe);
-        
-        /// Registers a shapeless crafting recipe.
-        register-shapeless: async func(id: string, recipe: shapeless-recipe);
+    /// Registers a shaped crafting recipe.
+    register-shaped: async func(id: string, recipe: shaped-recipe);
 
-        /// Registers a cooking recipe.
-        register-cooking: async func(id: string, station-type: cooking-type, recipe: cooking-recipe);
-    }
+    /// Registers a shapeless crafting recipe.
+    register-shapeless: async func(id: string, recipe: shapeless-recipe);
+
+    /// Registers a cooking recipe.
+    register-cooking: async func(id: string, station-type: cooking-type, recipe: cooking-recipe);
 }
 

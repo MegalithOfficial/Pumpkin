@@ -6,6 +6,7 @@ pub mod datapack;
 pub mod logging;
 pub mod operators;
 pub mod permission;
+pub mod server_status;
 pub mod uuid;
 pub mod whitelist;
 

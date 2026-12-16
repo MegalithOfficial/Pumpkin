@@ -2,13 +2,9 @@ use super::{AccessorExt, in_active_context, run_blocking};
 use crate::LockIgnorePoison;
 use crate::RequireServer;
 
-use pumpkin_util::text::TextComponent;
 use wasmtime::component::{Accessor, HasSelf, Resource};
 
-use crate::pumpkin::plugin::enchantments::{
-    CustomEnchantment as WitCustomEnchantment, EnchantmentManager as WitEnchantmentManager,
-};
-use crate::pumpkin::plugin::recipe::RecipeManager as WitRecipeManager;
+use crate::pumpkin::plugin::enchantments::{self, CustomEnchantment as WitCustomEnchantment};
 use pumpkin::plugin::server::CommandSender as WasmCommandSender;
 use pumpkin_core::command::CommandSender;
 
@@ -85,23 +81,19 @@ impl pumpkin::plugin::server::HostServer for PluginHostState {
     }
 
     fn is_difficulty_locked(&mut self, _res: Resource<Server>) -> wasmtime::Result<bool> {
-        let server = self.require_server()?;
-        Ok(server.level_info.load().difficulty_locked)
+        pumpkin::plugin::server_status::Host::is_difficulty_locked(self)
     }
 
     fn get_player_count(&mut self, _res: Resource<Server>) -> wasmtime::Result<u32> {
-        let server = self.require_server()?;
-        Ok(server.get_player_count() as u32)
+        pumpkin::plugin::server_status::Host::get_player_count(self)
     }
 
     fn get_mspt(&mut self, _res: Resource<Server>) -> wasmtime::Result<f64> {
-        let server = self.require_server()?;
-        Ok(server.get_mspt())
+        pumpkin::plugin::server_status::Host::get_mspt(self)
     }
 
     fn get_tps(&mut self, _res: Resource<Server>) -> wasmtime::Result<f64> {
-        let server = self.require_server()?;
-        Ok(server.get_tps())
+        pumpkin::plugin::server_status::Host::get_tps(self)
     }
 
     fn get_all_players(
@@ -321,14 +313,6 @@ impl pumpkin::plugin::server::HostServer for PluginHostState {
         Ok(pumpkin_data::packet::CURRENT_MC_VERSION.to_string())
     }
 
-    fn get_recipe_manager(
-        &mut self,
-        _rep: Resource<Server>,
-    ) -> wasmtime::Result<Resource<WitRecipeManager>> {
-        let server = self.require_server()?;
-        self.add(server.recipe_manager.clone())
-    }
-
     fn get_advancement(
         &mut self,
         _rep: Resource<Server>,
@@ -346,14 +330,6 @@ impl pumpkin::plugin::server::HostServer for PluginHostState {
             .map(ToString::to_string)
             .collect();
         Ok(ids)
-    }
-
-    fn get_enchantment_manager(
-        &mut self,
-        _rep: Resource<Server>,
-    ) -> wasmtime::Result<Resource<WitEnchantmentManager>> {
-        let server = self.require_server()?;
-        self.add(server.enchantment_manager.clone())
     }
 
     fn register_custom_biome(
@@ -635,66 +611,15 @@ impl pumpkin::plugin::server::HostServerWithStore<PluginHostState> for HasSelf<P
         _rep: Resource<Server>,
         id: String,
     ) -> wasmtime::Result<Option<WitCustomEnchantment>> {
-        let server = accessor.server()?;
-
-        if let Some(entry) = server.enchantment_manager.get(&id).await {
-            let description = accessor.add_res(entry.description)?;
-            return Ok(Some(WitCustomEnchantment {
-                id: entry.id,
-                description,
-                max_level: entry.max_level,
-                anvil_cost: entry.anvil_cost,
-                supported_items: entry.supported_items,
-                weight: entry.weight,
-                slots: entry
-                    .slots
-                    .iter()
-                    .map(super::enchantment::to_wit_slot)
-                    .collect(),
-                exclusive_set: entry.exclusive_set,
-            }));
-        }
-
-        if let Some(vanilla) = super::enchantment::find_vanilla_enchantment(&id) {
-            let description =
-                accessor.add_res(TextComponent::translate(vanilla.description, []))?;
-            return Ok(Some(WitCustomEnchantment {
-                id: vanilla.name.to_string(),
-                description,
-                max_level: vanilla.max_level.max(1) as u32,
-                anvil_cost: vanilla.anvil_cost,
-                supported_items: vanilla
-                    .supported_items
-                    .0
-                    .first()
-                    .copied()
-                    .unwrap_or("")
-                    .to_string(),
-                weight: vanilla.weight.max(1) as u32,
-                slots: vanilla
-                    .slots
-                    .iter()
-                    .map(super::enchantment::to_wit_slot)
-                    .collect(),
-                exclusive_set: vanilla.exclusive_set.map_or_else(Vec::new, |tag| {
-                    tag.0.iter().map(|s| (*s).to_string()).collect()
-                }),
-            }));
-        }
-
-        Ok(None)
+        <Self as enchantments::HostWithStore<PluginHostState>>::get_enchantment(accessor, id).await
     }
 
     async fn get_all_enchantment_ids(
         accessor: &Accessor<PluginHostState, Self>,
         _rep: Resource<Server>,
     ) -> wasmtime::Result<Vec<String>> {
-        let server = accessor.server()?;
-        let mut ids = server.enchantment_manager.get_all_ids().await;
-        for enc in pumpkin_data::enchantment::Enchantment::ALL {
-            ids.push(enc.name.to_string());
-        }
-        Ok(ids)
+        <Self as enchantments::HostWithStore<PluginHostState>>::get_all_enchantment_ids(accessor)
+            .await
     }
 
     async fn create_world(
