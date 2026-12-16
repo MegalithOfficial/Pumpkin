@@ -15,8 +15,6 @@ world plugin {
 
     // --- Host-provided imports ---
 
-    /// Provides logging capabilities to the plugin.
-    import logging;
     /// Provides GUI creation and management.
     import gui;
     /// Provides scoreboard management.
@@ -60,6 +58,7 @@ world plugin {
     /// Provides inventory manipulation and management.
     import inventory;
     import datapack;
+    import logging;
     import uuid;
     /// Provides custom enchantment registration and management.
     import enchantments;

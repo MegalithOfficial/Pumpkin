@@ -12,6 +12,7 @@ pub enum Type {
         args: Vec<Type>,
     },
     Tuple(Vec<Type>),
+    Slice(Box<Type>),
     Array {
         element: Box<Type>,
         len: usize,
@@ -177,6 +178,7 @@ impl Names {
                     len: len.base10_parse().map_err(|_| unsupported())?,
                 })
             }
+            syn::Type::Slice(s) => Ok(Type::Slice(Box::new(self.lower(&s.elem)?))),
             syn::Type::Reference(r) => Ok(Type::Reference {
                 lifetime: r.lifetime.as_ref().map(ToString::to_string),
                 mutable: r.mutability.is_some(),

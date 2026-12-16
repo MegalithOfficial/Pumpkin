@@ -7,6 +7,9 @@ license.workspace = true
 publish = false
 
 [dependencies]
+postcard.workspace = true
+tracing.workspace = true
+tracing-serde-structured.workspace = true
 pumpkin-core.workspace = true
 pumpkin-macros.workspace = true
 uuid.workspace = true

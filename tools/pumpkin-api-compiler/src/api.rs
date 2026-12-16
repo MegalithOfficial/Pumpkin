@@ -101,6 +101,7 @@ pub enum Value {
     Named(String),
     Resource { name: String, borrowed: bool },
     List(Box<Value>),
+    Slice(Box<Value>),
     Option(Box<Value>),
     Result(Box<Value>, Box<Value>),
 }
@@ -218,6 +219,7 @@ impl Value {
         match self {
             Self::Unit => Err("unit is only valid as a return or result arm".into()),
             Self::Resource { .. } => Err("nested resource ownership requires an adapter".into()),
+            Self::Slice(_) => Err("borrowed slices are only valid as input parameters".into()),
             Self::Str => Err("borrowed strings are supported only as input parameters".into()),
             Self::Option(inner) | Self::List(inner) => inner.data(),
             Self::Result(ok, err) => {
@@ -262,6 +264,13 @@ impl Resolver<'_> {
                 mutable: false,
                 target,
             } => {
+                if let Type::Slice(item) = target.as_ref() {
+                    let value = lower(item)?;
+                    if !matches!(*value, Value::Scalar(_)) {
+                        return Err("borrowed slices require scalar elements".into());
+                    }
+                    return Ok(Value::Slice(value));
+                }
                 if let Value::Resource {
                     name,
                     borrowed: false,
@@ -441,7 +450,7 @@ impl Resolver<'_> {
                     Value::Resource {
                         borrowed: false, ..
                     } => owned = true,
-                    Value::Resource { .. } | Value::Str => {}
+                    Value::Resource { .. } | Value::Str | Value::Slice(_) => {}
                     _ => ty.data().map_err(|e| format!("{name}: {e}"))?,
                 }
             }

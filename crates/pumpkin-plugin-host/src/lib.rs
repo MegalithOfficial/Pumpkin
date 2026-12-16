@@ -2,6 +2,7 @@ use pumpkin_core::server::Server;
 use std::sync::Arc;
 
 pub mod datapack;
+pub mod logging;
 pub mod uuid;
 
 /// Failure to access the host traps the call. Guest-visible errors stay inside the result.

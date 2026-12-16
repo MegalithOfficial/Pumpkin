@@ -206,6 +206,9 @@ fn rejects_inaccessible_exports_and_conflicting_annotations() {
 fn rejects_unsupported_resource_ownership_before_generation() {
     for method in [
         "pub fn consume(self) {}",
+        "pub fn nested_slice(value: Option<&[u8]>) {}",
+        "pub fn handles(value: &[Self]) {}",
+        "pub fn borrowed(&self) -> &[u8] { &[] }",
         "pub fn drop(&self) {}",
         "pub fn invalid(value: Vec<()>) {}",
         "#[api(constructor)] pub fn open() -> Self { Self } pub fn new() -> Self { Self }",

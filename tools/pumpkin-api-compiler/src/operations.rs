@@ -25,7 +25,7 @@ impl Value {
                 name,
                 borrowed: true,
             } => format!("borrow<{}>", wire_name(name)),
-            Self::List(item) => format!("list<{}>", item.wire()),
+            Self::List(item) | Self::Slice(item) => format!("list<{}>", item.wire()),
             Self::Option(item) => format!("option<{}>", item.wire()),
             Self::Result(ok, err) if **err == Self::Unit && **ok == Self::Unit => "result".into(),
             Self::Result(ok, err) if **err == Self::Unit => format!("result<{}>", ok.wire()),
@@ -49,7 +49,7 @@ impl Value {
                 let ty = format_ident!("{}", name.to_upper_camel_case());
                 quote!(Resource<#module::#ty>)
             }
-            Self::List(inner) => {
+            Self::List(inner) | Self::Slice(inner) => {
                 let t = inner.rust(module);
                 quote!(Vec<#t>)
             }
@@ -76,7 +76,7 @@ impl Value {
     fn transformed(&self, expr: TokenStream) -> Option<TokenStream> {
         match self {
             Self::Named(_) => Some(quote!(#expr.into())),
-            Self::Str => Some(quote!(&#expr)),
+            Self::Str | Self::Slice(_) => Some(quote!(&#expr)),
             Self::Option(inner) => inner.mapper().map(|f| quote!(#expr.map(#f))),
             Self::List(inner) => inner
                 .mapper()
