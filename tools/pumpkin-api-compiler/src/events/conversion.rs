@@ -307,20 +307,13 @@ fn value_conversion(
     Ok(Value::Both(outgoing, incoming))
 }
 
-pub(super) fn generate(event: &ResolvedEvent<'_>) -> Result<Option<String>, String> {
-    // Retargeting requires a live lookup in the returned player’s world.
-    if event.case == "player-interact-entity" {
-        let Writeback::Only(fields) = &event.core.writeback else {
-            return Err(format!("{} requires selective writeback", event.record));
-        };
-        if fields != &["target", "action", "sneaking", "cancelled"] {
-            return Err(format!(
-                "{}: update the live entity adapter for {fields:?}",
-                event.record
-            ));
-        }
-        return Ok(None);
-    }
+pub(super) fn generate(event: &ResolvedEvent<'_>) -> Result<String, String> {
+    let live_target = event
+        .fields
+        .iter()
+        .any(|field| field.conversion == Conversion::PlayerWorldEntityId);
+    let mut lookup = None;
+    let mut retarget = None;
     let mut encode = Vec::new();
     let mut decode = Vec::new();
     let mut assignments = Vec::new();
@@ -422,6 +415,25 @@ pub(super) fn generate(event: &ResolvedEvent<'_>) -> Result<Option<String>, Stri
         let wire = format_ident!("{}", field.name.to_snake_case());
         let value = quote!(self.#core);
         let input = quote!(data.#wire);
+        if field.conversion == Conversion::PlayerWorldEntityId {
+            // Creation needs a live target. During writeback a stale id leaves the target intact.
+            encode.push(quote!(#wire: #value.get_entity().entity_id));
+            lookup = Some(quote! {
+                let #core = handle_player.world().get_entity_by_id(#input)
+                    .ok_or_else(|| wasmtime::Error::msg("entity not found"))?;
+            });
+            decode.push(quote!(#core));
+            if field.writable {
+                retarget = Some(quote! {
+                    if #input != #value.get_entity().entity_id
+                        && let Some(target) = player.world().get_entity_by_id(#input)
+                    {
+                        #value = target;
+                    }
+                });
+            }
+            continue;
+        }
         let (outgoing, incoming) = match value_conversion(event, field, &value, &input)? {
             Value::Both(to, from) => (to, from),
             Value::ReadOnly(to) => {
@@ -468,15 +480,23 @@ pub(super) fn generate(event: &ResolvedEvent<'_>) -> Result<Option<String>, Stri
                 };
                 allocations.push(quote!(let #handle = #add;));
                 // Delay error propagation until all incoming handles have been consumed.
-                if let Some(take) = take {
-                    takes.push(quote!(let #handle = #take;));
+                let incoming = if let Some(take) = take {
+                    if live_target {
+                        takes.push(quote!(let #handle = #take?;));
+                        quote!(#handle)
+                    } else {
+                        takes.push(quote!(let #handle = #take;));
+                        quote!(#handle?)
+                    }
                 } else if event.defaults.contains_key(source) {
                     takes.push(quote!(data.#wire.cleanup_event(state);));
+                    quote!()
                 } else {
                     reconstruct = false;
-                }
+                    quote!()
+                };
                 handles.push(handle.clone());
-                (quote!(#handle), quote!(#handle?))
+                (quote!(#handle), incoming)
             }
         };
         encode.push(quote!(#wire: #outgoing));
@@ -488,6 +508,21 @@ pub(super) fn generate(event: &ResolvedEvent<'_>) -> Result<Option<String>, Stri
         }
     }
 
+    if live_target
+        && (handles.len() != 1
+            || !matches!(event.core.writeback, Writeback::Only(_))
+            || !event.fields.iter().any(|f| {
+                f.name == "player"
+                    && !f.writable
+                    && f.ty == Wit::named("player")
+                    && f.conversion == Conversion::OwnedResource
+            }))
+    {
+        return Err(format!(
+            "{}: live entity adapter requires one read-only player handle and selective writeback",
+            event.record
+        ));
+    }
     let payload = syn::parse_str::<syn::Path>(&event.core.path).map_err(|e| e.to_string())?;
     let record = format_ident!("{}", event.record.to_upper_camel_case());
     let state = if !handles.is_empty() {
@@ -499,6 +534,7 @@ pub(super) fn generate(event: &ResolvedEvent<'_>) -> Result<Option<String>, Stri
         quote! {
             fn from_wasm_event(data: Self::Wit, #state: &mut PluginHostState) -> wasmtime::Result<Self> {
                 #(#takes)*
+                #lookup
                 Ok(Self { #(#decode),* })
             }
         }
@@ -510,7 +546,12 @@ pub(super) fn generate(event: &ResolvedEvent<'_>) -> Result<Option<String>, Stri
     let apply = if matches!(event.core.writeback, Writeback::Only(_)) {
         // Consume owned values exactly once. Read-only handles can be discarded
         // together when no writable field needs a value from the resource table.
-        let prepare = if consumes {
+        let prepare = if let Some(update) = retarget {
+            quote! {
+                let player = take_event_resource(state, data.player)?;
+                #update
+            }
+        } else if consumes {
             quote!(let returned = Self::from_wasm_event(data, state)?;)
         } else {
             quote!(data.cleanup_event(state);)
@@ -532,18 +573,16 @@ pub(super) fn generate(event: &ResolvedEvent<'_>) -> Result<Option<String>, Stri
     } else {
         quote!()
     };
-    Ok(Some(
-        quote! {
-            impl ToFromWasmEvent for #payload {
-                type Wit = pumpkin::plugin::event::#record;
-                fn to_wasm_event(&self, #state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
-                    #(#allocations)*
-                    Ok(Self::Wit { #(#encode),* })
-                }
-                #from
-                #apply
+    Ok(quote! {
+        impl ToFromWasmEvent for #payload {
+            type Wit = pumpkin::plugin::event::#record;
+            fn to_wasm_event(&self, #state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
+                #(#allocations)*
+                Ok(Self::Wit { #(#encode),* })
             }
+            #from
+            #apply
         }
-        .to_string(),
-    ))
+    }
+    .to_string())
 }

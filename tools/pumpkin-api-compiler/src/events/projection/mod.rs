@@ -41,6 +41,17 @@ pub(super) fn resolve_event<'a>(name: &str, core: &'a Event) -> Result<ResolvedE
                     );
                 }
             }
+            "target" if name == "PlayerInteractEntityEvent" => {
+                if !types::arc_dyn(&field.ty, &["pumpkin_core::entity::EntityBase"]) {
+                    return Err("target: expected entity handle".into());
+                }
+                event.push(
+                    "entity-id".into(),
+                    Wit::S32,
+                    Conversion::PlayerWorldEntityId,
+                    vec![source],
+                );
+            }
             "clicked_face" if name == "PlayerInteractEvent" => {
                 if !matches!(&field.ty, Type::Named { path, args } if path == "Option" && matches!(args.as_slice(), [inner] if named(inner, "pumpkin_data::BlockDirection")))
                 {
@@ -194,7 +205,6 @@ fn default_value(event: &str, field: &str) -> Option<(FieldDefault, Wit, bool)> 
 fn wire_name(event: &str, field: &str) -> String {
     match (event, field) {
         ("PlayerPermissionCheckEvent", "result") => "permission-result",
-        ("PlayerInteractEntityEvent", "target") => "entity-id",
         ("BlockRedstoneEvent", "block_state_id") => "state-id",
         ("BlockBreakEvent", "drop") => "should-drop",
         ("EntityMountEvent", "mount_id") => "mounted-id",

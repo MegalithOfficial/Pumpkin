@@ -108,8 +108,7 @@ fn component(
     Component::new(engine, wat)
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn old_and_new_handlers_share_event_without_erasing_hidden_fields() -> wasmtime::Result<()> {
+async fn test_server() -> wasmtime::Result<(tempfile::TempDir, Arc<Server>)> {
     let world = tempfile::tempdir()?;
     let server = Server::new(
         pumpkin_config::BasicConfiguration {
@@ -123,6 +122,58 @@ async fn old_and_new_handlers_share_event_without_erasing_hidden_fields() -> was
     )
     .await
     .map_err(|e| wasmtime::Error::msg(format!("start test server: {e:?}")))?;
+    Ok((world, server))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn interaction_retargets_only_live_entities() -> wasmtime::Result<()> {
+    use pumpkin_core::plugin::player::player_interact_entity_event::PlayerInteractEntityEvent;
+    use pumpkin_data::dimension::Dimension;
+    use pumpkin_protocol::java::server::play::ActionType;
+    use pumpkin_util::{GameMode, math::vector3::Vector3};
+    use pumpkin_wasm_host::events::ToFromWasmEvent;
+
+    let (_dir, server) = test_server().await?;
+    let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
+    let spawn = |name| {
+        server.spawn_simulated_player(&world, name, Vector3::new(0., 64., 0.), GameMode::Survival)
+    };
+    let player = spawn("Viewer").await.map_err(wasmtime::Error::msg)?;
+    let target = spawn("Target").await.map_err(wasmtime::Error::msg)?;
+    let hit = Some(Vector3::new(0., 1., 0.));
+    let mut event = PlayerInteractEntityEvent::new(
+        player.player(),
+        player.player().clone(),
+        ActionType::InteractAt,
+        hit,
+        false,
+    );
+    let mut state = PluginHostState::new();
+    let mut data = event.to_wasm_event(&mut state)?;
+    data.entity_id = target.entity_id();
+    event.apply_wasm_event(data, &mut state)?;
+    assert_eq!(event.target.get_entity().entity_id, target.entity_id());
+
+    let mut data = event.to_wasm_event(&mut state)?;
+    data.entity_id = -1;
+    data.cancelled = true;
+    data.sneaking = true;
+    event.apply_wasm_event(data, &mut state)?;
+    assert_eq!(event.target.get_entity().entity_id, target.entity_id());
+    assert_eq!(event.target_position, hit);
+    assert!(event.cancelled && event.sneaking);
+    let mut data = event.to_wasm_event(&mut state)?;
+    data.entity_id = -1;
+    assert!(PlayerInteractEntityEvent::from_wasm_event(data, &mut state).is_err());
+    assert!(state.resource_table.is_empty());
+    target.disconnect().await.map_err(wasmtime::Error::msg)?;
+    player.disconnect().await.map_err(wasmtime::Error::msg)?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn old_and_new_handlers_share_event_without_erasing_hidden_fields() -> wasmtime::Result<()> {
+    let (_dir, server) = test_server().await?;
     let engine = Engine::default();
     let mut linker = Linker::<Slot>::new(&engine);
     linker.instance("pumpkin:plugin/event@0.2.0")?.func_wrap(

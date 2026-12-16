@@ -55,9 +55,7 @@ pub(crate) fn generate(
                 event.core.path
             )
             .unwrap();
-            if let Some(implementation) = super::conversion::generate(event)? {
-                writeln!(conversions, "{implementation}").unwrap();
-            }
+            writeln!(conversions, "{}", super::conversion::generate(event)?).unwrap();
             continue;
         }
         // wit-bindgen borrows heap data unless the call transfers an owned handle.

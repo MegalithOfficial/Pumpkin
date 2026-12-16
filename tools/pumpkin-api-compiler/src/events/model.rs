@@ -65,6 +65,7 @@ pub enum Conversion {
     NarrowU32,
     BlockStateId,
     EntityId,
+    PlayerWorldEntityId,
     EntityWorld,
     EnchantmentValue,
     RawPacket,
