@@ -257,10 +257,11 @@ pub(super) fn interface_fn<'a>(
 #[test]
 fn released_services_match_the_development_package() -> Result<(), Box<dyn std::error::Error>> {
     let mut old = Resolve::default();
-    let (history, rules) = crate::versions::legacy_inputs()?;
+    let (history, rules) =
+        crate::versions::legacy_inputs("0.2")?.ok_or("missing released 0.2 history")?;
     old.push_str("legacy.wit", &history)?;
     let mut new = Resolve::default();
-    new.push_dir(crate::CURRENT.wit_dir())?;
+    new.push_dir(crate::CURRENT.wit_dir().with_file_name("v0.2"))?;
     let migration: crate::versions::Migration = serde_json::from_str(&rules)?;
     let routes = super::plan(&[&old, &new], &[migration.rules])?;
     assert!(routes.iter().all(|r| r.receiver.is_some()));

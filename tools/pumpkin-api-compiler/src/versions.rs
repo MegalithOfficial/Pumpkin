@@ -57,19 +57,23 @@ fn host_bindings() -> Result<compat::RustBindings> {
     Ok(bindings)
 }
 
-pub(crate) fn legacy_inputs() -> Result<(String, String)> {
-    let dir = layout().contract(CURRENT.version);
-    Ok((
-        fs::read_to_string(dir.join("legacy.wit"))?,
-        fs::read_to_string(dir.join("legacy.json"))?,
-    ))
+pub(crate) fn legacy_inputs(label: &str) -> Result<Option<(String, String)>> {
+    layout().legacy_inputs(label)
 }
 
 pub(crate) fn legacy_bindings(
-    (history, metadata): &(String, String),
+    inputs: &(String, String),
     current: &Resolve,
     modules: &[crate::api::Interface],
 ) -> std::result::Result<proc_macro2::TokenStream, String> {
+    let (old, routes) = legacy_plan(inputs, current)?;
+    compat::legacy::emit(&old, current, modules, &routes)
+}
+
+fn legacy_plan(
+    (history, metadata): &(String, String),
+    current: &Resolve,
+) -> std::result::Result<(Resolve, Vec<compat::Route>), String> {
     let mut old = Resolve::default();
     let package = old
         .push_str("legacy.wit", history)
@@ -101,7 +105,7 @@ pub(crate) fn legacy_bindings(
     if !missing.is_empty() {
         return Err(missing.join("\n"));
     }
-    compat::legacy::emit(&old, current, modules, &routes)
+    Ok((old, routes))
 }
 
 fn version(label: &str) -> Result<(u32, u32)> {
@@ -334,6 +338,9 @@ impl Layout {
 
     fn draft(&self, label: &str) -> Result<String> {
         let chain = self.chain(label)?;
+        if let Some(inputs) = self.legacy_inputs(label)? {
+            legacy_plan(&inputs, &self.resolve(label)?)?;
+        }
         let mut issues = BTreeSet::new();
         self.analyze(&chain, true, &mut issues)?;
         Ok(issues.into_iter().collect::<Vec<_>>().join("\n"))
@@ -345,6 +352,19 @@ impl Layout {
             Ok(())
         } else {
             Err(draft.into())
+        }
+    }
+
+    fn legacy_inputs(&self, label: &str) -> Result<Option<(String, String)>> {
+        let dir = self.contract(label);
+        let wit = dir.join("legacy.wit");
+        let rules = dir.join("legacy.json");
+        match (wit.try_exists()?, rules.try_exists()?) {
+            (false, false) => Ok(None),
+            (true, true) => Ok(Some((fs::read_to_string(wit)?, fs::read_to_string(rules)?))),
+            _ => {
+                Err(format!("v{label} requires both legacy.wit and legacy.json or neither").into())
+            }
         }
     }
 
@@ -396,20 +416,16 @@ impl Layout {
     fn hash(&self, label: &str, events: &serde_json::Value) -> Result<String> {
         let mut files = self.files(label)?;
         let contract = self.contract(label);
-        for file in [
-            "abi.lock",
-            "abi.prefix",
-            "migration.json",
-            "legacy.json",
-            "legacy.wit",
-        ]
-        .into_iter()
-        .chain(TEMPLATES)
+        if let Some((wit, rules)) = self.legacy_inputs(label)? {
+            files.insert("legacy.wit".into(), wit.replace("\r\n", "\n"));
+            files.insert("legacy.json".into(), rules.replace("\r\n", "\n"));
+        }
+        for file in ["abi.lock", "abi.prefix", "migration.json"]
+            .into_iter()
+            .chain(TEMPLATES)
         {
             let path = contract.join(file);
-            if !matches!(file, "migration.json" | "legacy.json" | "legacy.wit")
-                || path.try_exists()?
-            {
+            if file != "migration.json" || path.try_exists()? {
                 files.insert(
                     file.to_owned(),
                     fs::read_to_string(path)?.replace("\r\n", "\n"),
@@ -697,13 +713,32 @@ mod tests {
         }
         assert!(scratch.stage(from, &to).is_err());
         let history = scratch.contract(from).join("legacy.wit");
-        fs::write(&history, "initial contract")?;
+        fs::write(&history, format!("package pumpkin:plugin@{from}.0;"))?;
+        assert!(scratch.freeze(from, event_policy()?).is_err());
+        let rules = scratch.contract(from).join("legacy.json");
+        fs::write(&rules, "{}")?;
+        assert!(scratch.check(from).is_err());
+        fs::write(
+            &rules,
+            serde_json::json!({"from":format!("{from}.0"), "rules":{}}).to_string(),
+        )?;
         scratch.freeze(from, event_policy()?)?;
         fs::write(&history, "modified contract")?;
         assert!(scratch.verify().is_err());
-        fs::write(&history, "initial contract")?;
+        fs::write(&history, format!("package pumpkin:plugin@{from}.0;"))?;
         assert!(scratch.freeze(from, serde_json::Value::Null).is_err());
         scratch.stage(from, &to)?;
+        assert!(scratch.legacy_inputs(&to)?.is_none());
+        let partial = scratch.contract(&to).join("legacy.json");
+        fs::write(&partial, "{}")?;
+        assert!(
+            scratch
+                .legacy_inputs(&to)
+                .unwrap_err()
+                .to_string()
+                .contains("legacy.wit")
+        );
+        fs::remove_file(partial)?;
         scratch.check(&to)?;
         assert_eq!(scratch.diff(from, &to)?, "{}");
         assert!(

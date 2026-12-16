@@ -69,11 +69,10 @@ impl events::Contract {
             outputs.insert(self.wit_dir().join(&name), contents.clone());
             files.insert(name, contents);
         }
-        crate::versions::legacy_bindings(
-            &crate::versions::legacy_inputs()?,
-            &resolve_package(&files)?,
-            &modules,
-        )?;
+        let package = resolve_package(&files)?;
+        if let Some(legacy) = crate::versions::legacy_inputs(self.version)? {
+            crate::versions::legacy_bindings(&legacy, &package, &modules)?;
+        }
         let mut changes = Vec::new();
         for (path, contents) in outputs {
             if check {
@@ -217,12 +216,20 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
     let mut files = CURRENT.inputs(&modules)?;
     let host = matches!(target, BindingTarget::Host);
     let stamp = out.join("api.sha256");
+    let legacy = crate::versions::legacy_inputs(CURRENT.version)?;
     if host {
-        println!("cargo::rerun-if-changed={}", crate::versions::MIGRATIONS);
+        println!("cargo::rustc-check-cfg=cfg(legacy_managers)");
     }
-    let legacy = crate::versions::legacy_inputs()?;
+    let migrations = if host && legacy.is_some() {
+        println!("cargo::rustc-cfg=legacy_managers");
+        println!("cargo::rerun-if-changed={}", crate::versions::MIGRATIONS);
+        Some(fs::read(crate::versions::MIGRATIONS)?)
+    } else {
+        None
+    };
     let key = fingerprint(&(
         &legacy,
+        migrations,
         &events,
         &modules,
         host,
@@ -241,7 +248,9 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
     }
     if host {
         outputs.push(out.join("api_host.rs"));
-        outputs.push(out.join("legacy_managers.rs"));
+        if legacy.is_some() {
+            outputs.push(out.join("legacy_managers.rs"));
+        }
     }
     outputs.extend(files.keys().map(|p| dir.join(p)));
     for path in &outputs {
@@ -294,6 +303,8 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
     write_changed(&out.join("wit_path.rs"), bindings.as_bytes())?;
     if host {
         write_changed(&out.join("api_host.rs"), glue.to_string().as_bytes())?;
+    }
+    if host && let Some(legacy) = legacy {
         let adapters = crate::versions::legacy_bindings(&legacy, &package, &modules)?;
         write_changed(
             &out.join("legacy_managers.rs"),
