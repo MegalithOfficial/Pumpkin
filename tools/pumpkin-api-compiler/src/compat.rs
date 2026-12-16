@@ -27,7 +27,7 @@ pub struct Rules {
     pub semantics: BTreeMap<String, String>,
 }
 
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Argument {
     Input(usize),
@@ -164,14 +164,14 @@ pub fn plan(versions: &[&Resolve], rules: &[Rules]) -> Result<Vec<Route>, String
     let first = schema(versions[0])?;
     let mut old = &first;
     let mut previous;
-    let mut routes = BTreeMap::new();
+    let mut routes: BTreeMap<String, Vec<Route>> = BTreeMap::new();
     let mut detached = Vec::new();
     let mut issues = BTreeSet::new();
     let mut history = BTreeSet::new();
     for (index, step) in rules.iter().enumerate() {
         let new = schema(versions[index + 1])?;
         let adjacent = adjacent(versions[index], old, &new, step, &mut issues)?;
-        let mut next = BTreeMap::new();
+        let mut next: BTreeMap<String, Vec<Route>> = BTreeMap::new();
         let mut direct = BTreeMap::new();
         for (version, entries) in &step.direct {
             if !history.contains(version) || entries.is_empty() {
@@ -194,23 +194,26 @@ pub fn plan(versions: &[&Resolve], rules: &[Rules]) -> Result<Vec<Route>, String
             }
         }
         for hop in adjacent {
-            let route = if index == 0 {
-                hop
+            // Distinct legacy receivers may converge on one ambient operation.
+            let incoming = if index == 0 {
+                vec![hop]
             } else {
-                let Some(mut route) = routes.remove(&hop.source) else {
+                let Some(mut incoming) = routes.remove(&hop.source) else {
                     continue;
                 };
-                if let Err(error) = compose(&mut route, hop, &mut direct) {
-                    issues.insert(error);
-                    continue;
+                for route in &mut incoming {
+                    if let Err(error) = compose(route, &hop, &mut direct) {
+                        issues.insert(error);
+                    }
                 }
-                route
+                incoming
             };
-            if new.operations.contains_key(&route.target) {
-                next.insert(route.target.clone(), route);
-            } else {
-                // A removed operation with its own implementation has no next edge.
-                detached.push(route);
+            for route in incoming {
+                if new.operations.contains_key(&route.target) {
+                    next.entry(route.target.clone()).or_default().push(route);
+                } else {
+                    detached.push(route);
+                }
             }
         }
         for source in direct.keys() {
@@ -225,11 +228,24 @@ pub fn plan(versions: &[&Resolve], rules: &[Rules]) -> Result<Vec<Route>, String
         previous = new;
         old = &previous;
     }
-    for route in routes
-        .values()
-        .chain(&detached)
-        .filter(|r| r.receiver.is_some() && r.adapter.is_some())
-    {
+    for route in routes.values().flatten().chain(&detached) {
+        let Some(receiver) = &route.receiver else {
+            continue;
+        };
+        let provider = receiver.getter.as_ref().unwrap_or(&route.source);
+        let (module, getter) = provider
+            .rsplit_once('/')
+            .ok_or("missing receiver operation")?;
+        let handle = services::interface_fn(versions[0], module, getter)?
+            .kind
+            .resource()
+            .ok_or("missing receiver")?;
+        if let Err(e) = services::retained(versions[0], wit_parser::Type::Id(handle), &first, old) {
+            issues.insert(format!("{provider}: invalid legacy receiver: {e}"));
+        }
+        if route.adapter.is_none() {
+            continue;
+        }
         let (owner, name) = route.source.rsplit_once('/').ok_or("missing method")?;
         let f = services::interface_fn(versions[0], owner, name)?;
         for ty in f.params.iter().skip(1).map(|p| p.ty).chain(f.result) {
@@ -244,7 +260,7 @@ pub fn plan(versions: &[&Resolve], rules: &[Rules]) -> Result<Vec<Route>, String
     if !issues.is_empty() {
         return Err(issues.into_iter().collect::<Vec<_>>().join("\n"));
     }
-    let mut all: Vec<_> = routes.into_values().chain(detached).collect();
+    let mut all: Vec<_> = routes.into_values().flatten().chain(detached).collect();
     all.sort_by(|a, b| a.target.cmp(&b.target));
     Ok(all)
 }
@@ -263,7 +279,7 @@ fn version_of(resolve: &Resolve, path: &str) -> Option<String> {
 
 fn compose(
     route: &mut Route,
-    hop: Route,
+    hop: &Route,
     direct: &mut BTreeMap<&String, &String>,
 ) -> Result<(), String> {
     let additions = hop
@@ -271,7 +287,7 @@ fn compose(
         .iter()
         .position(|a| !matches!(a, Argument::Input(_)))
         .unwrap_or(hop.args.len());
-    if let Some(receiver) = hop.receiver {
+    if let Some(receiver) = &hop.receiver {
         if route.source != hop.source
             || route.receiver.is_some()
             || route.adapter.is_some()
@@ -283,9 +299,9 @@ fn compose(
                 hop.source
             ));
         }
-        route.args = hop.args;
-        route.receiver = Some(receiver);
-        route.adapter = hop.adapter;
+        route.args.clone_from(&hop.args);
+        route.receiver = Some(receiver.clone());
+        route.adapter.clone_from(&hop.adapter);
     } else if (route.adapter.is_some() || route.receiver.is_some())
         && (hop.adapter.is_some() || additions < hop.args.len())
     {
@@ -296,13 +312,13 @@ fn compose(
         route.args.retain(|a| matches!(a, Argument::Input(_)));
         route.enum_params.clear();
     } else {
-        route.args.extend(hop.args.into_iter().skip(additions));
-        route.enum_params.extend(hop.enum_params);
+        route.args.extend_from_slice(&hop.args[additions..]);
+        route.enum_params.extend(hop.enum_params.clone());
         if hop.adapter.is_some() {
-            route.adapter = hop.adapter;
+            route.adapter.clone_from(&hop.adapter);
         }
     }
-    route.target = hop.target;
+    route.target.clone_from(&hop.target);
     Ok(())
 }
 
@@ -349,7 +365,7 @@ fn adjacent(
         if rules.renames.get(path) == Some(path) {
             issues.insert(format!("{path}: redundant rename"));
         }
-        if !targets.insert(target) {
+        if !targets.insert((service.map(|method| &method.receiver.resource), target)) {
             issues.insert(format!("ambiguous migration to {target}"));
         }
         let mut route = Route {

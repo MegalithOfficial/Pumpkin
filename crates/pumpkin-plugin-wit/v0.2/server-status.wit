@@ -1,5 +1,45 @@
 // Generated from pumpkin-plugin-host by pumpkin-api-compiler.
 interface server-status {
+    /// Host system details visible to the calling plugin. A missing field can mean
+    /// the plugin lacks permission or the operating system did not supply a value.
+    record sys-info {
+        /// Number of logical CPUs visible to the server.
+        cpu-count: option<u32>,
+        /// Total system memory in bytes.
+        total-memory: option<u64>,
+        /// System memory in use in bytes, including other processes.
+        used-memory: option<u64>,
+        os-name: option<string>,
+        os-version: option<string>,
+        /// Pumpkin build version, available without system information permissions.
+        pumpkin-version: string,
+    }
+
+    /// A snapshot of the tick scheduler and recent tick durations.
+    record server-tick-info {
+        /// Configured target in ticks per second.
+        tick-rate: f32,
+        /// Whether normal simulation ticks are paused.
+        is-frozen: bool,
+        /// Whether the server is running ticks as fast as possible.
+        is-sprinting: bool,
+        /// Whether the server is advancing a limited number of ticks while frozen.
+        is-stepping: bool,
+        /// Average time spent processing a tick, in milliseconds.
+        average-tick-time: f64,
+        /// Server tick counter at the time of the query.
+        tick-count: s32,
+        /// Recent tick durations in nanoseconds, in the order stored in the circular buffer.
+        tick-times-nanos: list<s64>,
+    }
+
+    /// A sound in this server build's registry.
+    record sound-entry {
+        /// Numeric sound ID for this server build.
+        id: u32,
+        name: string,
+    }
+
     /// Returns whether the server difficulty is locked.
     is-difficulty-locked: func() -> bool;
 
@@ -9,34 +49,73 @@ interface server-status {
     /// Returns the average server tick duration in milliseconds.
     get-mspt: func() -> f64;
 
-    /// Returns the server tick rate in ticks per second.
+    /// Estimates ticks per second from the average tick duration. Returns zero
+    /// before timing data is available. Use `get-tick-info` for the configured rate.
     get-tps: func() -> f64;
 
+    /// Returns the configured Java player limit, including slots that are currently occupied.
     get-max-players: func() -> u32;
 
+    /// Returns whether hardcore mode is enabled in the server configuration.
     is-hardcore: func() -> bool;
 
+    /// Returns whether the Java server authenticates players with the session service.
     is-online-mode: func() -> bool;
 
+    /// Returns the configured Java server list message before formatting.
     get-motd: func() -> string;
 
-    get-allow-nether: func() -> bool;
+    /// Returns whether the server configuration allows travel to the Nether.
+    is-nether-allowed: func() -> bool;
 
-    get-allow-end: func() -> bool;
+    /// Returns whether the server configuration allows travel to the End.
+    is-end-allowed: func() -> bool;
 
+    /// Returns the configured Java view distance in chunks.
     get-view-distance: func() -> u8;
 
+    /// Returns the configured Java simulation distance in chunks.
     get-simulation-distance: func() -> u8;
 
+    /// Returns the spawn protection radius in blocks. Zero disables protection.
     get-spawn-protection-radius: func() -> u32;
 
+    /// Returns the configured Java bind port. This can differ from the public port behind a proxy.
     get-port: func() -> u16;
 
+    /// Returns the Java Edition version targeted by this server build.
     get-minecraft-version: func() -> string;
 
+    /// Returns whether the server allows players to damage one another.
     is-pvp-enabled: func() -> bool;
 
+    /// Returns whether the server enforces the whitelist for connected players.
+    /// Use `whitelist.is-enabled` to check whether joining requires a whitelist entry.
     is-whitelist-enforced: func() -> bool;
 
+    /// Returns the idle timeout in minutes. Zero disables automatic disconnection.
     get-idle-timeout: func() -> s32;
+
+    /// Reads system details off the server thread. The `sys.info` permission grants
+    /// access to all fields. Plugins can request `sys.info.cpu`, `sys.info.ram` or
+    /// `sys.info.os` separately to limit access.
+    get-sys-info: async func() -> sys-info;
+
+    /// Returns a snapshot of tick timing and tick rate controls.
+    get-tick-info: func() -> server-tick-info;
+
+    /// Lists the sounds in the built-in registry. Store names if they must survive server upgrades.
+    list-sounds: func() -> list<sound-entry>;
+
+    /// Returns the configured Java bind IP without the port. A wildcard address may be returned.
+    get-java-ip: func() -> string;
+
+    /// Returns the `NetherNet` bind address when Bedrock and `NetherNet` are enabled.
+    get-bedrock-ip: func() -> option<string>;
+
+    /// Checks whether a loaded world matches the given dimension name or storage path.
+    has-world: func(name: string) -> bool;
+
+    /// Lists the identifiers of the built-in advancements.
+    get-all-advancement-ids: func() -> list<string>;
 }

@@ -65,12 +65,49 @@ interface uuid {
 }
 
 interface permission {
+    /// Represents the player's permission level
+    ///
+    /// Permission levels determine the player's access to commands and server operations.
+    /// Each numeric level corresponds to a specific role:
+    /// - `Zero`: `normal`: Player can use basic commands.
+    /// - `One`: `moderator`: Player can bypass spawn protection.
+    /// - `Two`: `gamemaster`: Player or executor can use more commands and player can use command blocks.
+    /// - `Three`:  `admin`: Player or executor can use commands related to multiplayer management.
+    /// - `Four`: `owner`: Player or executor can use all of the commands, including commands related to server management.
     enum permission-level {
         zero,
         one,
         two,
         three,
         four,
+    }
+
+    /// Describes the default behavior for permissions
+    variant permission-default {
+        /// Permission is not granted by default
+        deny,
+        /// Permission is granted by default
+        allow,
+        /// Permission is granted by default to operators
+        op(permission-level),
+    }
+
+    /// A child permission entry
+    record permission-child {
+        node: string,
+        value: bool,
+    }
+
+    /// Defines a permission node in the system
+    record permission {
+        /// The full node name (e.g., "minecraft:command.gamemode")
+        node: string,
+        /// Description of what this permission does
+        description: string,
+        /// The default value of this permission
+        default: permission-default,
+        /// Children nodes that are affected by this permission
+        children: list<permission-child>,
     }
 }
 
@@ -112,10 +149,10 @@ interface player {
 
 interface server {
     use recipe.{recipe-manager};
-    use enchantments.{enchantment-manager};
+    use enchantments.{enchantment-manager, custom-enchantment};
     use player.{ban-player-options, ban-ip-options};
     use datapack.{datapack-manager};
-    use permission.{permission-level};
+    use permission.{permission-level, permission};
     use uuid.{uuid};
     record op-entry {
         uuid: uuid,
@@ -211,7 +248,69 @@ interface server {
         /// Returns all whitelisted player entries.
         list-entries: func() -> list<whitelist-entry>;
     }
+    record sys-info {
+        cpu-count: option<u32>,
+        total-memory: option<u64>,
+        used-memory: option<u64>,
+        os-name: option<string>,
+        os-version: option<string>,
+        pumpkin-version: string,
+    }
+
+    /// Snapshot of server tick timing and tick-rate state.
+    record server-tick-info {
+        tick-rate: f32,
+        is-frozen: bool,
+        is-sprinting: bool,
+        is-stepping: bool,
+        average-tick-time: f64,
+        tick-count: s32,
+        tick-times-nanos: list<s64>,
+    }
+
+    /// A vanilla sound registry entry with its numerical ID and resource name.
+    record sound-entry {
+        id: u32,
+        name: string,
+    }
+
     resource server {
+        is-difficulty-locked: func() -> bool;
+        get-player-count: func() -> u32;
+        get-mspt: func() -> f64;
+        get-tps: func() -> f64;
+        get-max-players: func() -> u32;
+        is-hardcore: func() -> bool;
+        is-online-mode: func() -> bool;
+        get-motd: func() -> string;
+        get-allow-nether: func() -> bool;
+        get-allow-end: func() -> bool;
+        get-view-distance: func() -> u8;
+        get-simulation-distance: func() -> u8;
+        get-spawn-protection-radius: func() -> u32;
+        get-port: func() -> u16;
+        get-minecraft-version: func() -> string;
+        is-pvp-enabled: func() -> bool;
+        is-whitelist-enforced: func() -> bool;
+        get-idle-timeout: func() -> s32;
+        get-sys-info: func() -> sys-info;
+        get-tick-info: func() -> server-tick-info;
+        list-sounds: func() -> list<sound-entry>;
+        get-java-ip: func() -> string;
+        get-bedrock-ip: func() -> option<string>;
+        has-world: func(name: string) -> bool;
+        get-all-advancement-ids: func() -> list<string>;
+        set-idle-timeout: func(minutes: s32);
+        set-tick-rate: func(tick-rate: f32);
+        set-tick-frozen: func(frozen: bool);
+        set-difficulty-locked: async func(locked: bool);
+        save-all: async func() -> result<_, string>;
+        shutdown: async func(save: bool) -> result<_, string>;
+        has-whitelist: func() -> bool;
+        get-enchantment: async func(id: string) -> option<custom-enchantment>;
+        get-all-enchantment-ids: async func() -> list<string>;
+        get-all-permissions: func() -> list<permission>;
+        get-op-permission-level: func() -> permission-level;
         get-recipe-manager: func() -> recipe-manager;
         get-op-manager: func() -> op-manager;
         get-ban-manager: func() -> ban-manager;

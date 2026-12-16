@@ -4,7 +4,6 @@ use crate::RequireServer;
 
 use wasmtime::component::{Accessor, HasSelf, Resource};
 
-use crate::pumpkin::plugin::enchantments::{self, CustomEnchantment as WitCustomEnchantment};
 use pumpkin::plugin::server::CommandSender as WasmCommandSender;
 use pumpkin_core::command::CommandSender;
 
@@ -13,61 +12,18 @@ use crate::{
     pumpkin::{
         self,
         plugin::{
-            permission::Permission,
             player::Player,
-            server::{Difficulty, Dimension, Server, SysInfo},
+            server::{Difficulty, Dimension, Server},
             uuid::Uuid as WitUuid,
         },
     },
     uuid::UuidExt,
 };
 use pumpkin_core::data::datapack::dynamic_registry_manager::RegisterEntryError;
-use pumpkin_core::plugin::permissions;
 
 impl pumpkin::plugin::server::Host for PluginHostState {}
 
 impl pumpkin::plugin::server::HostServer for PluginHostState {
-    fn get_sys_info(&mut self, _res: Resource<Server>) -> wasmtime::Result<SysInfo> {
-        let has_perm = |p: &str| self.permissions.iter().any(|perm| perm == p);
-
-        let sys = sysinfo::System::new_all().ok();
-
-        let cpu_count = if has_perm(permissions::SYS_INFO) || has_perm(permissions::SYS_INFO_CPU) {
-            sys.as_ref().map(|s| s.cpus().len() as u32)
-        } else {
-            None
-        };
-
-        let (total_memory, used_memory) =
-            if has_perm(permissions::SYS_INFO) || has_perm(permissions::SYS_INFO_RAM) {
-                (
-                    sys.as_ref().map(sysinfo::System::total_memory),
-                    sys.as_ref().map(sysinfo::System::used_memory),
-                )
-            } else {
-                (None, None)
-            };
-
-        let (os_name, os_version) =
-            if has_perm(permissions::SYS_INFO) || has_perm(permissions::SYS_INFO_OS) {
-                (
-                    sysinfo::System::name().ok(),
-                    sysinfo::System::os_version().ok(),
-                )
-            } else {
-                (None, None)
-            };
-
-        Ok(SysInfo {
-            cpu_count,
-            total_memory,
-            used_memory,
-            os_name,
-            os_version,
-            pumpkin_version: env!("CARGO_PKG_VERSION").to_string(),
-        })
-    }
-
     fn get_difficulty(&mut self, _res: Resource<Server>) -> wasmtime::Result<Difficulty> {
         let server = self.require_server()?;
 
@@ -77,22 +33,6 @@ impl pumpkin::plugin::server::HostServer for PluginHostState {
             pumpkin_util::Difficulty::Normal => Difficulty::Normal,
             pumpkin_util::Difficulty::Hard => Difficulty::Hard,
         })
-    }
-
-    fn is_difficulty_locked(&mut self, _res: Resource<Server>) -> wasmtime::Result<bool> {
-        pumpkin::plugin::server_status::Host::is_difficulty_locked(self)
-    }
-
-    fn get_player_count(&mut self, _res: Resource<Server>) -> wasmtime::Result<u32> {
-        pumpkin::plugin::server_status::Host::get_player_count(self)
-    }
-
-    fn get_mspt(&mut self, _res: Resource<Server>) -> wasmtime::Result<f64> {
-        pumpkin::plugin::server_status::Host::get_mspt(self)
-    }
-
-    fn get_tps(&mut self, _res: Resource<Server>) -> wasmtime::Result<f64> {
-        pumpkin::plugin::server_status::Host::get_tps(self)
     }
 
     fn get_all_players(
@@ -165,12 +105,6 @@ impl pumpkin::plugin::server::HostServer for PluginHostState {
             .map(|world| self.add(world).expect("failed to add world resource")))
     }
 
-    fn has_world(&mut self, _rep: Resource<Server>, name: String) -> wasmtime::Result<bool> {
-        let server = self.require_server()?;
-
-        Ok(server.get_world_by_name(&name).is_some())
-    }
-
     fn get_players_in_world(
         &mut self,
         _rep: Resource<Server>,
@@ -230,44 +164,6 @@ impl pumpkin::plugin::server::HostServer for PluginHostState {
         Ok(())
     }
 
-    fn get_max_players(&mut self, _rep: Resource<Server>) -> wasmtime::Result<u32> {
-        pumpkin::plugin::server_status::Host::get_max_players(self)
-    }
-
-    fn is_hardcore(&mut self, _rep: Resource<Server>) -> wasmtime::Result<bool> {
-        pumpkin::plugin::server_status::Host::is_hardcore(self)
-    }
-
-    fn is_online_mode(&mut self, _rep: Resource<Server>) -> wasmtime::Result<bool> {
-        pumpkin::plugin::server_status::Host::is_online_mode(self)
-    }
-
-    fn get_motd(&mut self, _rep: Resource<Server>) -> wasmtime::Result<String> {
-        pumpkin::plugin::server_status::Host::get_motd(self)
-    }
-
-    fn has_whitelist(&mut self, _rep: Resource<Server>) -> wasmtime::Result<bool> {
-        let server = self.require_server()?;
-
-        Ok(server.white_list.load(std::sync::atomic::Ordering::Relaxed))
-    }
-
-    fn get_allow_nether(&mut self, _rep: Resource<Server>) -> wasmtime::Result<bool> {
-        pumpkin::plugin::server_status::Host::get_allow_nether(self)
-    }
-
-    fn get_allow_end(&mut self, _rep: Resource<Server>) -> wasmtime::Result<bool> {
-        pumpkin::plugin::server_status::Host::get_allow_end(self)
-    }
-
-    fn get_view_distance(&mut self, _rep: Resource<Server>) -> wasmtime::Result<u8> {
-        pumpkin::plugin::server_status::Host::get_view_distance(self)
-    }
-
-    fn get_simulation_distance(&mut self, _rep: Resource<Server>) -> wasmtime::Result<u8> {
-        pumpkin::plugin::server_status::Host::get_simulation_distance(self)
-    }
-
     fn get_default_gamemode(
         &mut self,
         _rep: Resource<Server>,
@@ -275,18 +171,6 @@ impl pumpkin::plugin::server::HostServer for PluginHostState {
         let server = self.require_server()?;
         let gm = server.defaultgamemode.lock_ignore_poison().gamemode;
         Ok(super::events::to_wasm_game_mode(gm))
-    }
-
-    fn get_spawn_protection_radius(&mut self, _rep: Resource<Server>) -> wasmtime::Result<u32> {
-        pumpkin::plugin::server_status::Host::get_spawn_protection_radius(self)
-    }
-
-    fn get_port(&mut self, _rep: Resource<Server>) -> wasmtime::Result<u16> {
-        pumpkin::plugin::server_status::Host::get_port(self)
-    }
-
-    fn get_minecraft_version(&mut self, _rep: Resource<Server>) -> wasmtime::Result<String> {
-        pumpkin::plugin::server_status::Host::get_minecraft_version(self)
     }
 
     fn get_advancement(
@@ -298,14 +182,6 @@ impl pumpkin::plugin::server::HostServer for PluginHostState {
             return Ok(None);
         };
         crate::advancement::to_wasm_advancement_info(self, advancement).map(Some)
-    }
-
-    fn get_all_advancement_ids(&mut self, _rep: Resource<Server>) -> wasmtime::Result<Vec<String>> {
-        let ids = pumpkin_data::Advancement::get_identifier_list()
-            .iter()
-            .map(ToString::to_string)
-            .collect();
-        Ok(ids)
     }
 
     fn register_custom_biome(
@@ -424,55 +300,6 @@ impl pumpkin::plugin::server::HostServer for PluginHostState {
         Ok(())
     }
 
-    fn get_all_permissions(&mut self, _rep: Resource<Server>) -> wasmtime::Result<Vec<Permission>> {
-        pumpkin::plugin::permission::Host::get_all_permissions(self)
-    }
-
-    fn get_java_ip(&mut self, _rep: Resource<Server>) -> wasmtime::Result<String> {
-        let server = self.require_server()?;
-        Ok(server
-            .advanced_config
-            .networking
-            .java
-            .address
-            .ip()
-            .to_string())
-    }
-
-    fn get_bedrock_ip(&mut self, _rep: Resource<Server>) -> wasmtime::Result<Option<String>> {
-        let server = self.require_server()?;
-        let bedrock = &server.advanced_config.networking.bedrock;
-        Ok((bedrock.enabled && bedrock.nethernet.enabled)
-            .then(|| bedrock.nethernet.address.ip().to_string()))
-    }
-
-    fn is_pvp_enabled(&mut self, _rep: Resource<Server>) -> wasmtime::Result<bool> {
-        pumpkin::plugin::server_status::Host::is_pvp_enabled(self)
-    }
-
-    fn is_whitelist_enforced(&mut self, _rep: Resource<Server>) -> wasmtime::Result<bool> {
-        pumpkin::plugin::server_status::Host::is_whitelist_enforced(self)
-    }
-
-    fn get_op_permission_level(
-        &mut self,
-        _rep: Resource<Server>,
-    ) -> wasmtime::Result<pumpkin::plugin::permission::PermissionLevel> {
-        pumpkin::plugin::permission::Host::get_op_permission_level(self)
-    }
-
-    fn get_idle_timeout(&mut self, _rep: Resource<Server>) -> wasmtime::Result<i32> {
-        pumpkin::plugin::server_status::Host::get_idle_timeout(self)
-    }
-
-    fn set_idle_timeout(&mut self, _rep: Resource<Server>, minutes: i32) -> wasmtime::Result<()> {
-        let server = self.require_server()?;
-        server
-            .player_idle_timeout
-            .store(minutes, std::sync::atomic::Ordering::Relaxed);
-        Ok(())
-    }
-
     fn set_default_gamemode(
         &mut self,
         _rep: Resource<Server>,
@@ -482,55 +309,6 @@ impl pumpkin::plugin::server::HostServer for PluginHostState {
         server.defaultgamemode.lock_ignore_poison().gamemode =
             super::events::from_wasm_game_mode(mode);
         Ok(())
-    }
-
-    fn get_tick_info(
-        &mut self,
-        _rep: Resource<Server>,
-    ) -> wasmtime::Result<pumpkin::plugin::server::ServerTickInfo> {
-        use std::sync::atomic::Ordering;
-        let server = self.require_server()?;
-        let tick_rate = server.tick_rate_manager.tickrate();
-        let is_frozen = server.tick_rate_manager.is_frozen();
-        let is_sprinting = server.tick_rate_manager.is_sprinting();
-        let is_stepping = server.tick_rate_manager.is_stepping_forward();
-        let tick_count = server.tick_count.load(Ordering::Relaxed);
-        let average_tick_time = server.get_mspt();
-        let tick_times_nanos = server.get_tick_times_nanos_copy().to_vec();
-        Ok(pumpkin::plugin::server::ServerTickInfo {
-            tick_rate,
-            is_frozen,
-            is_sprinting,
-            is_stepping,
-            average_tick_time,
-            tick_count,
-            tick_times_nanos,
-        })
-    }
-
-    fn set_tick_rate(&mut self, _rep: Resource<Server>, tick_rate: f32) -> wasmtime::Result<()> {
-        let server = self.require_server()?;
-        server.tick_rate_manager.set_tick_rate(server, tick_rate);
-        Ok(())
-    }
-
-    fn set_tick_frozen(&mut self, _rep: Resource<Server>, frozen: bool) -> wasmtime::Result<()> {
-        let server = self.require_server()?;
-        server.tick_rate_manager.set_frozen(server, frozen);
-        Ok(())
-    }
-
-    fn list_sounds(
-        &mut self,
-        _rep: Resource<Server>,
-    ) -> wasmtime::Result<Vec<pumpkin::plugin::server::SoundEntry>> {
-        Ok(pumpkin_data::sound::Sound::slice()
-            .iter()
-            .map(|s| pumpkin::plugin::server::SoundEntry {
-                id: *s as u32,
-                name: s.to_name().to_string(),
-            })
-            .collect())
     }
 
     fn drop(&mut self, rep: Resource<Server>) -> wasmtime::Result<()> {
@@ -555,34 +333,6 @@ impl pumpkin::plugin::server::HostServerWithStore<PluginHostState> for HasSelf<P
             server.set_difficulty(internal_diff, true);
         })
         .await
-    }
-
-    async fn set_difficulty_locked(
-        accessor: &Accessor<PluginHostState, Self>,
-        _rep: Resource<Server>,
-        locked: bool,
-    ) -> wasmtime::Result<()> {
-        let server = accessor.server()?;
-        run_blocking(accessor, move || {
-            server.set_difficulty_locked(locked);
-        })
-        .await
-    }
-
-    async fn get_enchantment(
-        accessor: &Accessor<PluginHostState, Self>,
-        _rep: Resource<Server>,
-        id: String,
-    ) -> wasmtime::Result<Option<WitCustomEnchantment>> {
-        <Self as enchantments::HostWithStore<PluginHostState>>::get_enchantment(accessor, id).await
-    }
-
-    async fn get_all_enchantment_ids(
-        accessor: &Accessor<PluginHostState, Self>,
-        _rep: Resource<Server>,
-    ) -> wasmtime::Result<Vec<String>> {
-        <Self as enchantments::HostWithStore<PluginHostState>>::get_all_enchantment_ids(accessor)
-            .await
     }
 
     async fn create_world(
@@ -660,15 +410,6 @@ impl pumpkin::plugin::server::HostServerWithStore<PluginHostState> for HasSelf<P
         in_active_context(accessor, server.unload_world(&name)).await
     }
 
-    async fn save_all(
-        accessor: &Accessor<PluginHostState, Self>,
-        _rep: Resource<Server>,
-    ) -> wasmtime::Result<Result<(), String>> {
-        let server = accessor.server()?;
-
-        in_active_context(accessor, server.save_all()).await
-    }
-
     async fn broadcast_message(
         accessor: &Accessor<PluginHostState, Self>,
         _rep: Resource<Server>,
@@ -686,32 +427,6 @@ impl pumpkin::plugin::server::HostServerWithStore<PluginHostState> for HasSelf<P
             server.broadcast_message(&message, &sender, 0, None);
         })
         .await
-    }
-
-    async fn shutdown(
-        accessor: &Accessor<PluginHostState, Self>,
-        _rep: Resource<Server>,
-        save: bool,
-    ) -> wasmtime::Result<Result<(), String>> {
-        let (server, allowed) = accessor.with(|mut host| -> wasmtime::Result<_> {
-            let state = host.get();
-            let allowed = state
-                .permissions
-                .iter()
-                .any(|p| p == pumpkin_core::plugin::permissions::SERVER_SHUTDOWN);
-            Ok((state.require_server()?.clone(), allowed))
-        })?;
-        if !allowed {
-            return Ok(Err(format!(
-                "Plugin lacks required `{}` permission to shut down the server",
-                pumpkin_core::plugin::permissions::SERVER_SHUTDOWN
-            )));
-        }
-        if save && let Err(error) = in_active_context(accessor, server.save_all()).await? {
-            return Ok(Err(error));
-        }
-        server.stop();
-        Ok(Ok(()))
     }
 
     async fn execute_command(

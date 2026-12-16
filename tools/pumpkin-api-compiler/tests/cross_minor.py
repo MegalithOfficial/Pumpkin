@@ -49,8 +49,8 @@ impl Plugin for Probe {
             description: "Cross minor probe".into(), dependencies: vec![], permissions: vec![],
         }
     }
-    async fn on_load(&self, context: Context) -> Result<()> {
-        let limit = context.get_server().get_max_players();
+    async fn on_load(&self, _context: Context) -> Result<()> {
+        let limit = pumpkin_plugin_api::server_status::get_max_players();
         logging::METHOD(logging::Level::Info, &format!("NAME limit={limit}"));
         Ok(())
     }

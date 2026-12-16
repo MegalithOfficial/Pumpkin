@@ -61,6 +61,7 @@ world plugin {
     import operators;
     import permission;
     import recipe;
+    import server-control;
     import server-status;
     import uuid;
     import whitelist;

@@ -48,30 +48,41 @@ pub(crate) fn emit(
             owner.rsplit('/').next().unwrap().to_upper_camel_case(),
             resource.to_upper_camel_case()
         );
-        let (provider, getter) = receiver.getter.rsplit_once('/').ok_or("missing provider")?;
-        let provider_name = binding(namespace, provider)?;
         let source_name = binding(namespace, owner)?;
-        let provider_module =
-            format_ident!("{}", provider.rsplit('/').next().unwrap().to_snake_case());
-        let get = interface_fn(old, provider, getter)?;
-        let ty = get.kind.resource().ok_or("missing getter receiver")?;
-        let ty = format_ident!(
-            "{}",
-            old.types[ty]
-                .name
-                .as_ref()
-                .ok_or("missing type")?
-                .to_upper_camel_case()
-        );
-        let code=groups.entry(&receiver.resource).or_insert_with(||{
-            markers.extend(quote!{
-                struct #handle;
-                impl FromResource for #handle {type Internal=Arc<pumpkin_core::server::Server>;}
-            });
-            quote!{
-                let mut instance=manager::<#handle,crate::pumpkin::plugin::#provider_module::#ty>(linker,#provider_name,#getter,#source_name,#resource)?;
+        let code = groups.entry(&receiver.resource).or_default();
+        if code.is_empty() {
+            if let Some(path) = &receiver.getter {
+                let (provider, getter) = path.rsplit_once('/').ok_or("missing provider")?;
+                let provider_name = binding(namespace, provider)?;
+                let provider_module =
+                    format_ident!("{}", provider.rsplit('/').next().unwrap().to_snake_case());
+                let get = interface_fn(old, provider, getter)?;
+                let ty = get.kind.resource().ok_or("missing getter receiver")?;
+                let ty = format_ident!(
+                    "{}",
+                    old.types[ty]
+                        .name
+                        .as_ref()
+                        .ok_or("missing type")?
+                        .to_upper_camel_case()
+                );
+
+                markers.extend(quote! {
+                    struct #handle;
+                    impl FromResource for #handle {type Internal=Arc<pumpkin_core::server::Server>;}
+                });
+                code.extend(quote! {
+                    let mut instance = manager::<#handle, crate::pumpkin::plugin::#provider_module::#ty>(
+                        linker, #provider_name, #getter, #source_name, #resource
+                    )?;
+                });
+            } else {
+                let module = format_ident!("{}", owner.rsplit('/').next().unwrap().to_snake_case());
+                let ty = format_ident!("{}", resource.to_upper_camel_case());
+                markers.extend(quote!(type #handle=crate::pumpkin::plugin::#module::#ty;));
+                code.extend(quote!(let mut instance=linker.instance(#source_name)?;));
             }
-        });
+        }
         code.extend(method(
             old,
             current,

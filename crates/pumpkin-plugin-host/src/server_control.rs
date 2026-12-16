@@ -1,0 +1,61 @@
+use crate::{HostContext, HostResult};
+use pumpkin_core::plugin::permissions::SERVER_SHUTDOWN;
+use pumpkin_macros::api;
+
+/// Sets the player idle timeout in minutes. Zero disables the timeout.
+#[api]
+pub fn set_idle_timeout(ctx: &HostContext<'_>, minutes: i32) -> HostResult<()> {
+    ctx.require_server()?
+        .player_idle_timeout
+        .store(minutes, std::sync::atomic::Ordering::Relaxed);
+    Ok(())
+}
+
+/// Sets the target rate in ticks per second and updates connected clients.
+/// The server clamps the requested rate to its supported range.
+#[api]
+pub fn set_tick_rate(ctx: &HostContext<'_>, tick_rate: f32) -> HostResult<()> {
+    let server = ctx.require_server()?;
+    server.tick_rate_manager.set_tick_rate(server, tick_rate);
+    Ok(())
+}
+
+/// Freezes or resumes normal simulation ticks and updates connected clients.
+#[api]
+pub fn set_tick_frozen(ctx: &HostContext<'_>, frozen: bool) -> HostResult<()> {
+    let server = ctx.require_server()?;
+    server.tick_rate_manager.set_frozen(server, frozen);
+    Ok(())
+}
+
+/// Changes the difficulty lock and notifies connected clients. The difficulty itself is unchanged.
+#[api(blocking)]
+pub fn set_difficulty_locked(ctx: &HostContext<'_>, locked: bool) -> HostResult<()> {
+    ctx.require_server()?.set_difficulty_locked(locked);
+    Ok(())
+}
+
+/// Saves world and player data. Returns the first error if any save fails.
+/// Data written before a failure remains saved.
+#[api]
+pub async fn save_all(ctx: &HostContext<'_>) -> HostResult<Result<(), String>> {
+    Ok(ctx.require_server()?.save_all().await)
+}
+
+/// Requests shutdown with the `server.shutdown` permission. If `save` is true,
+/// the server saves first. A missing permission or failed save returns an error
+/// and leaves the server running.
+#[api]
+pub async fn shutdown(ctx: &HostContext<'_>, save: bool) -> HostResult<Result<(), String>> {
+    let server = ctx.require_server()?;
+    if !ctx.permissions.iter().any(|p| p == SERVER_SHUTDOWN) {
+        return Ok(Err(format!(
+            "Plugin lacks required `{SERVER_SHUTDOWN}` permission to shut down the server"
+        )));
+    }
+    if save && let Err(error) = server.save_all().await {
+        return Ok(Err(error));
+    }
+    server.stop();
+    Ok(Ok(()))
+}

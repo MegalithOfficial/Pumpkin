@@ -1,0 +1,24 @@
+// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+interface server-control {
+    /// Sets the player idle timeout in minutes. Zero disables the timeout.
+    set-idle-timeout: func(minutes: s32);
+
+    /// Sets the target rate in ticks per second and updates connected clients.
+    /// The server clamps the requested rate to its supported range.
+    set-tick-rate: func(tick-rate: f32);
+
+    /// Freezes or resumes normal simulation ticks and updates connected clients.
+    set-tick-frozen: func(frozen: bool);
+
+    /// Changes the difficulty lock and notifies connected clients. The difficulty itself is unchanged.
+    set-difficulty-locked: async func(locked: bool);
+
+    /// Saves world and player data. Returns the first error if any save fails.
+    /// Data written before a failure remains saved.
+    save-all: async func() -> result<_, string>;
+
+    /// Requests shutdown with the `server.shutdown` permission. If `save` is true,
+    /// the server saves first. A missing permission or failed save returns an error
+    /// and leaves the server running.
+    shutdown: async func(save: bool) -> result<_, string>;
+}

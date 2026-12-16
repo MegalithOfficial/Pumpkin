@@ -1,8 +1,8 @@
 //! # Pumpkin Plugin Utilities (`pumpkin-plugin-utils`)
 //!
 //! A fast, secure, and developer-friendly utility crate for Pumpkin server plugins, providing:
-//! - **Automatic Metadata Caching**: Call `init(context)` once on load; marketplace metadata is retrieved from host WIT and cached globally.
-//! - **Zero-Argument Crashlytics**: `init(context)` automatically installs a panic hook that captures uncaught panics (`file:line:col`, message, and active hook context), scrubs PII, and transmits signed crash reports to `https://telemetry.pumpkinmc.org/v1/crash`. Also provides `record_error` / `report_crash` for handled errors.
+//! - **Automatic Metadata Caching**: Call `init(&context).await` once on load; marketplace metadata is retrieved from host WIT and cached globally.
+//! - **Zero-Argument Crashlytics**: `init(&context).await` automatically installs a panic hook that captures uncaught panics (`file:line:col`, message, and active hook context), scrubs PII, and transmits signed crash reports to `https://telemetry.pumpkinmc.org/v1/crash`. Also provides `record_error` / `report_crash` for handled errors.
 //! - **Zero-Argument Updates & Online Licensing**: Check licenses and updates against official Pumpkin Marketplace endpoints without manual arguments.
 //! - **Online License Checks**: Verify active licenses with `https://market.pumpkinmc.org/api/v1/rest/check-license`.
 //! - **License Checks & Grace Periods**: Local lease management (`license_lease.json`) to prevent outages during marketplace downtime.
@@ -18,9 +18,9 @@
 //! impl Plugin for MyPlugin {
 //!     fn new() -> Self { MyPlugin }
 //!
-//!     fn on_load(&self, context: &Context) -> Result<(), String> {
+//!     async fn on_load(&self, context: Context) -> Result<(), String> {
 //!         // 1. Initialize plugin-utils (retrieves verified marketplace metadata from host)
-//!         let metadata = pumpkin_plugin_utils::init(context)
+//!         let metadata = pumpkin_plugin_utils::init(&context).await
 //!             .map_err(|e| format!("Plugin initialization failed: {e}"))?;
 //!
 //!         // 2. Check license online against marketplace
@@ -128,14 +128,14 @@ pub fn get_runtime_environment() -> RuntimeEnvironment {
 /// # Errors
 ///
 /// Returns `LicenseError::UnsignedPlugin` if the plugin is not signed or marketplace metadata is missing.
-pub fn init(
+pub async fn init(
     context: &pumpkin_plugin_api::Context,
 ) -> Result<&'static PumpkinMetadata, LicenseError> {
     let data_folder = PathBuf::from(context.get_data_folder());
 
     #[cfg(target_arch = "wasm32")]
     {
-        let sys_info = context.get_server().get_sys_info();
+        let sys_info = pumpkin_plugin_api::server_status::get_sys_info().await;
         let os_str = match (sys_info.os_name, sys_info.os_version) {
             (Some(name), Some(ver)) if !ver.is_empty() => Some(format!("{name} {ver}")),
             (Some(name), _) => Some(name),
@@ -198,7 +198,7 @@ pub fn get_metadata() -> Option<&'static PumpkinMetadata> {
 ///
 /// # Errors
 ///
-/// Returns `LicenseError::NotInitialized` if `init(context)` has not been called yet.
+/// Returns `LicenseError::NotInitialized` if `init(&context).await` has not been called yet.
 pub fn metadata() -> Result<&'static PumpkinMetadata, LicenseError> {
     GLOBAL_METADATA.get().ok_or(LicenseError::NotInitialized)
 }
@@ -259,7 +259,7 @@ pub fn evaluate_license(grace_period_days: u32) -> LicenseStatus {
 ///
 /// # Errors
 ///
-/// Returns `CrashlyticsError` if `init(context)` was not called, the plugin lacks a marketplace
+/// Returns `CrashlyticsError` if `init(&context).await` was not called, the plugin lacks a marketplace
 /// signature proof, or the HTTP request fails.
 #[cfg(feature = "crashlytics")]
 pub fn report_crash(
@@ -289,7 +289,7 @@ pub fn report_crash(
 ///
 /// # Errors
 ///
-/// Returns `CrashlyticsError` if `init(context)` was not called or transmission fails.
+/// Returns `CrashlyticsError` if `init(&context).await` was not called or transmission fails.
 #[cfg(feature = "crashlytics")]
 #[track_caller]
 pub fn record_error(
@@ -306,7 +306,7 @@ pub fn record_error(
 ///
 /// # Errors
 ///
-/// Returns `CrashlyticsError` if `init(context)` was not called or transmission fails.
+/// Returns `CrashlyticsError` if `init(&context).await` was not called or transmission fails.
 #[cfg(feature = "crashlytics")]
 #[track_caller]
 pub fn record_error_at(
@@ -328,7 +328,7 @@ pub fn record_error_at(
 ///
 /// # Errors
 ///
-/// Returns `CrashlyticsError` if `init(context)` was not called or flushing fails.
+/// Returns `CrashlyticsError` if `init(&context).await` was not called or flushing fails.
 #[cfg(feature = "crashlytics")]
 pub fn flush_pending_crashes() -> Result<Option<CrashReportResponse>, CrashlyticsError> {
     let meta = metadata().map_err(|_| CrashlyticsError::NotInitialized)?;

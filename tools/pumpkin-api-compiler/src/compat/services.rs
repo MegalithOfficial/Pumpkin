@@ -11,7 +11,8 @@ use wit_parser::{FunctionKind, Handle, Resolve, Type, TypeDefKind as Kind};
 #[serde(deny_unknown_fields)]
 pub struct Service {
     pub to: String,
-    pub getter: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub getter: Option<String>,
     #[serde(default)]
     pub suspend: bool,
 }
@@ -19,7 +20,8 @@ pub struct Service {
 #[derive(Clone, Debug, Serialize)]
 pub struct Receiver {
     pub resource: String,
-    pub getter: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub getter: Option<String>,
     pub asynchronous: bool,
 }
 
@@ -99,27 +101,30 @@ pub(super) fn expand(
                 .types
                 .get(name)
                 .ok_or_else(|| format!("unknown resource {source}"))?;
+            let retained = new.declarations.contains_key(source);
             if !matches!(old.types[resource].kind, Kind::Resource)
-                || new.declarations.contains_key(source)
+                || retained == service.getter.is_some()
             {
-                return Err(format!("{source}: expected a removed resource"));
+                return Err(format!("{source}: only removed resources require a getter"));
             }
-            let (provider, getter) = service.getter.rsplit_once('/').ok_or("invalid getter")?;
-            let get = interface_fn(old, provider, getter)?;
-            let owned = matches!(get.result,Some(Type::Id(id)) if matches!(old.types[id].kind,Kind::Handle(Handle::Own(r)) if canonical(old,r)==resource));
-            if !matches!(get.kind, FunctionKind::Method(_))
-                || get.params.len() != 1
-                || !owned
-                || !result.getters.insert(service.getter.clone())
-                || new.operations.contains_key(&service.getter)
-                || rules.renames.contains_key(&service.getter)
-                || rules.adapters.contains_key(&service.getter)
-                || rules.semantics.contains_key(&service.getter)
-            {
-                return Err(format!(
-                    "{}: expected a unique removed getter returning own<{name}>",
-                    service.getter
-                ));
+            if let Some(path) = &service.getter {
+                let (provider, getter) = path.rsplit_once('/').ok_or("invalid getter")?;
+                let get = interface_fn(old, provider, getter)?;
+                let owned = matches!(get.result,Some(Type::Id(id)) if matches!(old.types[id].kind,Kind::Handle(Handle::Own(r)) if canonical(old,r)==resource));
+                if !matches!(get.kind, FunctionKind::Method(_))
+                    || get.params.len() != 1
+                    || !owned
+                    || !result.getters.insert(path.clone())
+                    || new.operations.contains_key(path)
+                    || rules.renames.contains_key(path)
+                    || rules.adapters.contains_key(path)
+                    || rules.semantics.contains_key(path)
+                {
+                    return Err(format!(
+                        "{}: expected a unique removed getter returning own<{name}>",
+                        path
+                    ));
+                }
             }
             // Only local value declarations can move with their interface.
             // Imported aliases keep the identity of their original definition.
@@ -140,7 +145,9 @@ pub(super) fn expand(
             }
             let before = methods.len();
             for (method, f) in &interface.functions {
-                if f.kind.resource() != Some(resource) {
+                if f.kind.resource() != Some(resource)
+                    || (retained && new.operations.contains_key(&format!("{owner}/{method}")))
+                {
                     continue;
                 }
                 if !matches!(

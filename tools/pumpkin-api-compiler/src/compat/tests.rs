@@ -163,7 +163,7 @@ fn service_migration_preserves_the_original_receiver_across_a_rename() -> Result
         source.into(),
         Service {
             to: "fixture:api/metrics".into(),
-            getter: "fixture:api/hub/[method]root.acquire".into(),
+            getter: Some("fixture:api/hub/[method]root.acquire".into()),
             suspend: false,
         },
     );
@@ -214,12 +214,13 @@ fn reject_wrong_getter_and_incompatible_or_ambiguous_method_moves() -> Result<()
         source.into(),
         Service {
             to: "fixture:api/metrics".into(),
-            getter: "fixture:api/hub/[method]meter.set".into(),
+            getter: Some("fixture:api/hub/[method]meter.set".into()),
             suspend: false,
         },
     );
     assert!(plan(&[&old, &current], std::slice::from_ref(&rules)).is_err());
-    rules.services.get_mut(source).unwrap().getter = "fixture:api/hub/[method]root.acquire".into();
+    rules.services.get_mut(source).unwrap().getter =
+        Some("fixture:api/hub/[method]root.acquire".into());
     let broken = contract(
         3,
         "interface hub { resource root; } interface metrics { add: func(n: u32); set: func(n: u64); }",
@@ -264,7 +265,7 @@ fn converters_require_the_retained_input_layout() -> Result<(), String> {
         "fixture:api/hub/type:meter".into(),
         Service {
             to: "fixture:api/metrics".into(),
-            getter: "fixture:api/hub/[method]root.acquire".into(),
+            getter: Some("fixture:api/hub/[method]root.acquire".into()),
             suspend: false,
         },
     );
@@ -443,5 +444,52 @@ fn frozen_world_needs_an_explicit_rename_and_compatible_callbacks() -> Result<()
         "export shutdown: func();",
     )?;
     assert!(emit(&extra).is_err_and(|e| e.contains("shutdown")));
+    Ok(())
+}
+
+#[test]
+fn retained_receivers_survive_a_shared_target_rename() -> Result<(), String> {
+    let old = contract(
+        2,
+        "interface hub { resource one { read: func() -> u32; } resource two { read: func() -> u32; } }",
+    )?;
+    let mid = contract(
+        3,
+        "interface hub { resource one; resource two; } interface metrics { read: func() -> u32; }",
+    )?;
+    let mut first = Rules::default();
+    for resource in ["one", "two"] {
+        first.services.insert(
+            format!("fixture:api/hub/type:{resource}"),
+            Service {
+                to: "fixture:api/metrics".into(),
+                getter: None,
+                suspend: false,
+            },
+        );
+    }
+    let mut next = Rules::default();
+    next.renames.insert(
+        "fixture:api/metrics/read".into(),
+        "fixture:api/metrics/count".into(),
+    );
+    let rules = [first, next];
+    let current = contract(
+        4,
+        "interface hub { resource one; resource two; } interface metrics { count: func() -> u32; }",
+    )?;
+    let routes = plan(&[&old, &mid, &current], &rules)?;
+    assert_eq!(routes.len(), 2);
+    for (route, name) in routes.iter().zip(["one", "two"]) {
+        assert_eq!(route.source, format!("fixture:api/hub/[method]{name}.read"));
+        assert_eq!(route.target, "fixture:api/metrics/count");
+    }
+    let broken = contract(
+        4,
+        "interface hub { resource one; type two = string; } interface metrics { count: func() -> u32; }",
+    )?;
+    assert!(
+        plan(&[&old, &mid, &broken], &rules).is_err_and(|e| e.contains("invalid legacy receiver"))
+    );
     Ok(())
 }

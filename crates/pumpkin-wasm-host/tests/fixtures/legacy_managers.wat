@@ -42,12 +42,15 @@
     (export "[method]whitelist-manager.add-player"
       (func (param "self" (borrow $whitelist)) (param "name" string)
        (param "id" $uuid) (result bool)))
+    (export "[method]server.has-whitelist" (func (param "self" (borrow $s)) (result bool)))
     (export "[method]server.get-player-count" (func (param "self" (borrow $s)) (result u32)))
     (export "[method]server.get-datapack-manager"
       (func (param "self" (borrow $s)) (result (own $manager))))))
   (alias export $server "server" (type $s))
   (core module $data (memory (export "memory") 1) (data (i32.const 0) "vanilla"))
   (core instance $data (instantiate $data))
+  (core func $count (canon lower (func $server "[method]server.get-player-count")))
+  (core func $whitelisted (canon lower (func $server "[method]server.has-whitelist")))
   (core func $recipe (canon lower (func $server "[method]server.get-recipe-manager")))
   (core func $drop-recipe (canon resource.drop $recipe))
   (core func $enchantment (canon lower (func $server "[method]server.get-enchantment-manager")))
@@ -71,6 +74,8 @@
   (core func $drop (canon resource.drop $manager))
   (core func $release (canon resource.drop $s))
   (core module $probe
+    (import "" "count" (func $count (param i32) (result i32)))
+    (import "" "whitelisted" (func $whitelisted (param i32) (result i32)))
     (import "" "recipe" (func $recipe (param i32) (result i32)))
     (import "" "drop-recipe" (func $drop-recipe (param i32)))
     (import "" "enchantment" (func $enchantment (param i32) (result i32)))
@@ -93,6 +98,8 @@
       local.get 0 call $get local.tee $manager
       i32.const 0 i32.const 7 call $enabled
       local.get $manager call $drop
+      local.get 0 call $count i32.eqz i32.and
+      local.get 0 call $whitelisted i32.and
       local.get 0 call $list local.tee $manager call $active i32.and
       local.get $manager i64.const 17 i64.const 31 call $remove i32.eqz i32.and
       local.get $manager call $drop-list
@@ -106,6 +113,7 @@
       local.get 0 call $enchantment call $drop-enchantment
       local.get 0 call $release))
   (core instance $probe (instantiate $probe (with "" (instance
+    (export "count" (func $count)) (export "whitelisted" (func $whitelisted))
     (export "recipe" (func $recipe)) (export "drop-recipe" (func $drop-recipe))
     (export "enchantment" (func $enchantment)) (export "drop-enchantment" (func $drop-enchantment))
     (export "ops" (func $ops)) (export "is-op" (func $is-op)) (export "drop-ops" (func $drop-ops))

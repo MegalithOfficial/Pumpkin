@@ -7,6 +7,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+sysinfo.workspace = true
 postcard.workspace = true
 tracing.workspace = true
 tracing-serde-structured.workspace = true
