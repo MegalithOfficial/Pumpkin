@@ -42,4 +42,10 @@ interface permission {
         /// Children nodes that are affected by this permission.
         children: list<permission-child>,
     }
+
+    /// Lists registered permissions and their defaults and child nodes.
+    get-all-permissions: func() -> list<permission>;
+
+    /// Returns the configured permission level for new operators.
+    get-op-permission-level: func() -> permission-level;
 }

@@ -17,6 +17,7 @@ fn valid_identifier(name: &str) -> bool {
 
 #[derive(Default)]
 struct Attr {
+    mapped: bool,
     resource: Option<String>,
     name: Option<String>,
     skip: bool,
@@ -60,6 +61,7 @@ fn attr(attrs: &[Attribute], names: &Names) -> Result<Option<Attr>, String> {
                         opts.resource = Some(value)
                     }
                 }
+                "mapped" => opts.mapped = true,
                 "skip" => opts.skip = true,
                 "blocking" => opts.blocking = true,
                 "constructor" => opts.constructor = true,
@@ -69,7 +71,7 @@ fn attr(attrs: &[Attribute], names: &Names) -> Result<Option<Attr>, String> {
             Ok(())
         })
         .map_err(|e| e.to_string())?;
-        if (opts.skip && seen.len() != 1)
+        if ((opts.skip || opts.mapped) && seen.len() != 1)
             || (opts.constructor && (opts.static_method || opts.name.is_some()))
         {
             return Err("conflicting API options".into());
@@ -99,6 +101,10 @@ pub enum Value {
     Scalar(String),
     Str,
     Named(String),
+    Pair(Box<Value>, Box<Value>),
+    OwnedField { module: String, name: String },
+    Mapped(String),
+    OwnedRecord(String),
     Imported { module: String, name: String },
     Resource { name: String, borrowed: bool },
     List(Box<Value>),
@@ -143,6 +149,8 @@ pub struct Definition {
 
 #[derive(Debug, Serialize)]
 pub struct Interface {
+    pub external_wit: bool,
+    pub handle_imports: BTreeSet<(String, String)>,
     pub since: Option<String>,
     pub module: String,
     pub name: String,
@@ -208,9 +216,16 @@ pub fn collect(root: &Path) -> Result<Vec<Interface>, String> {
     }
     for interface in &interfaces {
         for (source, ty) in &interface.imports {
-            let exported = interfaces
-                .iter()
-                .any(|other| other.name == *source && other.types.iter().any(|d| d.name == *ty));
+            let exported = interfaces.iter().any(|other| {
+                other.name == *source
+                    && other.types.iter().any(|d| {
+                        d.name == *ty
+                            && !d
+                                .fields
+                                .iter()
+                                .any(|f| matches!(f.ty, Value::OwnedField { .. }))
+                    })
+            });
             if !exported {
                 return Err(format!(
                     "{}: {source} does not export API value {ty}",
@@ -231,6 +246,9 @@ struct Resolver<'a> {
     names: Names,
     module: &'a str,
     values: BTreeMap<String, String>,
+    handles: BTreeMap<String, String>,
+    mapped: BTreeSet<String>,
+    owned_records: BTreeSet<String>,
     resources: BTreeMap<String, String>,
 }
 
@@ -241,6 +259,10 @@ impl Value {
                 result.insert((module.clone(), name.clone()));
             }
             Self::List(t) | Self::Option(t) => t.imports(result),
+            Self::Pair(a, b) => {
+                a.imports(result);
+                b.imports(result);
+            }
             Self::Result(ok, err) => {
                 ok.imports(result);
                 err.imports(result);
@@ -253,6 +275,13 @@ impl Value {
     // without a cleanup plan for failures partway through the container.
     fn data(&self) -> Result<(), String> {
         match self {
+            Self::Pair(a, b) => {
+                a.data()?;
+                b.data()
+            }
+            Self::Mapped(_) | Self::OwnedRecord(_) | Self::OwnedField { .. } => {
+                Err("nested mapped values require a cleanup adapter".into())
+            }
             Self::Unit => Err("unit is only valid as a return or result arm".into()),
             Self::Resource { .. } => Err("nested resource ownership requires an adapter".into()),
             Self::Slice(_) => Err("borrowed slices are only valid as input parameters".into()),
@@ -272,6 +301,13 @@ impl Value {
 
     fn check_output(&self, execution: Execution) -> Result<(), String> {
         match self {
+            Self::OwnedRecord(_) => {
+                Err("returning an owned record requires an explicit adapter".into())
+            }
+            Self::Mapped(_) if execution == Execution::Async => Ok(()),
+            Self::Option(t) if matches!(**t, Self::Mapped(_) | Self::OwnedRecord(_)) => {
+                t.check_output(execution)
+            }
             Self::Unit => Ok(()),
             Self::Resource { borrowed: true, .. } => {
                 Err("borrowed resource return is unsupported".into())
@@ -289,6 +325,9 @@ impl Resolver<'_> {
     fn value(&self, ty: &Type, owner: Option<&str>) -> Result<Value, String> {
         let lower = |inner: &Type| self.value(inner, owner).map(Box::new);
         match ty {
+            Type::Tuple(items) if items.len() == 2 => {
+                return Ok(Value::Pair(lower(&items[0])?, lower(&items[1])?));
+            }
             Type::Tuple(items) if items.is_empty() => return Ok(Value::Unit),
             Type::Reference {
                 lifetime: None,
@@ -337,7 +376,19 @@ impl Resolver<'_> {
                         return Ok(Value::Scalar(path.into()));
                     }
                     (_, []) => {
+                        if let Some(module) = self.handles.get(path) {
+                            return Ok(Value::OwnedField {
+                                module: module.clone(),
+                                name: path.rsplit("::").next().unwrap().into(),
+                            });
+                        }
                         if let Some(name) = self.values.get(path) {
+                            if self.owned_records.contains(name) {
+                                return Ok(Value::OwnedRecord(name.clone()));
+                            }
+                            if self.mapped.contains(name) {
+                                return Ok(Value::Mapped(name.clone()));
+                            }
                             return Ok(Value::Named(name.clone()));
                         }
                         if let Some((module, name)) = path.rsplit_once("::")
@@ -390,6 +441,9 @@ impl Resolver<'_> {
             _ => Execution::Sync,
         };
         let resource = owner.and_then(|o| self.resources.get(o)).cloned();
+        if opts.mapped {
+            return Err("mapped requires a type alias".into());
+        }
         if opts.resource.is_some() && opts.resource != resource {
             return Err("resource must be declared on the enclosing impl".into());
         }
@@ -481,6 +535,19 @@ impl Resolver<'_> {
         for param in &params {
             if let Parameter::Guest(name, ty) = param {
                 match ty {
+                    Value::Mapped(_) | Value::OwnedRecord(_) => {
+                        if execution != Execution::Async {
+                            return Err(format!(
+                                "{name}: resource conversion requires an async function"
+                            ));
+                        }
+                        if owned {
+                            return Err(format!(
+                                "{name}: multiple owned arguments require a cleanup adapter"
+                            ));
+                        }
+                        owned = true;
+                    }
                     Value::Resource { borrowed: true, .. } if receiver == Some(true) => {
                         return Err(format!(
                             "{name}: mutable receiver cannot alias another borrowed resource"
@@ -547,7 +614,7 @@ fn reject_unsupported(item: &Item, names: &Names, root: bool) -> Result<(), Stri
         Item::Struct(i) if root => &i.attrs,
         Item::Impl(i) if root => &i.attrs,
         Item::Mod(i) => &i.attrs,
-        Item::Type(i) => &i.attrs,
+        Item::Type(i) if root => &i.attrs,
         Item::Const(i) => &i.attrs,
         Item::Static(i) => &i.attrs,
         Item::Union(i) => &i.attrs,
@@ -570,6 +637,9 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
         names,
         module: &module,
         values: BTreeMap::new(),
+        handles: BTreeMap::new(),
+        mapped: BTreeSet::new(),
+        owned_records: BTreeSet::new(),
         resources: BTreeMap::new(),
     };
     let mut since = None;
@@ -597,6 +667,33 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
                     return Err("API_SINCE requires MAJOR.MINOR.PATCH".into());
                 }
                 since = Some(version);
+                continue;
+            }
+            Item::Type(alias) => {
+                let Some(opts) = attr(&alias.attrs, &resolver.names)? else {
+                    continue;
+                };
+                unconditional(&alias.attrs)?;
+                if !matches!(alias.vis, Visibility::Public(_)) || !alias.generics.params.is_empty()
+                {
+                    return Err("expected public non-generic API type alias".into());
+                }
+                let id = alias.ident.to_string();
+                if opts.mapped {
+                    resolver
+                        .values
+                        .insert(format!("{module}::{id}"), id.clone());
+                    resolver.mapped.insert(id);
+                } else if let Some(owner) = opts.resource
+                    && !opts.blocking
+                    && opts.name.is_none()
+                    && !opts.constructor
+                    && !opts.static_method
+                {
+                    resolver.handles.insert(format!("{module}::{id}"), owner);
+                } else {
+                    return Err("expected mapped or resource on API alias".into());
+                }
                 continue;
             }
             Item::Struct(v) => (&v.attrs, &v.ident, &v.vis, &v.generics),
@@ -645,6 +742,7 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
         unconditional(attrs)?;
         if !matches!(vis, Visibility::Public(_))
             || !generics.params.is_empty()
+            || opts.mapped
             || opts.resource.is_some()
             || opts.skip
             || opts.static_method
@@ -675,6 +773,22 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
             return Err(format!(
                 "{owner}: expected a public non-generic resource distinct from an API value"
             ));
+        }
+    }
+    // A record with a transferred field must be lifted before the async call.
+    for item in items {
+        if let Item::Struct(s) = item
+            && resolver
+                .values
+                .contains_key(&format!("{module}::{}", s.ident))
+        {
+            for field in &s.fields {
+                if let Type::Named { path, .. } = resolver.names.lower(&field.ty)?
+                    && resolver.handles.contains_key(&path)
+                {
+                    resolver.owned_records.insert(s.ident.to_string());
+                }
+            }
         }
     }
     let mut ids = BTreeSet::new();
@@ -822,21 +936,37 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
             }
         }
     }
+    let mut handles = BTreeSet::new();
     for def in &types {
+        let mut owned = false;
         for Field { name, ty, .. } in &def.fields {
             if def.variant && *ty == Value::Unit {
+                continue;
+            }
+            if let Value::OwnedField { module, name } = ty {
+                if def.variant || owned {
+                    return Err(format!("{}: expected one owned record field", def.name));
+                }
+                owned = true;
+                handles.insert((module.clone(), name.clone()));
                 continue;
             }
             ty.imports(&mut imports);
             ty.data().map_err(|e| format!("{}.{name}: {e}", def.name))?;
         }
     }
-    for (_, name) in &imports {
+    for (_, name) in imports.iter().chain(&handles) {
         if !seen.insert(name.to_kebab_case()) {
             return Err(format!("ambiguous imported value {name}"));
         }
     }
+    let external_wit = !resolver.mapped.is_empty();
+    if external_wit && (!types.is_empty() || !resolver.resources.is_empty()) {
+        return Err("an externally defined interface cannot also generate types".into());
+    }
     Ok(Interface {
+        external_wit,
+        handle_imports: handles,
         imports,
         since,
         module: module.clone(),

@@ -8,7 +8,6 @@ use crate::pumpkin::plugin::enchantments::{self, CustomEnchantment as WitCustomE
 use pumpkin::plugin::server::CommandSender as WasmCommandSender;
 use pumpkin_core::command::CommandSender;
 
-use super::permission::to_wit_permission;
 use crate::state::PluginHostState;
 use crate::{
     pumpkin::{
@@ -232,27 +231,19 @@ impl pumpkin::plugin::server::HostServer for PluginHostState {
     }
 
     fn get_max_players(&mut self, _rep: Resource<Server>) -> wasmtime::Result<u32> {
-        let server = self.require_server()?;
-
-        Ok(server.advanced_config.networking.java.max_players)
+        pumpkin::plugin::server_status::Host::get_max_players(self)
     }
 
     fn is_hardcore(&mut self, _rep: Resource<Server>) -> wasmtime::Result<bool> {
-        let server = self.require_server()?;
-
-        Ok(server.basic_config.hardcore)
+        pumpkin::plugin::server_status::Host::is_hardcore(self)
     }
 
     fn is_online_mode(&mut self, _rep: Resource<Server>) -> wasmtime::Result<bool> {
-        let server = self.require_server()?;
-
-        Ok(server.advanced_config.networking.java.online_mode)
+        pumpkin::plugin::server_status::Host::is_online_mode(self)
     }
 
     fn get_motd(&mut self, _rep: Resource<Server>) -> wasmtime::Result<String> {
-        let server = self.require_server()?;
-
-        Ok(server.advanced_config.networking.java.motd.clone())
+        pumpkin::plugin::server_status::Host::get_motd(self)
     }
 
     fn has_whitelist(&mut self, _rep: Resource<Server>) -> wasmtime::Result<bool> {
@@ -262,32 +253,19 @@ impl pumpkin::plugin::server::HostServer for PluginHostState {
     }
 
     fn get_allow_nether(&mut self, _rep: Resource<Server>) -> wasmtime::Result<bool> {
-        let server = self.require_server()?;
-
-        Ok(server.basic_config.allow_nether)
+        pumpkin::plugin::server_status::Host::get_allow_nether(self)
     }
 
     fn get_allow_end(&mut self, _rep: Resource<Server>) -> wasmtime::Result<bool> {
-        let server = self.require_server()?;
-
-        Ok(server.basic_config.allow_end)
+        pumpkin::plugin::server_status::Host::get_allow_end(self)
     }
 
     fn get_view_distance(&mut self, _rep: Resource<Server>) -> wasmtime::Result<u8> {
-        let server = self.require_server()?;
-
-        Ok(server.advanced_config.networking.java.view_distance.get())
+        pumpkin::plugin::server_status::Host::get_view_distance(self)
     }
 
     fn get_simulation_distance(&mut self, _rep: Resource<Server>) -> wasmtime::Result<u8> {
-        let server = self.require_server()?;
-
-        Ok(server
-            .advanced_config
-            .networking
-            .java
-            .simulation_distance
-            .get())
+        pumpkin::plugin::server_status::Host::get_simulation_distance(self)
     }
 
     fn get_default_gamemode(
@@ -300,17 +278,15 @@ impl pumpkin::plugin::server::HostServer for PluginHostState {
     }
 
     fn get_spawn_protection_radius(&mut self, _rep: Resource<Server>) -> wasmtime::Result<u32> {
-        let server = self.require_server()?;
-        Ok(server.basic_config.spawn_protection)
+        pumpkin::plugin::server_status::Host::get_spawn_protection_radius(self)
     }
 
     fn get_port(&mut self, _rep: Resource<Server>) -> wasmtime::Result<u16> {
-        let server = self.require_server()?;
-        Ok(server.advanced_config.networking.java.address.port())
+        pumpkin::plugin::server_status::Host::get_port(self)
     }
 
     fn get_minecraft_version(&mut self, _rep: Resource<Server>) -> wasmtime::Result<String> {
-        Ok(pumpkin_data::packet::CURRENT_MC_VERSION.to_string())
+        pumpkin::plugin::server_status::Host::get_minecraft_version(self)
     }
 
     fn get_advancement(
@@ -449,12 +425,7 @@ impl pumpkin::plugin::server::HostServer for PluginHostState {
     }
 
     fn get_all_permissions(&mut self, _rep: Resource<Server>) -> wasmtime::Result<Vec<Permission>> {
-        let registry = &self.require_server()?.permission_manager.registry;
-        Ok(registry
-            .get_permissions()
-            .into_iter()
-            .map(to_wit_permission)
-            .collect())
+        pumpkin::plugin::permission::Host::get_all_permissions(self)
     }
 
     fn get_java_ip(&mut self, _rep: Resource<Server>) -> wasmtime::Result<String> {
@@ -476,30 +447,22 @@ impl pumpkin::plugin::server::HostServer for PluginHostState {
     }
 
     fn is_pvp_enabled(&mut self, _rep: Resource<Server>) -> wasmtime::Result<bool> {
-        let server = self.require_server()?;
-        Ok(server.advanced_config.pvp.enabled)
+        pumpkin::plugin::server_status::Host::is_pvp_enabled(self)
     }
 
     fn is_whitelist_enforced(&mut self, _rep: Resource<Server>) -> wasmtime::Result<bool> {
-        let server = self.require_server()?;
-        Ok(server.basic_config.enforce_whitelist)
+        pumpkin::plugin::server_status::Host::is_whitelist_enforced(self)
     }
 
     fn get_op_permission_level(
         &mut self,
         _rep: Resource<Server>,
     ) -> wasmtime::Result<pumpkin::plugin::permission::PermissionLevel> {
-        let server = self.require_server()?;
-        Ok(super::player::to_wit_permission_level(
-            server.basic_config.op_permission_level,
-        ))
+        pumpkin::plugin::permission::Host::get_op_permission_level(self)
     }
 
     fn get_idle_timeout(&mut self, _rep: Resource<Server>) -> wasmtime::Result<i32> {
-        let server = self.require_server()?;
-        Ok(server
-            .player_idle_timeout
-            .load(std::sync::atomic::Ordering::Relaxed))
+        pumpkin::plugin::server_status::Host::get_idle_timeout(self)
     }
 
     fn set_idle_timeout(&mut self, _rep: Resource<Server>, minutes: i32) -> wasmtime::Result<()> {

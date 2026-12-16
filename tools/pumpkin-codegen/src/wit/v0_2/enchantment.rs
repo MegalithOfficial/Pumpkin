@@ -64,17 +64,7 @@ interface enchantments {{
     exclusive-set: list<string>,
   }}
 
-  /// Registers a new custom enchantment with the server.
-  register-enchantment: async func(enchantment: custom-enchantment) -> result<_, string>;
-
-  /// Gets an enchantment definition by its ID.
-  get-enchantment: async func(id: string) -> option<custom-enchantment>;
-
-  /// Checks if an enchantment ID is registered.
-  has-enchantment: async func(id: string) -> bool;
-
-  /// Returns custom and vanilla enchantment IDs.
-  get-all-enchantment-ids: async func() -> list<string>;
+    // Generated declarations
 }}
 "##
     )

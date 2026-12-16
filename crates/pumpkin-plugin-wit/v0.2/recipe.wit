@@ -1,3 +1,4 @@
+// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
 @since(version = 0.1.0)
 interface recipe {
     use item-stack.{item-stack};
@@ -16,7 +17,7 @@ interface recipe {
     variant ingredient {
         /// A specific item (e.g. "minecraft:diamond").
         item(string),
-        /// A tag group of items (e.g., "minecraft:logs").
+        /// A tag group of items (e.g. "minecraft:logs").
         tag(string),
         /// One of multiple specific items.
         one-of(list<string>),
@@ -24,7 +25,7 @@ interface recipe {
 
     /// Represents a shaped crafting recipe.
     record shaped-recipe {
-        /// The pattern of the recipe (e.g., ["# #", " s ", "# #"]).
+        /// The pattern of the recipe (e.g., `["# #", " s ", "# #"]`).
         pattern: list<string>,
         /// Mapping of characters in the pattern to ingredients.
         key: list<tuple<string, ingredient>>,
@@ -83,4 +84,3 @@ interface recipe {
     /// Registers a cooking recipe.
     register-cooking: async func(id: string, station-type: cooking-type, recipe: cooking-recipe);
 }
-

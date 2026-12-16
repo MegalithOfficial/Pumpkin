@@ -1,3 +1,4 @@
+use crate::{HostContext, HostResult};
 use pumpkin_macros::api;
 use pumpkin_util::PermissionLvl;
 
@@ -71,4 +72,87 @@ pub struct Permission {
     pub default: PermissionDefault,
     /// Children nodes that are affected by this permission.
     pub children: Vec<PermissionChild>,
+}
+
+/// Lists registered permissions and their defaults and child nodes.
+#[api]
+pub fn get_all_permissions(ctx: &HostContext<'_>) -> HostResult<Vec<Permission>> {
+    let registry = &ctx.require_server()?.permission_manager.registry;
+    Ok(registry
+        .get_permissions()
+        .into_iter()
+        .map(Permission::from)
+        .collect())
+}
+
+/// Returns the configured permission level for new operators.
+#[api]
+pub fn get_op_permission_level(ctx: &HostContext<'_>) -> HostResult<PermissionLevel> {
+    Ok(ctx
+        .require_server()?
+        .basic_config
+        .op_permission_level
+        .into())
+}
+
+impl From<pumpkin_util::permission::Permission> for Permission {
+    fn from(permission: pumpkin_util::permission::Permission) -> Self {
+        Self {
+            node: permission.node,
+            description: permission.description,
+            default: match permission.default {
+                pumpkin_util::permission::PermissionDefault::Deny => PermissionDefault::Deny,
+                pumpkin_util::permission::PermissionDefault::Allow => PermissionDefault::Allow,
+                pumpkin_util::permission::PermissionDefault::Op(level) => {
+                    PermissionDefault::Op(level.into())
+                }
+            },
+            children: permission
+                .children
+                .into_iter()
+                .map(|(node, value)| PermissionChild { node, value })
+                .collect(),
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pumpkin_util::PermissionLvl;
+    use pumpkin_util::permission::{
+        Permission as UtilPermission, PermissionDefault as UtilPermissionDefault,
+    };
+
+    #[test]
+    fn registered_permission_keeps_its_default_and_children() {
+        let mut fly = UtilPermission::new(
+            "other:fly",
+            "Lets a player fly",
+            UtilPermissionDefault::Op(PermissionLvl::Three),
+        );
+        fly.add_child("other:fly.fast", false);
+
+        let fly = Permission::from(fly);
+        assert_eq!(fly.node, "other:fly");
+        assert_eq!(fly.description, "Lets a player fly");
+        assert!(matches!(
+            fly.default,
+            PermissionDefault::Op(PermissionLevel::Three)
+        ));
+        assert!(matches!(
+            fly.children.as_slice(),
+            [PermissionChild { node, value: false }] if node == "other:fly.fast"
+        ));
+
+        let allow = UtilPermission::new("other:home", "", UtilPermissionDefault::Allow);
+        assert!(matches!(
+            Permission::from(allow).default,
+            PermissionDefault::Allow
+        ));
+        let deny = UtilPermission::new("other:vanish", "", UtilPermissionDefault::Deny);
+        assert!(matches!(
+            Permission::from(deny).default,
+            PermissionDefault::Deny
+        ));
+    }
 }

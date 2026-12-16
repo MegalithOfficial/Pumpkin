@@ -60,8 +60,9 @@ fn primitive(path: &str) -> Option<wit_encoder::Type> {
     })
 }
 
+const MARKER: &str = "    // Generated declarations\n";
+
 fn template_parts(template: &str) -> Result<(&str, &str), String> {
-    const MARKER: &str = "    // Generated declarations\n";
     template
         .split_once(MARKER)
         .filter(|(_, rest)| !rest.contains(MARKER))

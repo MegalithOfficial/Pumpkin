@@ -59,7 +59,13 @@ impl events::Contract {
         interfaces.insert("event.wit".into(), self.render(&events)?);
         let modules = api::collect(Path::new(api::SOURCE))?;
         let mut files = self.inputs(&modules)?;
-        interfaces.extend(api_files(&modules)?);
+        for module in modules.iter().filter(|m| m.external_wit) {
+            let path = PathBuf::from(format!("{}.wit", module.name));
+            if let Some(candidate) = interfaces.remove(&path) {
+                files.insert(path, candidate);
+            }
+        }
+        interfaces.extend(api_files(&modules, &files)?);
         for (name, contents) in interfaces {
             if name.file_name() != Some(name.as_os_str())
                 || !name.extension().is_some_and(|e| e == "wit")
@@ -127,9 +133,17 @@ impl events::Contract {
                 continue;
             }
             let contents = fs::read_to_string(&path)?;
-            let discovered = path
+            let module = path
                 .file_stem()
-                .is_some_and(|name| modules.iter().any(|m| name == m.name.as_str()));
+                .and_then(|name| modules.iter().find(|m| name == m.name.as_str()));
+            let discovered = module.is_some_and(|m| !m.external_wit);
+            if contents.contains(crate::MARKER) && !module.is_some_and(|m| m.external_wit) {
+                return Err(format!(
+                    "{} has generated operations without a matching Rust module",
+                    path.display()
+                )
+                .into());
+            }
             match (discovered, contents.starts_with(API_HEADER)) {
                 (true, true) => continue,
                 (true, false) => {
@@ -155,11 +169,25 @@ impl events::Contract {
     }
 }
 
-fn api_files(modules: &[api::Interface]) -> Result<BTreeMap<PathBuf, String>> {
+fn api_files(
+    modules: &[api::Interface],
+    inputs: &BTreeMap<PathBuf, String>,
+) -> Result<BTreeMap<PathBuf, String>> {
     let mut files = BTreeMap::new();
     let (prefix, suffix) = crate::template_parts(include_str!("../contracts/v0_2/plugin.wit.in"))?;
     let mut world = prefix.to_owned();
     for module in modules {
+        if module.external_wit {
+            let path = PathBuf::from(format!("{}.wit", module.name));
+            let input = inputs
+                .get(&path)
+                .ok_or_else(|| format!("missing registry types in {}", path.display()))?;
+            let (prefix, _) = crate::template_parts(input)?;
+            let content =
+                operations::append_functions(module, format!("{prefix}{}", crate::MARKER));
+            files.insert(path, content);
+            continue;
+        }
         if matches!(module.name.as_str(), "plugin" | "event") {
             return Err(format!("reserved interface name {}", module.name).into());
         }
@@ -243,7 +271,7 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
         dir.join("event.wit"),
     ];
     outputs.push(dir.join("plugin.wit"));
-    for module in &modules {
+    for module in modules.iter().filter(|m| !m.external_wit) {
         outputs.push(dir.join(format!("{}.wit", module.name)));
     }
     if host {
@@ -258,8 +286,9 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
     }
     if let Ok(saved) = fs::read_to_string(&stamp)
         && saved.starts_with(&key)
-        && fs::read_dir(&dir)
-            .is_ok_and(|entries| entries.count() == files.len() + modules.len() + 2)
+        && fs::read_dir(&dir).is_ok_and(|entries| {
+            entries.count() == files.len() + modules.iter().filter(|m| !m.external_wit).count() + 2
+        })
         && let Ok(digest) = output_digest(&outputs)
         && saved == format!("{key}:{digest}")
     {
@@ -267,7 +296,7 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
     }
     let (resolved, wit) = CURRENT.compile(&events)?;
     files.insert("event.wit".into(), wit);
-    files.extend(api_files(&modules)?);
+    files.extend(api_files(&modules, &files)?);
     let mut glue = proc_macro2::TokenStream::new();
     if host {
         for module in &modules {
@@ -351,7 +380,7 @@ fn output_digest(paths: &[PathBuf]) -> io::Result<String> {
 fn templates_resolve_before_and_after_generation() -> Result<()> {
     let modules = api::collect(Path::new(api::SOURCE))?;
     let mut files = CURRENT.inputs(&modules)?;
-    files.extend(api_files(&modules)?);
+    files.extend(api_files(&modules, &files)?);
     files.insert("event.wit".into(), CURRENT.render(&events::collect()?)?);
     files.insert(
         "event-template.wit".into(),

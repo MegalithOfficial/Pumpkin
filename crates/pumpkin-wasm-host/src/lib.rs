@@ -56,10 +56,8 @@ pub mod java_dialogs;
 pub mod living_entity;
 pub use pumpkin_plugin_host::logging;
 pub mod mob;
-pub mod permission;
 pub mod player;
 pub mod plugin;
-pub mod recipe;
 mod runtime;
 pub mod scheduler;
 pub mod scoreboard;
@@ -1068,7 +1066,6 @@ mod resource_with {
 impl pumpkin::plugin::java_packets::Host for PluginHostState {}
 impl pumpkin::plugin::bedrock_packets::Host for PluginHostState {}
 impl pumpkin::plugin::data_components::Host for PluginHostState {}
-impl pumpkin::plugin::enchantments::Host for PluginHostState {}
 impl pumpkin::plugin::biomes::Host for PluginHostState {}
 impl pumpkin::plugin::attributes::Host for PluginHostState {}
 impl pumpkin::plugin::advancement::Host for PluginHostState {}

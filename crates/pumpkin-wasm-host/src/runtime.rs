@@ -627,6 +627,39 @@ mod tests {
         socket_policy_for_permissions,
     };
 
+    #[tokio::test]
+    async fn rejected_registration_consumes_the_owned_description() -> wasmtime::Result<()> {
+        use crate::pumpkin::plugin::enchantments::{CustomEnchantment, HostWithStore};
+        use crate::state::PluginHostState;
+        use wasmtime::component::HasSelf;
+        let dir = tempfile::tempdir()?;
+        let engine = super::new_engine(dir.path()).map_err(wasmtime::Error::new)?;
+        let mut state = PluginHostState::new();
+        let request = CustomEnchantment {
+            id: "test:sample".into(),
+            description: state.add(pumpkin_util::text::TextComponent::text("Sample"))?,
+            max_level: 1,
+            anvil_cost: 0,
+            supported_items: String::new(),
+            weight: 1,
+            slots: vec![],
+            exclusive_set: vec![],
+        };
+        let mut store = wasmtime::Store::new(&engine, state);
+        // No plugin is attached, so admission fails after lifting the argument.
+        let result = store
+            .run_concurrent(async move |accessor| {
+                <HasSelf<PluginHostState> as HostWithStore<PluginHostState>>::register_enchantment(
+                    accessor, request,
+                )
+                .await
+            })
+            .await?;
+        assert!(result.is_err());
+        assert!(store.data().resource_table.is_empty());
+        Ok(())
+    }
+
     const PORT: u16 = 25_565;
 
     /// A component that imports each named instance and, when `metadata` is set, exports

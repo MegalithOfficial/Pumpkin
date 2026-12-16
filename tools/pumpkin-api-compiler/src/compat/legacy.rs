@@ -114,6 +114,14 @@ fn method(
     let module_name = target.rsplit('/').next().unwrap();
     let module = format_ident!("{}", module_name.to_snake_case());
     let method = format_ident!("{}", name.to_snake_case());
+    if asynchronous {
+        let f = interface_fn(current, target, name)?;
+        if !f.kind.is_async() {
+            return Err(format!("{legacy}: expected an async service target"));
+        }
+        let call = quote!(<HasSelf<PluginHostState> as crate::pumpkin::plugin::#module::HostWithStore<PluginHostState>>::#method);
+        return typed_method(current, f, handle, call, legacy, false);
+    }
     let Some(op) = modules
         .iter()
         .find(|m| m.name == module_name)
@@ -123,15 +131,10 @@ fn method(
                 .find(|op| op.kind == Kind::Function && op.name == name)
         })
     else {
-        let f = interface_fn(current, target, name)?;
-        if !asynchronous || !f.kind.is_async() {
-            return Err(format!(
-                "{} requires resolved Rust execution metadata",
-                route.target
-            ));
-        }
-        let call = quote!(<HasSelf<PluginHostState> as crate::pumpkin::plugin::#module::HostWithStore<PluginHostState>>::#method);
-        return typed_method(current, f, handle, call, legacy, false);
+        return Err(format!(
+            "{} requires resolved Rust execution metadata",
+            route.target
+        ));
     };
     let mut args = Vec::new();
     let mut types = Vec::new();
@@ -154,16 +157,7 @@ fn method(
     }
     let params = quote!((handle,#(#args,)*):(Resource<#handle>,#(#types,)*));
     let map = (op.result != Value::Unit).then(|| quote!(.map(single)));
-    let registration = if asynchronous {
-        quote! {
-            instance.func_wrap_concurrent(#legacy,|accessor,#params|{
-                Box::pin(async move {
-                    accessor.with(|mut host|validate(host.get(),&handle))?;
-                    <HasSelf<PluginHostState> as crate::pumpkin::plugin::#module::HostWithStore<PluginHostState>>::#method(accessor,#(#args,)*).await #map
-                })
-            })?;
-        }
-    } else if op.execution == Execution::Sync {
+    let registration = if op.execution == Execution::Sync {
         quote! {
             instance.func_wrap(#legacy,|mut caller,#params|{
                 let state=caller.data_mut();

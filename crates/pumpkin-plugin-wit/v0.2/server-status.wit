@@ -11,4 +11,32 @@ interface server-status {
 
     /// Returns the server tick rate in ticks per second.
     get-tps: func() -> f64;
+
+    get-max-players: func() -> u32;
+
+    is-hardcore: func() -> bool;
+
+    is-online-mode: func() -> bool;
+
+    get-motd: func() -> string;
+
+    get-allow-nether: func() -> bool;
+
+    get-allow-end: func() -> bool;
+
+    get-view-distance: func() -> u8;
+
+    get-simulation-distance: func() -> u8;
+
+    get-spawn-protection-radius: func() -> u32;
+
+    get-port: func() -> u16;
+
+    get-minecraft-version: func() -> string;
+
+    is-pvp-enabled: func() -> bool;
+
+    is-whitelist-enforced: func() -> bool;
+
+    get-idle-timeout: func() -> s32;
 }

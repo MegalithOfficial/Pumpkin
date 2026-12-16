@@ -3,9 +3,11 @@ use std::sync::Arc;
 
 pub mod bans;
 pub mod datapack;
+pub mod enchantments;
 pub mod logging;
 pub mod operators;
 pub mod permission;
+pub mod recipe;
 pub mod server_status;
 pub mod uuid;
 pub mod whitelist;

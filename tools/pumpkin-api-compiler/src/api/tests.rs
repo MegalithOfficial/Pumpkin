@@ -272,3 +272,47 @@ fn shared_types_resolve_across_modules_in_any_order() {
             .contains("does not export API value Reading")
     );
 }
+
+#[test]
+fn owned_fields_require_one_direct_transfer_before_await() {
+    let declaration = r#"
+        #[api(resource = "cache")] pub type Entry = Internal;
+        #[api] pub struct Request { pub entry: self::Entry, pub keys: Vec<(String,u32)> }
+    "#;
+    let api = discover(
+        "lookup",
+        &format!("{declaration} #[api] pub async fn run(request: Request) {{}}"),
+    )
+    .unwrap();
+    let mut resolve = Resolve::default();
+    resolve
+        .push_str(
+            "lookup.wit",
+            &format!(
+                "package test:fixture; interface cache {{ resource entry; }} {}",
+                operations::wit(&api)
+            ),
+        )
+        .unwrap();
+    let host = operations::host(&api).unwrap().to_string();
+    assert_eq!(host.matches("state . take").count(), 1);
+    assert!(host.find("into_host (host").unwrap() < host.find("in_active_context").unwrap());
+    for invalid in [
+        "#[api] pub async fn bad(a: Request,b: Request) {}",
+        "#[api] pub async fn bad(a: Vec<Request>) {}",
+        "#[api] pub async fn bad() -> Option<Request> { None }",
+        "#[api] pub struct Bad { pub first: Entry, pub second: Entry }",
+    ] {
+        assert!(
+            discover("lookup", &format!("{declaration}{invalid}")).is_err(),
+            "{invalid}"
+        );
+    }
+}
+
+#[test]
+fn pair_results_evaluate_the_host_operation_once() {
+    let api = discover("cursor", "#[api] pub fn advance() -> (u32,u32) { (1,2) }").unwrap();
+    let (_, _, host) = render(&api);
+    assert_eq!(host.matches(":: advance (").count(), 1);
+}

@@ -59,6 +59,7 @@ impl Names {
                 }
                 Item::Enum(e) => &e.ident,
                 Item::Struct(s) => &s.ident,
+                Item::Type(t) => &t.ident,
                 _ => continue,
             };
             names

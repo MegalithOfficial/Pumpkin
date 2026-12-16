@@ -16,7 +16,11 @@ impl Value {
             Self::Unit => "_".into(),
             Self::Scalar(s) => crate::primitive(s).unwrap().to_string(),
             Self::Str => "string".into(),
-            Self::Named(name)
+            Self::Pair(a, b) => format!("tuple<{}, {}>", a.wire(), b.wire()),
+            Self::OwnedField { name, .. }
+            | Self::OwnedRecord(name)
+            | Self::Mapped(name)
+            | Self::Named(name)
             | Self::Imported { name, .. }
             | Self::Resource {
                 name,
@@ -47,7 +51,17 @@ impl Value {
                 let ty = format_ident!("{}", name.to_upper_camel_case());
                 quote!(crate::pumpkin::plugin::#module::#ty)
             }
-            Self::Named(name) => {
+            Self::Pair(a, b) => {
+                let a = a.rust(module);
+                let b = b.rust(module);
+                quote!((#a,#b))
+            }
+            Self::OwnedField { module, name } => {
+                let owner = format_ident!("{}", module.to_snake_case());
+                let name = format_ident!("{name}");
+                quote!(Resource<crate::pumpkin::plugin::#owner::#name>)
+            }
+            Self::OwnedRecord(name) | Self::Mapped(name) | Self::Named(name) => {
                 let ty = format_ident!("{}", name.to_upper_camel_case());
                 quote!(crate::pumpkin::plugin::#module::#ty)
             }
@@ -82,6 +96,11 @@ impl Value {
     fn transformed(&self, expr: TokenStream) -> Option<TokenStream> {
         match self {
             Self::Named(_) | Self::Imported { .. } => Some(quote!(#expr.into())),
+            Self::Pair(a, b) => {
+                let left = a.convert(quote!(left));
+                let right = b.convert(quote!(right));
+                Some(quote!({let (left,right)=#expr; (#left,#right)}))
+            }
             Self::Str | Self::Slice(_) => Some(quote!(&#expr)),
             Self::Option(inner) => inner.mapper().map(|f| quote!(#expr.map(#f))),
             Self::List(inner) => inner
@@ -196,10 +215,10 @@ pub fn wit(api: &Interface) -> String {
         writeln!(wit, "@since(version = {version})").unwrap();
     }
     writeln!(wit, "interface {} {{", wire_name(&api.name)).unwrap();
-    for (module, ty) in &api.imports {
+    for (module, ty) in api.imports.iter().chain(&api.handle_imports) {
         writeln!(wit, "    use {}.{{{}}};", wire_name(module), wire_name(ty)).unwrap();
     }
-    if !api.imports.is_empty() {
+    if !api.imports.is_empty() || !api.handle_imports.is_empty() {
         wit.push('\n');
     }
     for def in &api.types {
@@ -217,6 +236,10 @@ pub fn wit(api: &Interface) -> String {
         }
         wit.push_str("    }\n\n");
     }
+    append_functions(api, wit)
+}
+
+pub(crate) fn append_functions(api: &Interface, mut wit: String) -> String {
     for op in api.operations.iter().filter(|o| o.kind == Kind::Function) {
         signature(&mut wit, op);
         wit.push('\n');
@@ -233,6 +256,28 @@ fn conversions(def: &Definition, source: &syn::Path, module: &syn::Ident) -> Tok
     let wire = format_ident!("{}", def.name.to_upper_camel_case());
     let host = quote!(#source::#name);
     let guest = quote!(#module::#wire);
+    if def
+        .fields
+        .iter()
+        .any(|f| matches!(f.ty, Value::OwnedField { .. }))
+    {
+        let fields = def.fields.iter().map(|f| {
+            let id = format_ident!("{}", f.name);
+            let value = if matches!(f.ty, Value::OwnedField { .. }) {
+                quote!(state.take(self.#id)?)
+            } else {
+                f.ty.convert(quote!(self.#id))
+            };
+            quote!(#id:#value)
+        });
+        return quote! {
+            impl #guest {
+                fn into_host(self,state:&mut PluginHostState)->wasmtime::Result<#host>{
+                    Ok(#host{#(#fields),*})
+                }
+            }
+        };
+    }
     let mut output = TokenStream::new();
     for (from, to, to_guest) in [(&host, &guest, true), (&guest, &host, false)] {
         let body = if def.variant {
@@ -307,6 +352,12 @@ fn method(op: &Operation, module: &syn::Ident) -> Result<TokenStream, String> {
                 let rust = ty.rust(module);
                 params.push(quote!(#id:#rust));
                 args.push(match ty {
+                    Value::OwnedRecord(_) | Value::Mapped(_) => {
+                        prepare.extend(
+                            quote!(let #id=accessor.with(|mut host|#id.into_host(host.get()))?;),
+                        );
+                        quote!(#id)
+                    }
                     Value::Resource { borrowed: true, .. } => quote!(self.get(&#id)?),
                     Value::Resource {
                         borrowed: false, ..
@@ -340,6 +391,13 @@ fn method(op: &Operation, module: &syn::Ident) -> Result<TokenStream, String> {
         call.clone()
     };
     let result = match &op.result {
+        Value::Mapped(_) => {
+            quote! {let value=#value; accessor.with(|mut host| #ty::from_host(host.get(),value))}
+        }
+        Value::Option(inner) if matches!(**inner, Value::Mapped(_)) => {
+            let ty = inner.rust(module);
+            quote! {let value=#value; value.map(|item|accessor.with(|mut host| #ty::from_host(host.get(),item))).transpose()}
+        }
         Value::Resource { .. } => quote! {let value=#value; self.add(value)},
         Value::Option(inner) if matches!(**inner, Value::Resource { .. }) => {
             quote! {let value=#value; value.map(|item|self.add(item)).transpose()}
