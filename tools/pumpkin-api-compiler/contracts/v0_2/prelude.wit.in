@@ -105,3 +105,6 @@ interface event {
         enchantment: enchantment,
         level: u32
     }
+
+    // Generated declarations
+}

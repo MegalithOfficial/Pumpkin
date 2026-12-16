@@ -86,7 +86,7 @@ impl Contract {
         let resolved =
             order::resolve(events, &lock).map_err(|e| format!("v{}: {e}", self.version))?;
         let methods = order::method_order(&resolved, &lock)?;
-        let wit = emit::render(self.prelude, &resolved, &methods);
+        let wit = emit::render(self.prelude, &resolved, &methods)?;
         Ok((resolved, wit))
     }
 }

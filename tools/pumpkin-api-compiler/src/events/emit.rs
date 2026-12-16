@@ -35,11 +35,14 @@ pub(super) fn render(
     prelude: &str,
     events: &[ResolvedEvent<'_>],
     methods: &[&ResolvedEvent<'_>],
-) -> String {
+) -> Result<String, String> {
     // Imports and non-event helper types have no Rust event declaration.
-    let mut out = String::from(prelude);
-    for event in events {
-        out.push('\n');
+    let (prefix, suffix) = crate::template_parts(prelude)?;
+    let mut out = prefix.to_owned();
+    for (i, event) in events.iter().enumerate() {
+        if i != 0 {
+            out.push('\n');
+        }
         record(&mut out, event);
     }
     out.push_str("\n    enum event-type {\n");
@@ -56,6 +59,7 @@ pub(super) fn render(
         writeln!(out, "        get-{case}: func() -> result<{ty}>;").unwrap();
         writeln!(out, "        set-{case}: func(data: {ty}) -> result;").unwrap();
     }
-    out.push_str("    }\n}\n");
-    out
+    out.push_str("    }\n");
+    out.push_str(suffix);
+    Ok(out)
 }

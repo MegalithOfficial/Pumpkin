@@ -285,3 +285,28 @@ fn output_digest(paths: &[PathBuf]) -> io::Result<String> {
     }
     Ok(hex::encode(hash.finalize()))
 }
+
+#[test]
+fn templates_resolve_before_and_after_generation() -> Result<()> {
+    let mut files = CURRENT.inputs()?;
+    for name in ["event.wit", "uuid.wit", "datapack.wit"] {
+        files.insert(
+            name.into(),
+            fs::read_to_string(CURRENT.wit_dir().join(name))?,
+        );
+    }
+    // Keep the published interfaces for consumers of the generated members.
+    for (name, template) in [
+        ("event", CURRENT.prelude),
+        ("datapack", operations::DATAPACK),
+    ] {
+        let source = template.replacen(
+            &format!("interface {name} {{"),
+            &format!("interface {name}-template {{"),
+            1,
+        );
+        files.insert(format!("{name}-template.wit").into(), source);
+    }
+    resolve_package(&files)?;
+    CURRENT.sync_events(true)
+}

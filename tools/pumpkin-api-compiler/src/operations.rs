@@ -146,12 +146,12 @@ fn output(module: &str, ty: &Type, value: TokenStream) -> Option<(Wit, TokenStre
     })
 }
 
+pub(crate) const DATAPACK: &str = include_str!("../contracts/v0_2/datapack.wit.in");
+
 pub fn generate(module: &str, ops: &[Operation]) -> Result<(String, String), String> {
     let (prefix, suffix, resource) = match module {
         "datapack" => {
-            let (prefix, suffix) = include_str!("../contracts/v0_2/datapack.wit.in")
-                .split_once("    // Generated resource\n")
-                .ok_or("missing datapack resource marker")?;
+            let (prefix, suffix) = crate::template_parts(DATAPACK)?;
             (prefix, suffix, Some("datapack-manager"))
         }
         "uuid" => (
