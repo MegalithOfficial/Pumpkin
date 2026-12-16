@@ -132,9 +132,21 @@ fn asset_path(path: &str) -> std::path::PathBuf {
 
 /// Entry point for the code generator. Runs all registered builder functions in parallel
 /// and writes their output to [`OUT_DIR`].
-pub fn main() {
+pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     std::env::set_current_dir(manifest_dir).expect("Failed to set current dir to manifest dir");
+
+    let filters: Vec<String> = std::env::args().skip(1).collect();
+    if filters.iter().any(|f| f == "event-ir") {
+        if filters.len() != 1 {
+            return Err("event-ir cannot be combined with other outputs".into());
+        }
+        let events = wit::events::collect()?;
+        let mut out = std::io::stdout().lock();
+        serde_json::to_writer_pretty(&mut out, &events)?;
+        writeln!(out)?;
+        return Ok(());
+    }
 
     let mc_data_dir = std::path::Path::new("../../assets/datapack/data/minecraft");
     if !mc_data_dir.is_dir() {
@@ -267,10 +279,9 @@ pub fn main() {
 
     // If any arguments are given, treat them as file-stem filters.
     // e.g. `cargo run -- chest_loot` only regenerates chest_loot.rs.
-    let filters: Vec<String> = std::env::args().skip(1).collect();
     if filters.iter().any(|f| f == "wit") {
         wit::v0_2::main();
-        return;
+        return Ok(());
     }
     let build_functions: Vec<_> = if filters.is_empty() {
         wit::v0_2::main();
@@ -299,7 +310,8 @@ pub fn main() {
 
         write_generated_file(&final_code, file);
     });
-    println!("Done")
+    println!("Done");
+    Ok(())
 }
 
 /// Converts a slice of strings into a `TokenStream` of PascalCase enum variants.
