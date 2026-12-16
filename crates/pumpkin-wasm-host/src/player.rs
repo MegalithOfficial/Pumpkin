@@ -634,35 +634,6 @@ fn from_wit_permission_level(level: pumpkin::plugin::permission::PermissionLevel
     pumpkin_plugin_host::permission::PermissionLevel::from(level).into()
 }
 
-pub(crate) fn parse_ban_expiry(
-    expires_at_utc: Option<String>,
-    duration_seconds: Option<u64>,
-) -> Option<time::OffsetDateTime> {
-    if let Some(dur) = duration_seconds {
-        let seconds = i64::try_from(dur).unwrap_or(i64::MAX);
-        return Some(time::OffsetDateTime::now_utc() + time::Duration::seconds(seconds));
-    }
-    if let Some(s) = expires_at_utc {
-        if s.eq_ignore_ascii_case("forever") || s.is_empty() {
-            return None;
-        }
-        if let Ok(parsed) =
-            time::OffsetDateTime::parse(&s, &time::format_description::well_known::Rfc3339)
-        {
-            return Some(parsed);
-        }
-        if let Ok(parsed) = time::OffsetDateTime::parse(
-            &s,
-            time::macros::format_description!(
-                "[year]-[month]-[day] [hour]:[minute]:[second][offset_hour sign:mandatory]:[offset_minute]"
-            ),
-        ) {
-            return Some(parsed);
-        }
-    }
-    None
-}
-
 #[allow(clippy::too_many_lines)]
 const fn from_wasm_bedrock_disconnect_reason(
     reason: pumpkin::plugin::player::BedrockDisconnectReason,
@@ -3766,13 +3737,18 @@ impl pumpkin::plugin::player::HostPlayerWithStore<PluginHostState> for HasSelf<P
         } = options;
         let (player, server, reason) = accessor.with(|mut host| -> wasmtime::Result<_> {
             let state = host.get();
+            let reason = reason.map(|t| state.take(t)).transpose()?;
             Ok((
                 state.get(&player)?.clone(),
                 state.require_server().cloned()?,
-                reason.map(|t| state.take(t)).transpose()?,
+                reason,
             ))
         })?;
-        let expires = parse_ban_expiry(expires_at_utc, duration_seconds);
+        let expires = pumpkin_plugin_host::bans::parse_ban_expiry(
+            expires_at_utc.as_deref(),
+            duration_seconds,
+        )
+        .map_err(wasmtime::Error::msg)?;
 
         run_blocking(accessor, move || {
             player.ban_explicit(
@@ -3802,13 +3778,18 @@ impl pumpkin::plugin::player::HostPlayerWithStore<PluginHostState> for HasSelf<P
         } = options;
         let (player, server, reason) = accessor.with(|mut host| -> wasmtime::Result<_> {
             let state = host.get();
+            let reason = reason.map(|t| state.take(t)).transpose()?;
             Ok((
                 state.get(&player)?.clone(),
                 state.require_server().cloned()?,
-                reason.map(|t| state.take(t)).transpose()?,
+                reason,
             ))
         })?;
-        let expires = parse_ban_expiry(expires_at_utc, duration_seconds);
+        let expires = pumpkin_plugin_host::bans::parse_ban_expiry(
+            expires_at_utc.as_deref(),
+            duration_seconds,
+        )
+        .map_err(wasmtime::Error::msg)?;
 
         run_blocking(accessor, move || {
             player.ban_ip_explicit(

@@ -1,0 +1,65 @@
+// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+interface bans {
+    use uuid.{uuid};
+
+    /// Settings for a server-wide player or IP ban.
+    record ban-options {
+        /// Plain text stored in the ban list and displayed when kicking players.
+        reason: option<string>,
+        source: option<string>,
+        /// Optional expiration time in RFC 3339 format.
+        expires-at-utc: option<string>,
+        /// Seconds from now. Takes precedence over an absolute expiration.
+        duration-seconds: option<u64>,
+        /// Immediately disconnect matching online players.
+        kick: bool,
+        log-to-console: bool,
+    }
+
+    record banned-player-entry {
+        uuid: uuid,
+        name: string,
+        created: string,
+        source: string,
+        expires: option<string>,
+        reason: string,
+    }
+
+    record banned-ip-entry {
+        ip: string,
+        created: string,
+        source: string,
+        expires: option<string>,
+        reason: string,
+    }
+
+    /// Checks whether a player currently has an active ban.
+    is-player-banned: async func(id: uuid) -> bool;
+
+    /// Returns the active ban for a player, if any.
+    get-player-ban: async func(id: uuid) -> option<banned-player-entry>;
+
+    /// Returns all currently active player bans.
+    list-player-bans: async func() -> list<banned-player-entry>;
+
+    /// Removes the first matching player ban and reports whether one existed.
+    unban-player: async func(id: uuid) -> bool;
+
+    /// Checks whether an IP address currently has an active ban.
+    is-ip-banned: async func(ip: string) -> bool;
+
+    /// Returns the active ban for an IP address, if any.
+    get-ip-ban: async func(ip: string) -> option<banned-ip-entry>;
+
+    /// Returns all currently active IP bans.
+    list-ip-bans: async func() -> list<banned-ip-entry>;
+
+    /// Removes the first matching IP ban and reports whether one existed.
+    unban-ip: async func(ip: string) -> bool;
+
+    /// Bans an offline or online player by UUID.
+    ban-player: async func(name: string, id: uuid, options: ban-options);
+
+    /// Bans an IP address and optionally disconnects matching players.
+    ban-ip: async func(ip: string, options: ban-options);
+}

@@ -69,7 +69,7 @@ impl events::Contract {
             outputs.insert(self.wit_dir().join(&name), contents.clone());
             files.insert(name, contents);
         }
-        resolve_package(&files)?;
+        crate::compat::legacy::generate(&resolve_package(&files)?, &modules)?;
         let mut changes = Vec::new();
         for (path, contents) in outputs {
             if check {
@@ -225,6 +225,7 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
     }
     if host {
         outputs.push(out.join("api_host.rs"));
+        outputs.push(out.join("legacy_managers.rs"));
     }
     outputs.extend(files.keys().map(|p| dir.join(p)));
     for path in &outputs {
@@ -277,6 +278,11 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
     write_changed(&out.join("wit_path.rs"), bindings.as_bytes())?;
     if host {
         write_changed(&out.join("api_host.rs"), glue.to_string().as_bytes())?;
+        let adapters = crate::compat::legacy::generate(&package, &modules)?;
+        write_changed(
+            &out.join("legacy_managers.rs"),
+            adapters.to_string().as_bytes(),
+        )?;
     }
     write_changed(
         &stamp,

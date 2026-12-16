@@ -15,6 +15,11 @@
       (func (param "self" (borrow $s)) (result (own $ops))))
     (export "[method]op-manager.is-op"
       (func (param "self" (borrow $ops)) (param "id" $uuid) (result bool)))
+    (export "ban-manager" (type $bans (sub resource)))
+    (export "[method]server.get-ban-manager"
+      (func (param "self" (borrow $s)) (result (own $bans))))
+    (export "[method]ban-manager.is-player-banned"
+      (func (param "self" (borrow $bans)) (param "id" $uuid) (result bool)))
     (export "whitelist-manager" (type $whitelist (sub resource)))
     (export "[method]server.get-whitelist-manager"
       (func (param "self" (borrow $s)) (result (own $whitelist))))
@@ -38,6 +43,10 @@
   (core func $ops (canon lower (func $server "[method]server.get-op-manager")))
   (core func $is-op (canon lower (func $server "[method]op-manager.is-op")))
   (core func $drop-ops (canon resource.drop $ops))
+  (alias export $server "ban-manager" (type $bans))
+  (core func $bans (canon lower (func $server "[method]server.get-ban-manager")))
+  (core func $is-player-banned (canon lower (func $server "[method]ban-manager.is-player-banned")))
+  (core func $drop-bans (canon resource.drop $bans))
   (alias export $server "whitelist-manager" (type $whitelist))
   (core func $list (canon lower (func $server "[method]server.get-whitelist-manager")))
   (core func $active (canon lower (func $server "[method]whitelist-manager.is-enabled")))
@@ -49,6 +58,9 @@
     (import "" "ops" (func $ops (param i32) (result i32)))
     (import "" "is-op" (func $is-op (param i32 i64 i64) (result i32)))
     (import "" "drop-ops" (func $drop-ops (param i32)))
+    (import "" "bans" (func $bans (param i32) (result i32)))
+    (import "" "is-player-banned" (func $is-player-banned (param i32 i64 i64) (result i32)))
+    (import "" "drop-bans" (func $drop-bans (param i32)))
     (import "" "list" (func $list (param i32) (result i32)))
     (import "" "active" (func $active (param i32) (result i32)))
     (import "" "remove" (func $remove (param i32 i64 i64) (result i32)))
@@ -67,9 +79,13 @@
       local.get 0 call $ops local.tee $manager
       i64.const 17 i64.const 31 call $is-op i32.and
       local.get $manager call $drop-ops
+      local.get 0 call $bans local.tee $manager
+      i64.const 17 i64.const 31 call $is-player-banned i32.eqz i32.and
+      local.get $manager call $drop-bans
       local.get 0 call $release))
   (core instance $probe (instantiate $probe (with "" (instance
     (export "ops" (func $ops)) (export "is-op" (func $is-op)) (export "drop-ops" (func $drop-ops))
+    (export "bans" (func $bans)) (export "is-player-banned" (func $is-player-banned)) (export "drop-bans" (func $drop-bans))
     (export "list" (func $list)) (export "active" (func $active))
     (export "remove" (func $remove))
     (export "drop-list" (func $drop-list))

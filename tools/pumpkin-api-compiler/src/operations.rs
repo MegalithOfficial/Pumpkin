@@ -34,7 +34,7 @@ impl Value {
         }
     }
 
-    fn rust(&self, module: &syn::Ident) -> TokenStream {
+    pub(crate) fn rust(&self, module: &syn::Ident) -> TokenStream {
         match self {
             Self::Unit => quote!(()),
             Self::Scalar(s) => {
@@ -49,11 +49,11 @@ impl Value {
             }
             Self::Named(name) => {
                 let ty = format_ident!("{}", name.to_upper_camel_case());
-                quote!(#module::#ty)
+                quote!(crate::pumpkin::plugin::#module::#ty)
             }
             Self::Resource { name, .. } => {
                 let ty = format_ident!("{}", name.to_upper_camel_case());
-                quote!(Resource<#module::#ty>)
+                quote!(Resource<crate::pumpkin::plugin::#module::#ty>)
             }
             Self::List(inner) | Self::Slice(inner) => {
                 let t = inner.rust(module);
@@ -97,7 +97,7 @@ impl Value {
         }
     }
 
-    fn convert(&self, expr: TokenStream) -> TokenStream {
+    pub(crate) fn convert(&self, expr: TokenStream) -> TokenStream {
         self.transformed(expr.clone()).unwrap_or(expr)
     }
 }

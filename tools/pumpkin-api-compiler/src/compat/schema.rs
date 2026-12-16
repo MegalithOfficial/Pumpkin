@@ -6,7 +6,7 @@ use wit_parser::{
 };
 
 pub(super) struct Signature {
-    kind: FunctionKind,
+    pub kind: FunctionKind,
     resource: Option<String>,
     external_id: Option<String>,
     pub params: Vec<(String, String)>,
@@ -63,6 +63,7 @@ struct Graph<'a> {
     types: HashMap<TypeId, String>,
     interfaces: HashMap<InterfaceId, String>,
     schema: Schema,
+    moves: &'a BTreeMap<String, String>,
 }
 
 impl Graph<'_> {
@@ -74,6 +75,11 @@ impl Graph<'_> {
             return Ok(key.clone());
         }
         let def = &self.resolve.types[id];
+        if let Kind::Type(Type::Id(inner)) = def.kind
+            && def.name == self.resolve.types[inner].name
+        {
+            return self.ty(Type::Id(inner));
+        }
         let owner = match def.owner {
             TypeOwner::Interface(id) => self
                 .interfaces
@@ -82,6 +88,14 @@ impl Graph<'_> {
                 .clone(),
             TypeOwner::World(id) => format!("world:{}", self.resolve.worlds[id].name),
             TypeOwner::None => String::new(),
+        };
+        let owner = if let Some(name) = &def.name {
+            self.moves
+                .get(&format!("{owner}/type:{name}"))
+                .cloned()
+                .unwrap_or(owner)
+        } else {
+            owner
         };
         let mut parts = vec![
             owner,
@@ -160,7 +174,15 @@ impl Graph<'_> {
 }
 
 pub(super) fn schema(resolve: &Resolve) -> Result<Schema, String> {
+    relocated(resolve, &BTreeMap::new())
+}
+
+pub(super) fn relocated(
+    resolve: &Resolve,
+    moves: &BTreeMap<String, String>,
+) -> Result<Schema, String> {
     let mut graph = Graph {
+        moves,
         resolve,
         types: HashMap::new(),
         interfaces: HashMap::new(),

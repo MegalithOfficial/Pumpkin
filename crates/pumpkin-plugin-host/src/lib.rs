@@ -1,6 +1,7 @@
 use pumpkin_core::server::Server;
 use std::sync::Arc;
 
+pub mod bans;
 pub mod datapack;
 pub mod logging;
 pub mod operators;

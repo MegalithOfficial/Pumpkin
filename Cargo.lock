@@ -3388,6 +3388,7 @@ dependencies = [
  "pumpkin-data",
  "pumpkin-macros",
  "pumpkin-util",
+ "time",
  "tracing",
  "tracing-serde-structured",
  "uuid",

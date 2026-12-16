@@ -57,6 +57,7 @@ world plugin {
     import recipe;
     /// Provides inventory manipulation and management.
     import inventory;
+    import bans;
     import datapack;
     import logging;
     import operators;

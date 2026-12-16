@@ -1,0 +1,218 @@
+// Import projection from Pumpkin 0.3.0+26.4-26.70, commit
+// 6f6321a824462476d958f854b29c11bf005e6993, crates/pumpkin-plugin-wit/v0.2.
+// Only the referenced declarations are included. The opaque resources
+// retain their identity without unrelated methods.
+package pumpkin:plugin@0.2.0;
+
+interface datapack {
+    /// Information about a discovered or loaded datapack.
+    record datapack-info {
+        id: string,
+        name: string,
+        description: string,
+        pack-format: u32,
+        is-enabled: bool,
+        recipe-count: u32,
+        function-count: u32,
+    }
+
+    /// Position options for enabling a datapack relative to other packs.
+    variant enable-position {
+        first,
+        last,
+        before(string),
+        after(string),
+    }
+
+    /// Global manager for inspecting and controlling server datapacks.
+    resource datapack-manager {
+        /// Returns all known datapacks (both enabled and available/disabled).
+        list-all-packs: func() -> list<datapack-info>;
+
+        /// Returns only currently enabled datapacks.
+        list-enabled-packs: func() -> list<datapack-info>;
+
+        /// Returns available (disabled) datapacks.
+        list-available-packs: func() -> list<datapack-info>;
+
+        /// Retrieves details about a specific datapack by name or ID.
+        get-pack: func(name: string) -> option<datapack-info>;
+
+        /// Checks if a datapack is currently enabled.
+        is-enabled: func(name: string) -> bool;
+
+        /// Enables a datapack with a specific priority position.
+        enable-pack: async func(name: string, position: enable-position) -> result<_, string>;
+
+        /// Disables an enabled datapack.
+        disable-pack: async func(name: string) -> result<_, string>;
+
+        /// Reloads all enabled datapacks, recipes, and function tags,
+        /// synchronizes recipes with online players, and triggers `#minecraft:load`.
+        reload: async func() -> result<_, string>;
+
+        /// Executes a datapack function or function tag (e.g. "namespace:fn" or "#namespace:tag").
+        /// Returns the number of commands executed.
+        execute-function: async func(name: string) -> result<u32, string>;
+    }
+}
+
+interface uuid {
+    record uuid {
+        high: u64,
+        low: u64,
+    }
+}
+
+interface permission {
+    enum permission-level {
+        zero,
+        one,
+        two,
+        three,
+        four,
+    }
+}
+
+interface text {
+    resource text-component;
+}
+
+interface player {
+    use text.{text-component};
+    record ban-player-options {
+        /// Ban reason displayed to the player and stored in the ban list.
+        reason: option<text-component>,
+        /// Source or authority responsible for the ban (default: "Plugin").
+        source: option<string>,
+        /// Ban expiration in RFC-3339 format, if temporary.
+        expires-at-utc: option<string>,
+        /// Ban duration in seconds from now, if temporary.
+        duration-seconds: option<u64>,
+        /// Whether to immediately kick the player if currently online (default: true).
+        kick-if-online: bool,
+        /// Whether to log the ban action to the server console (default: true).
+        log-to-console: bool,
+    }
+    record ban-ip-options {
+        /// Ban reason stored in the IP ban list.
+        reason: option<text-component>,
+        /// Source or authority responsible for the ban (default: "Plugin").
+        source: option<string>,
+        /// Ban expiration in RFC-3339 format, if temporary.
+        expires-at-utc: option<string>,
+        /// Ban duration in seconds from now, if temporary.
+        duration-seconds: option<u64>,
+        /// Whether to immediately kick all online players with this IP (default: true).
+        kick-matching-players: bool,
+        /// Whether to log the IP ban action to the server console (default: true).
+        log-to-console: bool,
+    }
+}
+
+interface server {
+    use player.{ban-player-options, ban-ip-options};
+    use datapack.{datapack-manager};
+    use permission.{permission-level};
+    use uuid.{uuid};
+    record op-entry {
+        uuid: uuid,
+        name: string,
+        level: permission-level,
+        bypasses-player-limit: bool,
+    }
+    resource op-manager {
+        /// Checks if a player UUID is currently an operator.
+        is-op: func(id: uuid) -> bool;
+
+        /// Retrieves the operator entry for a player UUID, if present.
+        get-op: func(id: uuid) -> option<op-entry>;
+
+        /// Gets the effective permission level for a player UUID (returns zero if not op).
+        get-permission-level: func(id: uuid) -> permission-level;
+
+        /// Grants operator status to a player (online or offline) with the specified level and bypass setting.
+        op-player: async func(name: string, id: uuid, level: permission-level, bypasses-player-limit: bool);
+
+        /// Revokes operator status from a player (online or offline). Returns true if the player was previously op.
+        deop-player: async func(id: uuid) -> bool;
+
+        /// Returns a list of all operator entries on the server.
+        list-ops: func() -> list<op-entry>;
+    }
+    record banned-player-entry {
+        uuid: uuid,
+        name: string,
+        created: string,
+        source: string,
+        expires: option<string>,
+        reason: string,
+    }
+    record banned-ip-entry {
+        ip: string,
+        created: string,
+        source: string,
+        expires: option<string>,
+        reason: string,
+    }
+    resource ban-manager {
+        /// Checks if a player UUID is currently banned.
+        is-player-banned: func(id: uuid) -> bool;
+
+        /// Retrieves the ban entry for a player UUID, if banned.
+        get-player-ban: func(id: uuid) -> option<banned-player-entry>;
+
+        /// Bans a player by name and UUID with the specified options (works for online and offline players).
+        ban-player: async func(name: string, id: uuid, options: ban-player-options);
+
+        /// Removes a player ban by UUID. Returns true if the player was banned.
+        unban-player: func(id: uuid) -> bool;
+
+        /// Returns all currently active player bans.
+        list-player-bans: func() -> list<banned-player-entry>;
+
+        /// Checks if an IP address is currently banned.
+        is-ip-banned: func(ip: string) -> bool;
+
+        /// Retrieves the ban entry for an IP address, if banned.
+        get-ip-ban: func(ip: string) -> option<banned-ip-entry>;
+
+        /// Bans an IP address with the specified options.
+        ban-ip: async func(ip: string, options: ban-ip-options);
+
+        /// Removes an IP ban. Returns true if the IP was banned.
+        unban-ip: func(ip: string) -> bool;
+
+        /// Returns all currently active IP bans.
+        list-ip-bans: func() -> list<banned-ip-entry>;
+    }
+    record whitelist-entry {
+        uuid: uuid,
+        name: string,
+    }
+    resource whitelist-manager {
+        /// Returns whether the whitelist is currently enabled.
+        is-enabled: func() -> bool;
+
+        /// Enables or disables the server whitelist. If enabled and enforce-whitelist is set, kicks non-whitelisted players.
+        set-enabled: async func(enabled: bool);
+
+        /// Checks if a player UUID is on the whitelist.
+        is-whitelisted: func(id: uuid) -> bool;
+
+        /// Adds a player to the whitelist (online or offline). Returns true if newly added.
+        add-player: func(name: string, id: uuid) -> bool;
+
+        /// Removes a player from the whitelist. Returns true if the player was on the whitelist.
+        remove-player: func(id: uuid) -> bool;
+
+        /// Returns all whitelisted player entries.
+        list-entries: func() -> list<whitelist-entry>;
+    }
+    resource server {
+        get-op-manager: func() -> op-manager;
+        get-ban-manager: func() -> ban-manager;
+        get-whitelist-manager: func() -> whitelist-manager;
+        get-datapack-manager: func() -> datapack-manager;
+    }
+}

@@ -53,6 +53,9 @@ impl RustBindings {
     /// Generate a call with each original argument consumed once. The caller
     /// owns the surrounding async context and host resource handling.
     pub fn call(&self, route: &Route, inputs: &[TokenStream]) -> Result<TokenStream, String> {
+        if route.receiver.is_some() {
+            return Err("resource migration requires a validated host receiver".into());
+        }
         let callable = match &route.adapter {
             Some(name) => self.adapter(&route.source, name)?,
             None => self.operation(&route.target)?,

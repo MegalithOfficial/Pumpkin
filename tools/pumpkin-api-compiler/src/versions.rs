@@ -55,9 +55,9 @@ struct Frozen {
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Migration {
-    from: String,
-    rules: compat::Rules,
+pub(crate) struct Migration {
+    pub(crate) from: String,
+    pub(crate) rules: compat::Rules,
 }
 
 impl Layout {
@@ -254,12 +254,20 @@ impl Layout {
     fn hash(&self, label: &str, events: &serde_json::Value) -> Result<String> {
         let mut files = self.files(label)?;
         let contract = self.contract(label);
-        for file in ["abi.lock", "abi.prefix", "migration.json"]
-            .into_iter()
-            .chain(TEMPLATES)
+        for file in [
+            "abi.lock",
+            "abi.prefix",
+            "migration.json",
+            "legacy.json",
+            "legacy.wit",
+        ]
+        .into_iter()
+        .chain(TEMPLATES)
         {
             let path = contract.join(file);
-            if file != "migration.json" || path.try_exists()? {
+            if !matches!(file, "migration.json" | "legacy.json" | "legacy.wit")
+                || path.try_exists()?
+            {
                 files.insert(
                     file.to_owned(),
                     fs::read_to_string(path)?.replace("\r\n", "\n"),
@@ -470,7 +478,12 @@ mod tests {
             )?;
         }
         assert!(scratch.stage(from, &to).is_err());
+        let history = scratch.contract(from).join("legacy.wit");
+        fs::write(&history, "initial contract")?;
         scratch.freeze(from, event_policy()?)?;
+        fs::write(&history, "modified contract")?;
+        assert!(scratch.verify().is_err());
+        fs::write(&history, "initial contract")?;
         assert!(scratch.freeze(from, serde_json::Value::Null).is_err());
         scratch.stage(from, &to)?;
         scratch.check(&to)?;

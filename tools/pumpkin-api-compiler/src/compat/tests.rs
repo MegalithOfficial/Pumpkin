@@ -140,3 +140,147 @@ fn world_removal_and_callback_changes_require_explicit_handling() -> Result<(), 
     );
     Ok(())
 }
+
+#[test]
+fn service_migration_preserves_the_original_receiver_across_a_rename() -> Result<(), String> {
+    let old = contract(
+        2,
+        "interface hub { resource meter { read: func() -> u32; reset: func(n: u32) -> result<_, string>; } resource root { acquire: func() -> meter; } }",
+    )?;
+    let mid = contract(
+        3,
+        "interface hub { resource root; } interface metrics { read: func() -> u32; reset: async func(n: u32) -> result<_, string>; }",
+    )?;
+    let current = contract(
+        4,
+        "interface hub { resource root; } interface metrics { count: func() -> u32; reset: async func(n: u32) -> result<_, string>; } world plugin { import hub; import metrics; }",
+    )?;
+    let mut first = Rules::default();
+    let source = "fixture:api/hub/type:meter";
+    let pair = [&old, &mid];
+    assert!(plan(&pair, std::slice::from_ref(&first)).is_err());
+    first.services.insert(
+        source.into(),
+        Service {
+            to: "fixture:api/metrics".into(),
+            getter: "fixture:api/hub/[method]root.acquire".into(),
+            suspend: false,
+        },
+    );
+    assert!(
+        plan(&pair, std::slice::from_ref(&first))
+            .unwrap_err()
+            .contains("suspension")
+    );
+    first.services.get_mut(source).unwrap().suspend = true;
+    let mut rename = Rules::default();
+    rename.renames.insert(
+        "fixture:api/metrics/read".into(),
+        "fixture:api/metrics/count".into(),
+    );
+    let routes = plan(&[&old, &mid, &current], &[first, rename])?;
+    assert_eq!(routes.len(), 2);
+    assert_eq!(routes[0].target, "fixture:api/metrics/count");
+    assert_eq!(routes[0].source, "fixture:api/hub/[method]meter.read");
+    assert_eq!(routes[1].args, [Argument::Input(1)]);
+    let modules = [crate::api::discover(
+        "metrics",
+        r#"
+        #[api] pub fn count()->u32 {0}
+        #[api(blocking)] pub fn reset(n:u32)->Result<(),String>{Ok(())}
+    "#,
+    )?];
+    let generate = || legacy::emit(&old, &current, &modules, &routes).map(|v| v.to_string());
+    let output = generate()?;
+    assert_eq!(output, generate()?);
+    syn::parse_file(&output).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[test]
+fn reject_wrong_getter_and_incompatible_or_ambiguous_method_moves() -> Result<(), String> {
+    let old = contract(
+        2,
+        "interface hub { resource meter { add: func(n: u32); set: func(n: u32); } resource root { acquire: func() -> meter; } }",
+    )?;
+    let current = contract(
+        3,
+        "interface hub { resource root; } interface metrics { add: func(n: u32); set: func(n: u32); }",
+    )?;
+    let mut rules = Rules::default();
+    let source = "fixture:api/hub/type:meter";
+    rules.services.insert(
+        source.into(),
+        Service {
+            to: "fixture:api/metrics".into(),
+            getter: "fixture:api/hub/[method]meter.set".into(),
+            suspend: false,
+        },
+    );
+    assert!(plan(&[&old, &current], std::slice::from_ref(&rules)).is_err());
+    rules.services.get_mut(source).unwrap().getter = "fixture:api/hub/[method]root.acquire".into();
+    let broken = contract(
+        3,
+        "interface hub { resource root; } interface metrics { add: func(n: u32); set: func(n: u64); }",
+    )?;
+    assert!(
+        plan(&[&old, &broken], std::slice::from_ref(&rules))
+            .unwrap_err()
+            .contains("incompatible")
+    );
+    rules.renames.insert(
+        "fixture:api/hub/[method]meter.set".into(),
+        "fixture:api/metrics/add".into(),
+    );
+    assert!(
+        plan(&[&old, &current], &[rules])
+            .unwrap_err()
+            .contains("ambiguous")
+    );
+    Ok(())
+}
+
+#[test]
+fn converters_require_the_retained_input_layout() -> Result<(), String> {
+    let input =
+        "interface common { resource text; record options { reason: option<text>, kick: bool } }";
+    let old = contract(
+        2,
+        &format!(
+            "{input} interface hub {{ use common.{{options}}; resource meter {{ reset: async func(opts: options); }} resource root {{ acquire: func() -> meter; }} }}"
+        ),
+    )?;
+    let make = |layout: &str| {
+        contract(
+            3,
+            &format!(
+                "{layout} interface hub {{ resource root; }} interface metrics {{ reset: async func(opts: string); }}"
+            ),
+        )
+    };
+    let mut rules = Rules::default();
+    rules.services.insert(
+        "fixture:api/hub/type:meter".into(),
+        Service {
+            to: "fixture:api/metrics".into(),
+            getter: "fixture:api/hub/[method]root.acquire".into(),
+            suspend: false,
+        },
+    );
+    rules.adapters.insert(
+        "fixture:api/hub/[method]meter.reset".into(),
+        "convert".into(),
+    );
+    let valid = make(input)?;
+    let changed = make(&input.replace(
+        "reason: option<text>, kick: bool",
+        "kick: bool, reason: option<text>",
+    ))?;
+    assert!(
+        plan(&[&old, &changed], std::slice::from_ref(&rules))
+            .unwrap_err()
+            .contains("converter input")
+    );
+    plan(&[&old, &old, &valid], &[Rules::default(), rules])?;
+    Ok(())
+}

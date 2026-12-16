@@ -1,0 +1,29 @@
+{
+  "from": "0.2.0",
+  "rules": {
+    "services": {
+      "pumpkin:plugin/datapack/type:datapack-manager": {
+        "to": "pumpkin:plugin/datapack",
+        "getter": "pumpkin:plugin/server/[method]server.get-datapack-manager"
+      },
+      "pumpkin:plugin/server/type:op-manager": {
+        "to": "pumpkin:plugin/operators",
+        "getter": "pumpkin:plugin/server/[method]server.get-op-manager"
+      },
+      "pumpkin:plugin/server/type:whitelist-manager": {
+        "to": "pumpkin:plugin/whitelist",
+        "getter": "pumpkin:plugin/server/[method]server.get-whitelist-manager",
+        "suspend": true
+      },
+      "pumpkin:plugin/server/type:ban-manager": {
+        "to": "pumpkin:plugin/bans",
+        "getter": "pumpkin:plugin/server/[method]server.get-ban-manager",
+        "suspend": true
+      }
+    },
+    "adapters": {
+      "pumpkin:plugin/server/[method]ban-manager.ban-player": "ban_player_options",
+      "pumpkin:plugin/server/[method]ban-manager.ban-ip": "ban_ip_options"
+    }
+  }
+}

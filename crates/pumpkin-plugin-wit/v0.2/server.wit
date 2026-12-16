@@ -1,6 +1,6 @@
 @since(version = 0.1.0)
 interface server {
-    use player.{player, ban-player-options, ban-ip-options, server-link, known-server-link, server-link-label};
+    use player.{player, server-link, known-server-link, server-link-label};
     use common.{game-mode};
     use %world.{%world, generator-phases};
     use text.{text-component};
@@ -30,58 +30,6 @@ interface server {
         grass-color: option<u32>,
         /// Optional RGB hex color (`0xRRGGBB`) overriding foliage tint.
         foliage-color: option<u32>,
-    }
-
-    /// Represents a banned player entry in the ban list.
-    record banned-player-entry {
-        uuid: uuid,
-        name: string,
-        created: string,
-        source: string,
-        expires: option<string>,
-        reason: string,
-    }
-
-    /// Represents a banned IP entry in the IP ban list.
-    record banned-ip-entry {
-        ip: string,
-        created: string,
-        source: string,
-        expires: option<string>,
-        reason: string,
-    }
-
-    /// Global manager for player and IP bans.
-    resource ban-manager {
-        /// Checks if a player UUID is currently banned.
-        is-player-banned: func(id: uuid) -> bool;
-
-        /// Retrieves the ban entry for a player UUID, if banned.
-        get-player-ban: func(id: uuid) -> option<banned-player-entry>;
-
-        /// Bans a player by name and UUID with the specified options (works for online and offline players).
-        ban-player: async func(name: string, id: uuid, options: ban-player-options);
-
-        /// Removes a player ban by UUID. Returns true if the player was banned.
-        unban-player: func(id: uuid) -> bool;
-
-        /// Returns all currently active player bans.
-        list-player-bans: func() -> list<banned-player-entry>;
-
-        /// Checks if an IP address is currently banned.
-        is-ip-banned: func(ip: string) -> bool;
-
-        /// Retrieves the ban entry for an IP address, if banned.
-        get-ip-ban: func(ip: string) -> option<banned-ip-entry>;
-
-        /// Bans an IP address with the specified options.
-        ban-ip: async func(ip: string, options: ban-ip-options);
-
-        /// Removes an IP ban. Returns true if the IP was banned.
-        unban-ip: func(ip: string) -> bool;
-
-        /// Returns all currently active IP bans.
-        list-ip-bans: func() -> list<banned-ip-entry>;
     }
 
     /// Represents the difficulty setting of a Minecraft server.
@@ -270,9 +218,6 @@ interface server {
 
         /// Returns the recipe manager to register custom recipes.
         get-recipe-manager: func() -> recipe-manager;
-
-        /// Returns the global ban manager for querying and modifying player and IP bans.
-        get-ban-manager: func() -> ban-manager;
 
         /// Returns detailed information about an advancement by its ID (e.g., "minecraft:story/mine_stone" or "story/mine_stone").
         get-advancement: func(id: string) -> option<advancement-info>;

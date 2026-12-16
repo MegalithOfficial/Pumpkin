@@ -1,17 +1,22 @@
 //! Compare resolved guest contracts and compose explicit migrations at build time.
 //! No WIT parser IDs or version-specific Rust paths escape into a migration plan.
 mod emit;
+pub(crate) mod legacy;
 mod schema;
+pub(crate) mod services;
 pub use emit::{RustBindings, assignments};
 use schema::{Schema, schema};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use services::{Receiver, Service};
 use std::collections::{BTreeMap, BTreeSet};
 use wit_parser::Resolve;
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Rules {
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub services: BTreeMap<String, Service>,
     pub renames: BTreeMap<String, String>,
     pub defaults: BTreeMap<String, Value>,
     pub adapters: BTreeMap<String, String>,
@@ -35,6 +40,8 @@ pub struct Route {
     pub args: Vec<Argument>,
     pub adapter: Option<String>,
     pub callback: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub receiver: Option<Receiver>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     enum_params: BTreeMap<usize, String>,
 }
@@ -165,6 +172,7 @@ pub fn plan(versions: &[&Resolve], rules: &[Rules]) -> Result<Vec<Route>, String
                     args: (0..sig.params.len()).map(Argument::Input).collect(),
                     adapter: None,
                     callback: sig.callback,
+                    receiver: None,
                     enum_params: BTreeMap::new(),
                 },
             )
@@ -183,6 +191,7 @@ pub fn plan(versions: &[&Resolve], rules: &[Rules]) -> Result<Vec<Route>, String
                 ));
             }
         }
+        let services = services::expand(versions[index], &new, rules)?;
         let mut next = BTreeMap::new();
         let mut targets = BTreeSet::new();
         let mut defaults = BTreeSet::new();
@@ -197,13 +206,48 @@ pub fn plan(versions: &[&Resolve], rules: &[Rules]) -> Result<Vec<Route>, String
             }
         }
         for (path, sig) in &old.operations {
-            let target = rules.renames.get(path).unwrap_or(path);
+            if services.getters.contains(path) {
+                if let Some(route) = routes.remove(path)
+                    && (route.source != *path || route.adapter.is_some() || route.args.len() != 1)
+                {
+                    return Err(format!("{path}: cannot compose a changed getter"));
+                }
+                continue;
+            }
+            let service = services.methods.get(path);
+            let target = rules
+                .renames
+                .get(path)
+                .or_else(|| service.map(|m| &m.target))
+                .unwrap_or(path);
             if !targets.insert(target) {
                 return Err(format!("ambiguous migration to {target}"));
             }
             let mut route = routes.remove(path);
-            if let Some(adapter) = rules.adapters.get(path) {
-                if index + 1 != versions.len() - 1 || syn::parse_str::<syn::Ident>(adapter).is_err()
+            if let Some(method) = service {
+                let current = new
+                    .operations
+                    .get(target)
+                    .ok_or_else(|| format!("missing service target {target}"))?;
+                method.check(path, current, rules)?;
+                if let Some(route) = &mut route {
+                    if route.receiver.is_some()
+                        || route.adapter.is_some()
+                        || route.source != *path
+                        || route.args.len() != sig.params.len()
+                    {
+                        return Err(format!(
+                            "{path}: cannot compose a change to resource identity"
+                        ));
+                    }
+                    route.args.remove(0);
+                    route.receiver = Some(method.receiver.clone());
+                    route.adapter = rules.adapters.get(path).cloned();
+                }
+            } else if let Some(adapter) = rules.adapters.get(path) {
+                if route.as_ref().is_some_and(|r| r.receiver.is_some())
+                    || index + 1 != versions.len() - 1
+                    || syn::parse_str::<syn::Ident>(adapter).is_err()
                 {
                     return Err(format!(
                         "{path} requires a direct adapter to the current host"
@@ -240,7 +284,8 @@ pub fn plan(versions: &[&Resolve], rules: &[Rules]) -> Result<Vec<Route>, String
                             "{path} -> {target} requires an adapter to validate the borrowed receiver"
                         ));
                     }
-                    if sig.callback
+                    if route.as_ref().is_some_and(|r| r.receiver.is_some())
+                        || sig.callback
                         || !current.params.starts_with(&sig.params)
                         || sig.result != current.result
                         || !sig.same_kind(current)

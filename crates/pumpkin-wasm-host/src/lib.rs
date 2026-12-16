@@ -864,10 +864,6 @@ mod resource_with {
     impl FromResource for plugin::enchantments::EnchantmentManager {
         type Internal = Arc<pumpkin_core::server::enchantment::EnchantmentManager>;
     }
-    impl FromResource for plugin::server::BanManager {
-        type Internal = Arc<Server>;
-    }
-
     #[allow(clippy::wildcard_imports)]
     mod block_entities {
         use super::super::pumpkin::plugin;
