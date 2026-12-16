@@ -245,6 +245,9 @@ impl ToFromWasmEvent for InventoryClickEvent {
     }
 
     fn from_wasm_event(data: Self::Wit, state: &mut PluginHostState) -> Self {
+        // Both item snapshots are owned even though writeback ignores them.
+        data.clicked_item.cleanup_event(state);
+        data.cursor.cleanup_event(state);
         Self {
             player: consume_player(state, &data.player),
             window_type: data.window_type.map(from_wit_screen),

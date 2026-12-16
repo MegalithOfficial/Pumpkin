@@ -79,7 +79,7 @@ impl CleanupEvent for Dialog {
 #[cfg(test)]
 mod tests {
     use super::PluginHostState;
-    use crate::events::ToFromWasmEvent;
+    use crate::events::{ToFromWasmEvent, WasmEvent, set_event_inner};
     use pumpkin_core::plugin::api::events::entity::piglin_barter::PiglinBarterEvent;
     use pumpkin_data::item_stack::ItemStack;
 
@@ -99,5 +99,17 @@ mod tests {
         assert!(event.cancelled);
         assert_eq!(event.entity_id, 1);
         assert!(state.resource_table.is_empty());
+    }
+
+    #[test]
+    fn rejected_write_to_empty_event_releases_incoming_handles() -> wasmtime::Result<()> {
+        let mut state = PluginHostState::new();
+        let slot = state.add::<WasmEvent>(None)?;
+        let event = PiglinBarterEvent::new(1, ItemStack::EMPTY.clone(), Vec::new());
+        let data = event.to_wasm_event(&mut state);
+        assert!(set_event_inner::<PiglinBarterEvent>(&mut state, &slot, data).is_err());
+        state.drop(slot)?;
+        assert!(state.resource_table.is_empty());
+        Ok(())
     }
 }

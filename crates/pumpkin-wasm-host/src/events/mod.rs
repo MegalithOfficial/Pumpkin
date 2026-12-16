@@ -38,18 +38,21 @@ pub use cleanup::*;
 
 impl pumpkin::plugin::event::Host for PluginHostState {}
 
+fn take_event(
+    state: &mut PluginHostState,
+    event: &Resource<WasmEvent>,
+) -> wasmtime::Result<QueuedEvent> {
+    state
+        .get_mut(event)?
+        .take()
+        .ok_or_else(|| wasmtime::Error::msg("event resource is empty"))
+}
+
 fn get_event_inner<E: Payload + ToFromWasmEvent + 'static>(
     state: &mut PluginHostState,
     event: &Resource<WasmEvent>,
 ) -> wasmtime::Result<Result<E::Wit, ()>> {
-    let handle = match state.get_mut(event) {
-        Ok(slot) => slot
-            .take()
-            .ok_or(wasmtime::Error::msg("event resource is empty"))?,
-        Err(error) => {
-            return Err(error);
-        }
-    };
+    let handle = take_event(state, event)?;
 
     let result = handle
         .read::<E>()
@@ -81,10 +84,8 @@ fn set_event_inner<E: Payload + ToFromWasmEvent + 'static>(
     event: &Resource<WasmEvent>,
     data: E::Wit,
 ) -> wasmtime::Result<Result<(), ()>> {
-    let mut handle = match state.get_mut(event) {
-        Ok(slot) => slot
-            .take()
-            .ok_or(wasmtime::Error::msg("event resource is empty"))?,
+    let mut handle = match take_event(state, event) {
+        Ok(handle) => handle,
         Err(error) => {
             data.cleanup_event(state);
             return Err(error);
