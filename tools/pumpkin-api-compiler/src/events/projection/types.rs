@@ -16,7 +16,10 @@ pub(super) fn arc_dyn(ty: &Type, expected: &[&str]) -> bool {
 
 fn contains_resource(conversion: &Conversion) -> bool {
     match conversion {
-        Conversion::OwnedResource | Conversion::Dialog | Conversion::EntityWorld => true,
+        Conversion::OwnedResource
+        | Conversion::SharedItemStack
+        | Conversion::Dialog
+        | Conversion::EntityWorld => true,
         Conversion::Option(inner) | Conversion::List(inner) => contains_resource(inner),
         Conversion::Tuple(items) => items.iter().any(contains_resource),
         _ => false,
@@ -115,11 +118,10 @@ fn scalar(path: &str) -> Result<(Wit, Conversion), String> {
         "f64" => (Wit::F64, C::Direct),
         "usize" => (Wit::U32, C::NarrowU32),
         "bytes::Bytes" => (Wit::list(Wit::U8), C::Bytes),
-        "pumpkin_util::text::TextComponent" | "pumpkin_data::item_stack::ItemStack" => {
-            (wit_name(path), C::OwnedResource)
-        }
+        "pumpkin_util::text::TextComponent" => (wit_name(path), C::OwnedResource),
+        "pumpkin_data::item_stack::ItemStack" => (wit_name(path), C::SharedItemStack),
+        "pumpkin_util::math::position::BlockPos" => (wit_name(path), C::BlockPosition),
         "uuid::Uuid"
-        | "pumpkin_util::math::position::BlockPos"
         | "pumpkin_core::plugin::api::events::server::list_ping::ServerListPingAddress" => {
             (wit_name(path), C::Record)
         }

@@ -8,45 +8,27 @@ use crate::{
         ClientboundPacket,
         JavaConnectionPacketReceivedEvent as JavaConnectionPacketReceivedEventData,
         JavaConnectionPacketSentEvent as JavaConnectionPacketSentEventData, JavaConnectionState,
-        MapInitializeEvent as MapInitializeEventData,
         PacketReceivedEvent as PacketReceivedEventData, PacketSentEvent as PacketSentEventData,
-        PluginDisableEvent as PluginDisableEventData, PluginEnableEvent as PluginEnableEventData,
-        RawPacket, ServerBroadcastEvent as ServerBroadcastEventData,
-        ServerCommandEvent as ServerCommandEventData, ServerListPingAddress,
-        ServerListPingEvent as ServerListPingEventData, ServerLoadEvent as ServerLoadEventData,
-        ServerLoadType, ServerTickEndEvent as ServerTickEndEventData,
-        ServerTickStartEvent as ServerTickStartEventData, ServerboundPacket,
-        ServiceRegisterEvent as ServiceRegisterEventData,
-        ServiceUnregisterEvent as ServiceUnregisterEventData,
-        TabCompleteEvent as TabCompleteEventData,
+        RawPacket, ServerListPingAddress, ServerListPingEvent as ServerListPingEventData,
+        ServerLoadEvent as ServerLoadEventData, ServerLoadType, ServerboundPacket,
     },
 };
 use pumpkin_core::net::ClientPlatform;
 use pumpkin_core::plugin::server::{
     list_ping::ServerListPingEvent,
-    map_initialize::MapInitializeEvent,
     packet::{
         BedrockConnectionPacketReceivedEvent, BedrockConnectionPacketSentEvent,
         JavaConnectionPacketReceivedEvent, JavaConnectionPacketSentEvent, PacketReceivedEvent,
         PacketSentEvent,
     },
-    plugin_disable::PluginDisableEvent,
-    plugin_enable::PluginEnableEvent,
-    server_broadcast::ServerBroadcastEvent,
-    server_command::ServerCommandEvent,
     server_load::{LoadType, ServerLoadEvent},
-    server_tick_end::ServerTickEndEvent,
-    server_tick_start::ServerTickStartEvent,
-    service_register::ServiceRegisterEvent,
-    service_unregister::ServiceUnregisterEvent,
-    tab_complete::TabCompleteEvent,
 };
 use pumpkin_protocol::ConnectionState as ProtoConnectionState;
 
 impl ToFromWasmEvent for PacketReceivedEvent {
     type Wit = PacketReceivedEventData;
 
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> Self::Wit {
+    fn to_wasm_event(&self, state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
         let player_res = state
             .add(self.player.clone())
             .expect("failed to add player resource");
@@ -71,31 +53,32 @@ impl ToFromWasmEvent for PacketReceivedEvent {
             ClientPlatform::SimulatedPlayer(_) => ServerboundPacket::Unknown,
         };
 
-        Self::Wit {
+        Ok(Self::Wit {
             player: player_res,
             packet,
             packet_id: self.packet_id,
             raw_payload: self.payload.to_vec(),
             cancelled: self.cancelled,
-        }
+        })
     }
 
-    fn apply_wasm_event(&mut self, data: Self::Wit, state: &mut PluginHostState) {
+    fn apply_wasm_event(
+        &mut self,
+        data: Self::Wit,
+        state: &mut PluginHostState,
+    ) -> wasmtime::Result<()> {
         data.cleanup_event(state);
         self.packet_id = data.packet_id;
         self.payload = data.raw_payload.into();
         self.cancelled = data.cancelled;
-    }
-
-    fn from_wasm_event(_data: Self::Wit, _state: &mut PluginHostState) -> Self {
-        panic!("Modifying packets from WASM is not yet supported in this simple implementation.");
+        Ok(())
     }
 }
 
 impl ToFromWasmEvent for PacketSentEvent {
     type Wit = PacketSentEventData;
 
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> Self::Wit {
+    fn to_wasm_event(&self, state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
         let player_res = state
             .add(self.player.clone())
             .expect("failed to add player resource");
@@ -112,7 +95,7 @@ impl ToFromWasmEvent for PacketSentEvent {
             ClientPlatform::SimulatedPlayer(_) => ClientboundPacket::Unknown,
         };
 
-        Self::Wit {
+        Ok(Self::Wit {
             player: player_res,
             packet,
             packet_id: self.packet_id,
@@ -126,10 +109,14 @@ impl ToFromWasmEvent for PacketSentEvent {
                 })
                 .collect(),
             cancelled: self.cancelled,
-        }
+        })
     }
 
-    fn apply_wasm_event(&mut self, data: Self::Wit, state: &mut PluginHostState) {
+    fn apply_wasm_event(
+        &mut self,
+        data: Self::Wit,
+        state: &mut PluginHostState,
+    ) -> wasmtime::Result<()> {
         data.cleanup_event(state);
         self.packet_id = data.packet_id;
         self.payload = data.raw_payload.into();
@@ -139,10 +126,7 @@ impl ToFromWasmEvent for PacketSentEvent {
             .map(|p| (p.packet_id, p.payload.into()))
             .collect();
         self.cancelled = data.cancelled;
-    }
-
-    fn from_wasm_event(_data: Self::Wit, _state: &mut PluginHostState) -> Self {
-        panic!("Modifying packets from WASM is not yet supported.");
+        Ok(())
     }
 }
 
@@ -159,35 +143,36 @@ const fn to_wasm_java_connection_state(state: ProtoConnectionState) -> JavaConne
 impl ToFromWasmEvent for JavaConnectionPacketReceivedEvent {
     type Wit = JavaConnectionPacketReceivedEventData;
 
-    fn to_wasm_event(&self, _state: &mut PluginHostState) -> Self::Wit {
-        Self::Wit {
+    fn to_wasm_event(&self, _state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
+        Ok(Self::Wit {
             connection_id: self.connection_id,
             version: crate::player::to_wasm_java_version(self.version),
             state: to_wasm_java_connection_state(self.state),
             packet_id: self.packet_id,
             raw_payload: self.payload.to_vec(),
             cancelled: self.cancelled,
-        }
+        })
     }
 
-    fn apply_wasm_event(&mut self, data: Self::Wit, state: &mut PluginHostState) {
+    fn apply_wasm_event(
+        &mut self,
+        data: Self::Wit,
+        state: &mut PluginHostState,
+    ) -> wasmtime::Result<()> {
         data.cleanup_event(state);
 
         self.packet_id = data.packet_id;
         self.payload = data.raw_payload.into();
         self.cancelled = data.cancelled;
-    }
-
-    fn from_wasm_event(_data: Self::Wit, _state: &mut PluginHostState) -> Self {
-        panic!("Modifying packets from WASM is not yet supported.");
+        Ok(())
     }
 }
 
 impl ToFromWasmEvent for JavaConnectionPacketSentEvent {
     type Wit = JavaConnectionPacketSentEventData;
 
-    fn to_wasm_event(&self, _state: &mut PluginHostState) -> Self::Wit {
-        Self::Wit {
+    fn to_wasm_event(&self, _state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
+        Ok(Self::Wit {
             connection_id: self.connection_id,
             version: crate::player::to_wasm_java_version(self.version),
             state: to_wasm_java_connection_state(self.state),
@@ -202,10 +187,14 @@ impl ToFromWasmEvent for JavaConnectionPacketSentEvent {
                 })
                 .collect(),
             cancelled: self.cancelled,
-        }
+        })
     }
 
-    fn apply_wasm_event(&mut self, data: Self::Wit, state: &mut PluginHostState) {
+    fn apply_wasm_event(
+        &mut self,
+        data: Self::Wit,
+        state: &mut PluginHostState,
+    ) -> wasmtime::Result<()> {
         data.cleanup_event(state);
 
         self.packet_id = data.packet_id;
@@ -216,45 +205,43 @@ impl ToFromWasmEvent for JavaConnectionPacketSentEvent {
             .map(|p| (p.packet_id, p.payload.into()))
             .collect();
         self.cancelled = data.cancelled;
-    }
-
-    fn from_wasm_event(_data: Self::Wit, _state: &mut PluginHostState) -> Self {
-        panic!("Modifying packets from WASM is not yet supported in this simple implementation.");
+        Ok(())
     }
 }
 
 impl ToFromWasmEvent for BedrockConnectionPacketReceivedEvent {
     type Wit = BedrockConnectionPacketReceivedEventData;
 
-    fn to_wasm_event(&self, _state: &mut PluginHostState) -> Self::Wit {
-        Self::Wit {
+    fn to_wasm_event(&self, _state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
+        Ok(Self::Wit {
             connection_id: self.connection_id,
             protocol_version: self.protocol_version,
             version: crate::player::to_wasm_bedrock_version(self.version),
             packet_id: self.packet_id,
             raw_payload: self.payload.to_vec(),
             cancelled: self.cancelled,
-        }
+        })
     }
 
-    fn apply_wasm_event(&mut self, data: Self::Wit, state: &mut PluginHostState) {
+    fn apply_wasm_event(
+        &mut self,
+        data: Self::Wit,
+        state: &mut PluginHostState,
+    ) -> wasmtime::Result<()> {
         data.cleanup_event(state);
 
         self.packet_id = data.packet_id;
         self.payload = data.raw_payload.into();
         self.cancelled = data.cancelled;
-    }
-
-    fn from_wasm_event(_data: Self::Wit, _state: &mut PluginHostState) -> Self {
-        panic!("Modifying packets from WASM is not yet supported in this simple implementation.");
+        Ok(())
     }
 }
 
 impl ToFromWasmEvent for BedrockConnectionPacketSentEvent {
     type Wit = BedrockConnectionPacketSentEventData;
 
-    fn to_wasm_event(&self, _state: &mut PluginHostState) -> Self::Wit {
-        Self::Wit {
+    fn to_wasm_event(&self, _state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
+        Ok(Self::Wit {
             connection_id: self.connection_id,
             protocol_version: self.protocol_version,
             version: crate::player::to_wasm_bedrock_version(self.version),
@@ -269,10 +256,14 @@ impl ToFromWasmEvent for BedrockConnectionPacketSentEvent {
                 })
                 .collect(),
             cancelled: self.cancelled,
-        }
+        })
     }
 
-    fn apply_wasm_event(&mut self, data: Self::Wit, state: &mut PluginHostState) {
+    fn apply_wasm_event(
+        &mut self,
+        data: Self::Wit,
+        state: &mut PluginHostState,
+    ) -> wasmtime::Result<()> {
         data.cleanup_event(state);
 
         self.packet_id = data.packet_id;
@@ -283,67 +274,19 @@ impl ToFromWasmEvent for BedrockConnectionPacketSentEvent {
             .map(|p| (p.packet_id, p.payload.into()))
             .collect();
         self.cancelled = data.cancelled;
-    }
-
-    fn from_wasm_event(_data: Self::Wit, _state: &mut PluginHostState) -> Self {
-        panic!("Modifying packets from WASM is not yet supported in this simple implementation.");
-    }
-}
-
-impl ToFromWasmEvent for ServerCommandEvent {
-    type Wit = ServerCommandEventData;
-
-    fn to_wasm_event(&self, _state: &mut PluginHostState) -> Self::Wit {
-        Self::Wit {
-            command: self.command.clone(),
-            cancelled: self.cancelled,
-        }
-    }
-
-    fn from_wasm_event(data: Self::Wit, _state: &mut PluginHostState) -> Self {
-        Self {
-            command: data.command,
-            cancelled: data.cancelled,
-        }
-    }
-}
-
-impl ToFromWasmEvent for ServerBroadcastEvent {
-    type Wit = ServerBroadcastEventData;
-
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> Self::Wit {
-        let message = state
-            .add(self.message.clone())
-            .expect("failed to add text-component resource");
-        let sender = state
-            .add(self.sender.clone())
-            .expect("failed to add text-component resource");
-
-        Self::Wit {
-            message,
-            sender,
-            cancelled: self.cancelled,
-        }
-    }
-
-    fn from_wasm_event(data: Self::Wit, state: &mut PluginHostState) -> Self {
-        Self {
-            message: consume_text_component(state, &data.message),
-            sender: consume_text_component(state, &data.sender),
-            cancelled: data.cancelled,
-        }
+        Ok(())
     }
 }
 
 impl ToFromWasmEvent for ServerListPingEvent {
     type Wit = ServerListPingEventData;
 
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> Self::Wit {
+    fn to_wasm_event(&self, state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
         let motd = state
             .add(self.motd.clone())
             .expect("failed to add text-component resource");
 
-        Self::Wit {
+        Ok(Self::Wit {
             hostname: self.hostname().to_string(),
             address: ServerListPingAddress {
                 host: self.address().host().to_string(),
@@ -353,11 +296,11 @@ impl ToFromWasmEvent for ServerListPingEvent {
             max_players: self.max_players,
             num_players: self.num_players,
             favicon: self.favicon.clone(),
-        }
+        })
     }
 
-    fn from_wasm_event(data: Self::Wit, state: &mut PluginHostState) -> Self {
-        Self {
+    fn from_wasm_event(data: Self::Wit, state: &mut PluginHostState) -> wasmtime::Result<Self> {
+        Ok(Self {
             hostname: data.hostname,
             address:
                 pumpkin_core::plugin::api::events::server::list_ping::ServerListPingAddress::new(
@@ -368,175 +311,42 @@ impl ToFromWasmEvent for ServerListPingEvent {
             max_players: data.max_players,
             num_players: data.num_players,
             favicon: data.favicon,
-        }
+        })
     }
 
-    fn apply_wasm_event(&mut self, data: Self::Wit, state: &mut PluginHostState) {
-        let returned = Self::from_wasm_event(data, state);
+    fn apply_wasm_event(
+        &mut self,
+        data: Self::Wit,
+        state: &mut PluginHostState,
+    ) -> wasmtime::Result<()> {
+        let returned = Self::from_wasm_event(data, state)?;
         self.motd = returned.motd;
         self.max_players = returned.max_players;
         self.num_players = returned.num_players;
         self.favicon = returned.favicon;
+        Ok(())
     }
 }
 
 impl ToFromWasmEvent for ServerLoadEvent {
     type Wit = ServerLoadEventData;
 
-    fn to_wasm_event(&self, _state: &mut PluginHostState) -> Self::Wit {
-        Self::Wit {
+    fn to_wasm_event(&self, _state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
+        Ok(Self::Wit {
             load_type: match self.load_type {
                 LoadType::Startup => ServerLoadType::Startup,
                 LoadType::Reload => ServerLoadType::Reload,
             },
-        }
+        })
     }
 
-    fn from_wasm_event(data: Self::Wit, _state: &mut PluginHostState) -> Self {
-        Self {
+    fn from_wasm_event(data: Self::Wit, _state: &mut PluginHostState) -> wasmtime::Result<Self> {
+        Ok(Self {
             load_type: match data.load_type {
                 ServerLoadType::Startup => LoadType::Startup,
                 ServerLoadType::Reload => LoadType::Reload,
             },
-        }
-    }
-}
-
-impl ToFromWasmEvent for ServerTickEndEvent {
-    type Wit = ServerTickEndEventData;
-
-    fn to_wasm_event(&self, _state: &mut PluginHostState) -> Self::Wit {
-        Self::Wit {
-            tick: self.tick,
-            duration_nanos: self.duration_nanos,
-        }
-    }
-
-    fn from_wasm_event(data: Self::Wit, _state: &mut PluginHostState) -> Self {
-        Self {
-            tick: data.tick,
-            duration_nanos: data.duration_nanos,
-        }
-    }
-}
-
-impl ToFromWasmEvent for TabCompleteEvent {
-    type Wit = TabCompleteEventData;
-
-    fn to_wasm_event(&self, _state: &mut PluginHostState) -> Self::Wit {
-        Self::Wit {
-            buffer: self.buffer.clone(),
-            completions: self.completions.clone(),
-            cancelled: self.cancelled,
-        }
-    }
-
-    fn from_wasm_event(data: Self::Wit, _state: &mut PluginHostState) -> Self {
-        Self {
-            buffer: data.buffer,
-            completions: data.completions,
-            cancelled: data.cancelled,
-        }
-    }
-}
-
-impl ToFromWasmEvent for PluginEnableEvent {
-    type Wit = PluginEnableEventData;
-
-    fn to_wasm_event(&self, _state: &mut PluginHostState) -> Self::Wit {
-        Self::Wit {
-            plugin_name: self.plugin_name.clone(),
-            cancelled: self.cancelled,
-        }
-    }
-
-    fn from_wasm_event(data: Self::Wit, _state: &mut PluginHostState) -> Self {
-        Self {
-            plugin_name: data.plugin_name,
-            cancelled: data.cancelled,
-        }
-    }
-}
-
-impl ToFromWasmEvent for PluginDisableEvent {
-    type Wit = PluginDisableEventData;
-
-    fn to_wasm_event(&self, _state: &mut PluginHostState) -> Self::Wit {
-        Self::Wit {
-            plugin_name: self.plugin_name.clone(),
-            cancelled: self.cancelled,
-        }
-    }
-
-    fn from_wasm_event(data: Self::Wit, _state: &mut PluginHostState) -> Self {
-        Self {
-            plugin_name: data.plugin_name,
-            cancelled: data.cancelled,
-        }
-    }
-}
-
-impl ToFromWasmEvent for ServiceRegisterEvent {
-    type Wit = ServiceRegisterEventData;
-
-    fn to_wasm_event(&self, _state: &mut PluginHostState) -> Self::Wit {
-        Self::Wit {
-            service_name: self.service_name.clone(),
-            cancelled: self.cancelled,
-        }
-    }
-
-    fn from_wasm_event(data: Self::Wit, _state: &mut PluginHostState) -> Self {
-        Self {
-            service_name: data.service_name,
-            cancelled: data.cancelled,
-        }
-    }
-}
-
-impl ToFromWasmEvent for ServiceUnregisterEvent {
-    type Wit = ServiceUnregisterEventData;
-
-    fn to_wasm_event(&self, _state: &mut PluginHostState) -> Self::Wit {
-        Self::Wit {
-            service_name: self.service_name.clone(),
-            cancelled: self.cancelled,
-        }
-    }
-
-    fn from_wasm_event(data: Self::Wit, _state: &mut PluginHostState) -> Self {
-        Self {
-            service_name: data.service_name,
-            cancelled: data.cancelled,
-        }
-    }
-}
-
-impl ToFromWasmEvent for ServerTickStartEvent {
-    type Wit = ServerTickStartEventData;
-
-    fn to_wasm_event(&self, _state: &mut PluginHostState) -> Self::Wit {
-        Self::Wit { tick: self.tick }
-    }
-
-    fn from_wasm_event(data: Self::Wit, _state: &mut PluginHostState) -> Self {
-        Self { tick: data.tick }
-    }
-}
-
-impl ToFromWasmEvent for MapInitializeEvent {
-    type Wit = MapInitializeEventData;
-
-    fn to_wasm_event(&self, _state: &mut PluginHostState) -> Self::Wit {
-        Self::Wit {
-            map_id: self.map_id,
-        }
-    }
-
-    fn from_wasm_event(data: Self::Wit, _state: &mut PluginHostState) -> Self {
-        Self {
-            map_id: data.map_id,
-        }
+        })
     }
 }
 
@@ -578,7 +388,9 @@ mod tests {
             favicon: Some("data:image/png;base64,test".to_string()),
         };
 
-        event.apply_wasm_event(returned, &mut state);
+        event
+            .apply_wasm_event(returned, &mut state)
+            .expect("event conversion failed");
 
         assert_eq!(event.hostname(), "original.example");
         assert_eq!(event.address().host(), "127.0.0.1");
@@ -655,7 +467,9 @@ mod tests {
             payload,
         );
 
-        let data = event.to_wasm_event(&mut state);
+        let data = event
+            .to_wasm_event(&mut state)
+            .expect("event conversion failed");
 
         assert_eq!(data.connection_id, 42);
         assert_eq!(
@@ -676,7 +490,9 @@ mod tests {
             cancelled: true,
         };
 
-        event.apply_wasm_event(modified_event, &mut state);
+        event
+            .apply_wasm_event(modified_event, &mut state)
+            .expect("event conversion failed");
         assert_eq!(event.packet_id, 0x05);
         assert_eq!(&event.payload[..], &[9, 8, 7]);
         assert!(event.cancelled);
@@ -694,7 +510,9 @@ mod tests {
             payload,
         );
 
-        let data = event.to_wasm_event(&mut state);
+        let data = event
+            .to_wasm_event(&mut state)
+            .expect("event conversion failed");
 
         assert_eq!(data.connection_id, 99);
         assert_eq!(
@@ -720,7 +538,9 @@ mod tests {
             cancelled: true,
         };
 
-        event.apply_wasm_event(modified_event, &mut state);
+        event
+            .apply_wasm_event(modified_event, &mut state)
+            .expect("event conversion failed");
         assert_eq!(event.packet_id, 0x02);
         assert_eq!(&event.payload[..], &[30, 40, 50]);
         assert_eq!(event.extra_packets.len(), 1);
@@ -807,7 +627,9 @@ mod tests {
             payload,
         );
 
-        let data = event.to_wasm_event(&mut state);
+        let data = event
+            .to_wasm_event(&mut state)
+            .expect("event conversion failed");
 
         assert_eq!(data.connection_id, 77);
         assert_eq!(data.protocol_version, 671);
@@ -827,7 +649,9 @@ mod tests {
             raw_payload: vec![0xCC, 0xDD, 0xEE],
             cancelled: false,
         };
-        event.apply_wasm_event(modified, &mut state);
+        event
+            .apply_wasm_event(modified, &mut state)
+            .expect("event conversion failed");
         assert_eq!(&event.payload[..], &[0xCC, 0xDD, 0xEE]);
         assert!(!event.cancelled);
     }
@@ -844,7 +668,9 @@ mod tests {
             payload,
         );
 
-        let data = event.to_wasm_event(&mut state);
+        let data = event
+            .to_wasm_event(&mut state)
+            .expect("event conversion failed");
         assert_eq!(data.connection_id, 88);
         assert_eq!(data.protocol_version, 2193);
         assert_eq!(
@@ -866,7 +692,9 @@ mod tests {
             }],
             cancelled: true,
         };
-        event.apply_wasm_event(modified, &mut state);
+        event
+            .apply_wasm_event(modified, &mut state)
+            .expect("event conversion failed");
         assert_eq!(event.packet_id, 143);
         assert_eq!(&event.payload[..], &[2, 0]);
         assert_eq!(event.extra_packets.len(), 1);

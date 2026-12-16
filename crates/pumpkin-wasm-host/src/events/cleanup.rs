@@ -20,7 +20,10 @@ pub trait CleanupEvent {
 
 impl<T: FromResource> CleanupEvent for Resource<T> {
     fn cleanup_event(&self, state: &mut PluginHostState) {
-        state.discard_to_be_removed(self);
+        // A stale index may have been reused for a different resource type.
+        if self.owned() && state.get(self).is_ok() {
+            state.discard_to_be_removed(self);
+        }
     }
 }
 
@@ -84,21 +87,22 @@ mod tests {
     use pumpkin_data::item_stack::ItemStack;
 
     #[test]
-    fn cancel_only_writeback_releases_scalar_and_list_handles() {
+    fn cancel_only_writeback_releases_scalar_and_list_handles() -> wasmtime::Result<()> {
         let mut state = PluginHostState::new();
         let mut event = PiglinBarterEvent::new(
             1,
             ItemStack::EMPTY.clone(),
             vec![ItemStack::EMPTY.clone(); 2],
         );
-        let mut data = event.to_wasm_event(&mut state);
+        let mut data = event.to_wasm_event(&mut state)?;
         assert_eq!(state.resource_table.len(), 3);
         data.cancelled = true;
         data.entity_id = 42;
-        event.apply_wasm_event(data, &mut state);
+        event.apply_wasm_event(data, &mut state)?;
         assert!(event.cancelled);
         assert_eq!(event.entity_id, 1);
         assert!(state.resource_table.is_empty());
+        Ok(())
     }
 
     #[test]
@@ -106,7 +110,7 @@ mod tests {
         let mut state = PluginHostState::new();
         let slot = state.add::<WasmEvent>(None)?;
         let event = PiglinBarterEvent::new(1, ItemStack::EMPTY.clone(), Vec::new());
-        let data = event.to_wasm_event(&mut state);
+        let data = event.to_wasm_event(&mut state)?;
         assert!(set_event_inner::<PiglinBarterEvent>(&mut state, &slot, data).is_err());
         state.drop(slot)?;
         assert!(state.resource_table.is_empty());

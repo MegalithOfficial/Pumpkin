@@ -31,7 +31,7 @@ fn consume_item_stack(
 impl ToFromWasmEvent for PrepareItemEnchantEvent {
     type Wit = PrepareItemEnchantEventData;
 
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> Self::Wit {
+    fn to_wasm_event(&self, state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
         let player = state
             .add(self.player.clone())
             .expect("failed to add player resource");
@@ -47,16 +47,16 @@ impl ToFromWasmEvent for PrepareItemEnchantEvent {
             })
             .collect();
 
-        Self::Wit {
+        Ok(Self::Wit {
             player,
             item,
             offers,
             bookshelf_count: self.bookshelf_count,
             cancelled: self.cancelled,
-        }
+        })
     }
 
-    fn from_wasm_event(data: Self::Wit, state: &mut PluginHostState) -> Self {
+    fn from_wasm_event(data: Self::Wit, state: &mut PluginHostState) -> wasmtime::Result<Self> {
         let mut level_requirements = [0; 3];
         let mut enchantment_id = [-1; 3];
         let mut enchantment_level = [-1; 3];
@@ -65,7 +65,7 @@ impl ToFromWasmEvent for PrepareItemEnchantEvent {
             enchantment_id[i] = offer.enchantment_id;
             enchantment_level[i] = offer.enchantment_level;
         }
-        Self {
+        Ok(Self {
             player: consume_player(state, &data.player),
             item: consume_item_stack(state, &data.item),
             level_requirements,
@@ -73,14 +73,14 @@ impl ToFromWasmEvent for PrepareItemEnchantEvent {
             enchantment_level,
             bookshelf_count: data.bookshelf_count,
             cancelled: data.cancelled,
-        }
+        })
     }
 }
 
 impl ToFromWasmEvent for EnchantItemEvent {
     type Wit = EnchantItemEventData;
 
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> Self::Wit {
+    fn to_wasm_event(&self, state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
         let player = state
             .add(self.player.clone())
             .expect("failed to add player resource");
@@ -97,29 +97,29 @@ impl ToFromWasmEvent for EnchantItemEvent {
             })
             .collect();
 
-        Self::Wit {
+        Ok(Self::Wit {
             player,
             item,
             option: self.option,
             cost: self.exp_level_cost,
             enchantments_to_add,
             cancelled: self.cancelled,
-        }
+        })
     }
 
-    fn from_wasm_event(data: Self::Wit, state: &mut PluginHostState) -> Self {
+    fn from_wasm_event(data: Self::Wit, state: &mut PluginHostState) -> wasmtime::Result<Self> {
         let enchantments_to_add = data
             .enchantments_to_add
             .into_iter()
             .map(|ev| (from_wit_enchantment(ev.enchantment), ev.level as i32))
             .collect();
-        Self {
+        Ok(Self {
             player: consume_player(state, &data.player),
             item: consume_item_stack(state, &data.item),
             option: data.option,
             exp_level_cost: data.cost,
             enchantments_to_add,
             cancelled: data.cancelled,
-        }
+        })
     }
 }

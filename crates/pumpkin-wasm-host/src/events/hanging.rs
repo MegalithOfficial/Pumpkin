@@ -13,57 +13,59 @@ use pumpkin_core::plugin::hanging::{
 impl ToFromWasmEvent for HangingBreakEvent {
     type Wit = HangingBreakEventData;
 
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> Self::Wit {
+    fn to_wasm_event(&self, state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
         let target_world = state
             .add(self.entity.get_entity().world.load_full())
             .expect("failed to add world resource");
-        Self::Wit {
+        Ok(Self::Wit {
             target_world,
             entity_id: self.entity.get_entity().entity_id,
             remover_entity_id: self.remover.as_ref().map(|r| r.get_entity().entity_id),
             cancelled: self.cancelled,
-        }
+        })
     }
 
-    fn apply_wasm_event(&mut self, data: Self::Wit, state: &mut PluginHostState) {
+    fn apply_wasm_event(
+        &mut self,
+        data: Self::Wit,
+        state: &mut PluginHostState,
+    ) -> wasmtime::Result<()> {
         data.cleanup_event(state);
         self.cancelled = data.cancelled;
-    }
-
-    fn from_wasm_event(_data: Self::Wit, _state: &mut PluginHostState) -> Self {
-        panic!("Cannot construct HangingBreakEvent from WASM event data alone");
+        Ok(())
     }
 }
 
 impl ToFromWasmEvent for HangingBreakByEntityEvent {
     type Wit = HangingBreakByEntityEventData;
 
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> Self::Wit {
+    fn to_wasm_event(&self, state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
         let target_world = state
             .add(self.entity.get_entity().world.load_full())
             .expect("failed to add world resource");
-        Self::Wit {
+        Ok(Self::Wit {
             target_world,
             entity_id: self.entity.get_entity().entity_id,
             remover_entity_id: self.remover.get_entity().entity_id,
             cancelled: self.cancelled,
-        }
+        })
     }
 
-    fn apply_wasm_event(&mut self, data: Self::Wit, state: &mut PluginHostState) {
+    fn apply_wasm_event(
+        &mut self,
+        data: Self::Wit,
+        state: &mut PluginHostState,
+    ) -> wasmtime::Result<()> {
         data.cleanup_event(state);
         self.cancelled = data.cancelled;
-    }
-
-    fn from_wasm_event(_data: Self::Wit, _state: &mut PluginHostState) -> Self {
-        panic!("Cannot construct HangingBreakByEntityEvent from WASM event data alone");
+        Ok(())
     }
 }
 
 impl ToFromWasmEvent for HangingPlaceEvent {
     type Wit = HangingPlaceEventData;
 
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> Self::Wit {
+    fn to_wasm_event(&self, state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
         let target_world = state
             .add(self.entity.get_entity().world.load_full())
             .expect("failed to add world resource");
@@ -72,22 +74,23 @@ impl ToFromWasmEvent for HangingPlaceEvent {
             .as_ref()
             .map(|p| state.add(p.clone()).expect("failed to add player resource"));
 
-        Self::Wit {
+        Ok(Self::Wit {
             target_world,
             entity_id: self.entity.get_entity().entity_id,
             player,
             block_pos: to_wasm_block_position(self.block_pos),
             block_face: format!("{:?}", self.block_face),
             cancelled: self.cancelled,
-        }
+        })
     }
 
-    fn apply_wasm_event(&mut self, data: Self::Wit, state: &mut PluginHostState) {
+    fn apply_wasm_event(
+        &mut self,
+        data: Self::Wit,
+        state: &mut PluginHostState,
+    ) -> wasmtime::Result<()> {
         data.cleanup_event(state);
         self.cancelled = data.cancelled;
-    }
-
-    fn from_wasm_event(_data: Self::Wit, _state: &mut PluginHostState) -> Self {
-        panic!("Cannot construct HangingPlaceEvent from WASM event data alone");
+        Ok(())
     }
 }

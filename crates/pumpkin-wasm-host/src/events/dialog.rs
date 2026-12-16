@@ -12,7 +12,6 @@ use crate::{
     player::text_component_from_resource,
     pumpkin::plugin::{
         event::{
-            DialogClearEvent as DialogClearEventData,
             DialogClickActionEvent as DialogClickActionEventData,
             DialogShowEvent as DialogShowEventData,
         },
@@ -23,9 +22,7 @@ use crate::{
         },
     },
 };
-use pumpkin_core::plugin::api::events::dialog::{
-    DialogClearEvent, DialogClickActionEvent, DialogShowEvent,
-};
+use pumpkin_core::plugin::api::events::dialog::{DialogClickActionEvent, DialogShowEvent};
 
 #[allow(clippy::too_many_lines)]
 pub(crate) fn protocol_dialog_from_wasm(
@@ -353,67 +350,47 @@ pub(crate) fn protocol_dialog_to_wasm(
 impl ToFromWasmEvent for DialogClickActionEvent {
     type Wit = DialogClickActionEventData;
 
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> Self::Wit {
-        Self::Wit {
+    fn to_wasm_event(&self, state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
+        Ok(Self::Wit {
             player: state
                 .add(self.player.clone())
                 .expect("failed to add player resource"),
             id: self.id.clone(),
             payload: self.payload.as_ref().map(|p| p.to_vec()),
             cancelled: self.cancelled,
-        }
+        })
     }
 
-    fn from_wasm_event(data: Self::Wit, state: &mut PluginHostState) -> Self {
-        Self {
+    fn from_wasm_event(data: Self::Wit, state: &mut PluginHostState) -> wasmtime::Result<Self> {
+        Ok(Self {
             player: consume_player(state, &data.player),
             id: data.id,
             payload: data.payload.map(Bytes::from),
             cancelled: data.cancelled,
-        }
-    }
-}
-
-impl ToFromWasmEvent for DialogClearEvent {
-    type Wit = DialogClearEventData;
-
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> Self::Wit {
-        Self::Wit {
-            player: state
-                .add(self.player.clone())
-                .expect("failed to add player resource"),
-            cancelled: self.cancelled,
-        }
-    }
-
-    fn from_wasm_event(data: Self::Wit, state: &mut PluginHostState) -> Self {
-        Self {
-            player: consume_player(state, &data.player),
-            cancelled: data.cancelled,
-        }
+        })
     }
 }
 
 impl ToFromWasmEvent for DialogShowEvent {
     type Wit = DialogShowEventData;
 
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> Self::Wit {
+    fn to_wasm_event(&self, state: &mut PluginHostState) -> wasmtime::Result<Self::Wit> {
         let dialog = protocol_dialog_to_wasm(state, &self.dialog);
-        Self::Wit {
+        Ok(Self::Wit {
             player: state
                 .add(self.player.clone())
                 .expect("failed to add player resource"),
             dialog,
             cancelled: self.cancelled,
-        }
+        })
     }
 
-    fn from_wasm_event(data: Self::Wit, state: &mut PluginHostState) -> Self {
+    fn from_wasm_event(data: Self::Wit, state: &mut PluginHostState) -> wasmtime::Result<Self> {
         let dialog = protocol_dialog_from_wasm(state, &data.dialog);
-        Self {
+        Ok(Self {
             player: consume_player(state, &data.player),
             dialog,
             cancelled: data.cancelled,
-        }
+        })
     }
 }

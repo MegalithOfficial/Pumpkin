@@ -28,6 +28,8 @@ pub struct WireField<'a> {
 pub enum Conversion {
     Direct,
     OwnedResource,
+    SharedItemStack,
+    BlockPosition,
     Enum,
     Record,
     Position,

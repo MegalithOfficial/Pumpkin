@@ -150,12 +150,18 @@ fn matches_host_writeback() {
         "/../../crates/pumpkin-wasm-host/src/events"
     );
     let mut policies = events::collect().unwrap();
-    for file in std::fs::read_dir(dir).unwrap() {
-        let path = file.unwrap().path();
-        if path.extension().is_none_or(|ext| ext != "rs") {
-            continue;
-        }
-        let source = std::fs::read_to_string(path).unwrap();
+    let generated = resolve(&policies)
+        .unwrap()
+        .iter()
+        .filter_map(|event| events::conversion::generate(event).unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let adapters = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|file| file.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
+        .map(|path| std::fs::read_to_string(path).unwrap());
+    for source in adapters.chain([generated]) {
         for item in syn::parse_file(&source).unwrap().items {
             let Item::Impl(item) = item else { continue };
             let Some((path, _)) = item.trait_ else {

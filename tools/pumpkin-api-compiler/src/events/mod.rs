@@ -3,6 +3,7 @@
 //! Fields retain declaration order. Event names sort independently of the WIT ABI.
 
 pub(crate) mod bindings;
+mod conversion;
 mod emit;
 mod migration;
 mod model;

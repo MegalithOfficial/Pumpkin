@@ -29,14 +29,24 @@ pub mod entity;
 pub mod hanging;
 pub mod inventory;
 pub mod player;
-pub mod raid;
 pub mod server;
-pub mod vehicle;
 pub mod world;
 
 pub use cleanup::*;
 
 impl pumpkin::plugin::event::Host for PluginHostState {}
+
+fn take_event_resource<T: crate::state::FromResource>(
+    state: &mut PluginHostState,
+    resource: Resource<T>,
+) -> wasmtime::Result<T::Internal> {
+    if !resource.owned() {
+        return Err(wasmtime::Error::msg("expected an owned event resource"));
+    }
+    // ResourceTable::delete removes the entry before checking its type.
+    state.get(&resource)?;
+    state.take(resource)
+}
 
 fn take_event(
     state: &mut PluginHostState,
@@ -56,7 +66,7 @@ fn get_event_inner<E: Payload + ToFromWasmEvent + 'static>(
 
     let result = handle
         .read::<E>()
-        .map_or_else(|| Ok(Err(())), |value| Ok(Ok(value.to_wasm_event(state))));
+        .map_or_else(|| Ok(Err(())), |value| value.to_wasm_event(state).map(Ok));
 
     match state.get_mut(event) {
         Ok(slot) => {
@@ -93,8 +103,7 @@ fn set_event_inner<E: Payload + ToFromWasmEvent + 'static>(
     };
 
     let result = if let Some(value) = handle.write::<E>() {
-        value.apply_wasm_event(data, state);
-        Ok(Ok(()))
+        value.apply_wasm_event(data, state).map(Ok)
     } else {
         data.cleanup_event(state);
         Ok(Err(()))
@@ -174,15 +183,27 @@ pub struct WasmPluginEventHandler {
 pub trait ToFromWasmEvent {
     type Wit: CleanupEvent;
 
-    fn to_wasm_event(&self, state: &mut PluginHostState) -> Self::Wit;
+    fn to_wasm_event(&self, state: &mut PluginHostState) -> wasmtime::Result<Self::Wit>;
 
-    fn from_wasm_event(event: Self::Wit, state: &mut PluginHostState) -> Self;
-
-    fn apply_wasm_event(&mut self, event: Self::Wit, state: &mut PluginHostState)
+    // Some events can only update a live payload, e.g. those with entity references.
+    fn from_wasm_event(event: Self::Wit, state: &mut PluginHostState) -> wasmtime::Result<Self>
     where
         Self: Sized,
     {
-        *self = Self::from_wasm_event(event, state);
+        event.cleanup_event(state);
+        Err(wasmtime::Error::msg("event requires an existing payload"))
+    }
+
+    fn apply_wasm_event(
+        &mut self,
+        event: Self::Wit,
+        state: &mut PluginHostState,
+    ) -> wasmtime::Result<()>
+    where
+        Self: Sized,
+    {
+        *self = Self::from_wasm_event(event, state)?;
+        Ok(())
     }
 }
 
@@ -395,5 +416,73 @@ impl DynEventHandler for WasmPluginEventHandler {
 
     fn source(&self) -> Option<&str> {
         Some(&self.source)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CleanupEvent, PluginHostState, ToFromWasmEvent};
+    use pumpkin_core::plugin::{
+        server::server_broadcast::ServerBroadcastEvent, vehicle::vehicle_move::VehicleMoveEvent,
+    };
+    use pumpkin_util::{math::vector3::Vector3, text::TextComponent};
+
+    #[test]
+    fn failed_broadcast_allocation_releases_the_first_handle() {
+        let mut state = PluginHostState::new();
+        state.resource_table.set_max_capacity(1);
+        let event =
+            ServerBroadcastEvent::new(TextComponent::text("hello"), TextComponent::text("server"));
+        assert!(event.to_wasm_event(&mut state).is_err());
+        assert!(state.resource_table.is_empty());
+    }
+
+    #[test]
+    fn stale_handle_rejects_replacement_and_consumes_remaining_handles() -> wasmtime::Result<()> {
+        let mut state = PluginHostState::new();
+        let mut event =
+            ServerBroadcastEvent::new(TextComponent::text("hello"), TextComponent::text("server"));
+        let data = event.to_wasm_event(&mut state)?;
+        data.message.cleanup_event(&mut state);
+        let slot = state.add::<super::WasmEvent>(None)?;
+        assert!(event.apply_wasm_event(data, &mut state).is_err());
+        state.drop(slot)?;
+        assert_eq!(event.message, TextComponent::text("hello"));
+        assert_eq!(event.sender, TextComponent::text("server"));
+        assert!(state.resource_table.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn replacement_consumes_returned_handles_in_guest_order() -> wasmtime::Result<()> {
+        let mut state = PluginHostState::new();
+        let mut event =
+            ServerBroadcastEvent::new(TextComponent::text("hello"), TextComponent::text("server"));
+        let mut data = event.to_wasm_event(&mut state)?;
+        assert_eq!(state.get(&data.message)?, &event.message);
+        assert_eq!(state.get(&data.sender)?, &event.sender);
+        std::mem::swap(&mut data.message, &mut data.sender);
+        event.apply_wasm_event(data, &mut state)?;
+        assert_eq!(event.message, TextComponent::text("server"));
+        assert_eq!(event.sender, TextComponent::text("hello"));
+        assert!(state.resource_table.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn selective_writeback_maps_positions_and_preserves_vehicle_id() -> wasmtime::Result<()> {
+        let mut state = PluginHostState::new();
+        let mut event =
+            VehicleMoveEvent::new(7, Vector3::new(1., 2., 3.), Vector3::new(4., 5., 6.));
+        let mut data = event.to_wasm_event(&mut state)?;
+        assert_eq!(data.from_position, (1., 2., 3.));
+        data.vehicle_id = 8;
+        data.to_position = (9., 10., 11.);
+        data.cancelled = true;
+        event.apply_wasm_event(data, &mut state)?;
+        assert_eq!(event.vehicle_id, 7);
+        assert_eq!(event.to, Vector3::new(9., 10., 11.));
+        assert!(event.cancelled);
+        Ok(())
     }
 }

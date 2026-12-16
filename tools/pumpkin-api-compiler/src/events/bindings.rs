@@ -19,6 +19,7 @@ pub(crate) fn generate(
     let mut types = Types::default();
     types.analyze(package);
     let mut host = String::new();
+    let mut conversions = String::new();
     let mut by_value = String::new();
     let mut by_ref = String::new();
     for event in events {
@@ -54,6 +55,9 @@ pub(crate) fn generate(
                 event.core.path
             )
             .unwrap();
+            if let Some(implementation) = super::conversion::generate(event)? {
+                writeln!(conversions, "{implementation}").unwrap();
+            }
             continue;
         }
         // wit-bindgen borrows heap data unless the call transfers an owned handle.
@@ -69,7 +73,7 @@ pub(crate) fn generate(
         .unwrap();
     }
     if let BindingTarget::Host = target {
-        return Ok(format!("host_events! {{\n{host}}}\n"));
+        return Ok(format!("host_events! {{\n{host}}}\n{conversions}"));
     }
     Ok(format!(
         "event_kinds! {{\n    by_value {{\n{by_value}    }}\n    by_ref {{\n{by_ref}    }}\n}}\n"
