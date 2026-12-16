@@ -224,28 +224,8 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
         }
     }
     // All three bindgen macros parse a string literal before env! can expand.
-    let mut imports = String::new();
-    if host {
-        let (id, interface) = package
-            .interfaces
-            .iter()
-            .find(|(_, i)| i.name.as_deref() == Some("datapack"))
-            .ok_or("missing datapack interface")?;
-        let prefix = package
-            .id_of(id)
-            .ok_or("missing datapack interface identity")?;
-        for f in interface.functions.values().filter(|f| f.kind.is_async()) {
-            imports.push_str(&format!(
-                r#""{prefix}.{}": async | store | trappable,"#,
-                f.name
-            ));
-        }
-    }
     let bindings = format!(
         r#"macro_rules! plugin_bindgen {{
-    ($($generator:ident)::+ {{ imports: {{ $($imports:tt)* }}, $($options:tt)* }}) => {{
-        $($generator)::+!({{ path: {dir:?}, imports: {{ {imports} $($imports)* }}, $($options)* }});
-    }};
     ($($generator:ident)::+ {{ $($options:tt)* }}) => {{
         $($generator)::+!({{ path: {dir:?}, $($options)* }});
     }};
