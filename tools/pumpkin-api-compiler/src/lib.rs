@@ -1,4 +1,5 @@
 //! Shared Rust frontend and plugin contract generation for Cargo and the codegen CLI.
+pub mod coverage;
 pub mod events;
 mod output;
 pub use output::{BindingTarget, prepare_bindings};

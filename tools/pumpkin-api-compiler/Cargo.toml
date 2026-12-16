@@ -12,16 +12,13 @@ quote.workspace = true
 proc-macro2.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-syn.workspace = true
+syn = { workspace = true, features = ["visit"] }
 wit-encoder = "0.264"
 wit-parser.workspace = true
 wit-bindgen-core.workspace = true
 tempfile.workspace = true
 sha2.workspace = true
 hex.workspace = true
-
-[dev-dependencies]
-syn = { workspace = true, features = ["visit"] }
 
 [lints.cargo]
 unused_dependencies = "deny"

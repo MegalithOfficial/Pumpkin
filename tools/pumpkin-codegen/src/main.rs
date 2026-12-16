@@ -137,6 +137,20 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::env::set_current_dir(manifest_dir).expect("Failed to set current dir to manifest dir");
 
     let filters: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(mode) = filters
+        .iter()
+        .find(|f| matches!(f.as_str(), "event-coverage" | "event-coverage-check"))
+    {
+        if filters.len() != 1 {
+            return Err("event coverage must run on its own".into());
+        }
+        let check = mode == "event-coverage-check";
+        let report = pumpkin_api_compiler::coverage::report(check)?;
+        if !check {
+            writeln!(std::io::stdout().lock(), "{report}")?;
+        }
+        return Ok(());
+    }
     let contract = &pumpkin_api_compiler::CURRENT;
     let resolved_ir = format!("event-ir-v{}", contract.version);
     if let Some(mode) = filters.iter().find(|f| {

@@ -99,6 +99,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: debug-${{ runner.os }}-${{ runner.arch }}
+      # Gameplay callers are parsed as source, outside the compiler's Cargo dependencies.
+      - name: Check plugin event dispatch coverage
+        if: contains(fromJSON(needs.prepare.outputs.affected_packages), 'pumpkin-core') && !contains(fromJSON(needs.prepare.outputs.affected_packages), 'pumpkin-api-compiler')
+        run: cargo test --locked -p pumpkin-api-compiler coverage::tests::dispatch_inventory
       - name: Clippy affected packages
         run: >-
           python .github/scripts/ci_packages.py run --
