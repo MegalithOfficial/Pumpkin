@@ -151,6 +151,9 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         return Ok(());
     }
+    if filters.first().is_some_and(|f| f == "api") {
+        return pumpkin_api_compiler::versions::run(&filters[1..]);
+    }
     let contract = &pumpkin_api_compiler::CURRENT;
     let resolved_ir = format!("event-ir-v{}", contract.version);
     if let Some(mode) = filters.iter().find(|f| {
@@ -175,7 +178,7 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Ok(());
         }
         if mode == &resolved_ir {
-            serde_json::to_writer_pretty(&mut out, &contract.resolve_and_update(&events)?)?;
+            serde_json::to_writer_pretty(&mut out, &contract.resolve(&events)?)?;
         } else {
             serde_json::to_writer_pretty(&mut out, &events)?;
         }
@@ -315,6 +318,7 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     // If any arguments are given, treat them as file-stem filters.
     // e.g. `cargo run -- chest_loot` only regenerates chest_loot.rs.
     if filters.is_empty() || filters.iter().any(|f| f == "wit") {
+        pumpkin_api_compiler::versions::ensure_development()?;
         wit::v0_2::main();
         contract.sync_events(false)?;
         if !filters.is_empty() {

@@ -69,6 +69,7 @@ impl Contract {
         &self,
         events: &'a BTreeMap<String, Event>,
     ) -> Result<Vec<ResolvedEvent<'a>>, String> {
+        crate::versions::ensure_development()?;
         order::resolve_with_lock(events, Path::new(self.lock), self.read_lock()?)
             .map_err(|e| format!("v{}: {e}", self.version))
     }

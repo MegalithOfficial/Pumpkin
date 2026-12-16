@@ -1,9 +1,11 @@
 //! Shared Rust frontend and plugin contract generation for Cargo and the codegen CLI.
 pub mod api;
+pub mod compat;
 pub mod coverage;
 pub mod events;
 mod operations;
 mod output;
+pub mod versions;
 pub use output::{BindingTarget, prepare_bindings};
 
 // Only the development contract is projected from today's Rust declarations.

@@ -50,6 +50,9 @@ impl events::Contract {
         mut interfaces: BTreeMap<PathBuf, String>,
         mut outputs: BTreeMap<PathBuf, String>,
     ) -> Result<()> {
+        if !check {
+            crate::versions::ensure_development()?;
+        }
         let events = events::collect()?;
         interfaces.insert("event.wit".into(), self.render(&events)?);
         for module in operations::MODULES {
@@ -156,12 +159,16 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
         "cargo::rerun-if-changed={}/../../crates/pumpkin-plugin-wit",
         env!("CARGO_MANIFEST_DIR")
     );
+    crate::versions::verify_frozen()?;
     println!("cargo::rerun-if-changed={}", operations::SOURCE);
     let events = events::collect()?;
     let modules = operations::MODULES
         .into_iter()
         .map(|name| Ok((name, operations::collect(name)?)))
         .collect::<Result<Vec<_>>>()?;
+    if crate::versions::is_frozen()? {
+        CURRENT.sync_events(true)?;
+    }
     let mut files = CURRENT.inputs()?;
     let host = matches!(target, BindingTarget::Host);
     let stamp = out.join("api.sha256");

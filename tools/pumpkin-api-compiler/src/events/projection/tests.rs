@@ -8,7 +8,7 @@ fn resolve(events: &BTreeMap<String, Event>) -> Result<Vec<ResolvedEvent<'_>>, S
     assert_eq!(
         events.len(),
         locked.len(),
-        "update abi.lock with the resolved event IR command"
+        "update abi.lock with event-wit-sync"
     );
     CONTRACT.resolve(events)
 }

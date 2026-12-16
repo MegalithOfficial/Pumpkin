@@ -1,0 +1,180 @@
+//! Synthetic adjacent contracts on the real event dispatcher and generated host accessors.
+use pumpkin_core::{
+    plugin::{
+        BoxFuture, DynEventHandler, EventPriority, Payload, PluginManager, QueuedEvent,
+        entity::entity_air_change::EntityAirChangeEvent,
+    },
+    server::Server,
+};
+use pumpkin_wasm_host::{
+    pumpkin::plugin::event::{EntityAirChangeEvent as View, Event, HostEvent},
+    state::PluginHostState,
+};
+use std::sync::Arc;
+use wasmtime::{
+    Engine, Store, Trap,
+    component::{Component, InstancePre, Linker, Resource},
+};
+
+include!("fixtures/air_change.rs");
+
+struct Slot {
+    state: PluginHostState,
+    event: Resource<Event>,
+}
+
+impl Slot {
+    fn write(&mut self, update: impl FnOnce(&mut View)) -> wasmtime::Result<(bool,)> {
+        let event = || Resource::new_borrow(self.event.rep());
+        let Ok(mut view) = self.state.get_entity_air_change(event())? else {
+            wasmtime::bail!("unexpected event type")
+        };
+        update(&mut view);
+        Ok((self.state.set_entity_air_change(event(), view)?.is_ok(),))
+    }
+}
+
+struct Guest {
+    instance: InstancePre<Slot>,
+    blocking: bool,
+    trap: bool,
+}
+
+impl Guest {
+    fn run(&self, event: QueuedEvent) -> wasmtime::Result<()> {
+        let mut state = PluginHostState::new();
+        let event = state.add::<Event>(Some(event))?;
+        let Ok(view) = state.get_entity_air_change(Resource::new_borrow(event.rep()))? else {
+            wasmtime::bail!("unexpected event type")
+        };
+        let mut store = Store::new(self.instance.engine(), Slot { state, event });
+        let guest = self.instance.instantiate(&mut store)?;
+        let handle = guest.get_typed_func::<(i32, bool, bool), (bool,)>(&mut store, "handle")?;
+        let result = handle.call(&mut store, (view.amount, view.cancelled, self.trap));
+        let Slot { mut state, event } = store.into_data();
+        state.drop(event)?;
+        assert!(state.resource_table.is_empty());
+        if self.trap {
+            assert!(matches!(
+                result
+                    .as_ref()
+                    .err()
+                    .and_then(wasmtime::Error::downcast_ref::<Trap>),
+                Some(Trap::UnreachableCodeReached)
+            ));
+        } else {
+            assert_eq!(result?.0, self.blocking);
+        }
+        Ok(())
+    }
+}
+
+impl DynEventHandler for Guest {
+    fn handle_dyn<'a>(&'a self, _: &'a Arc<Server>, event: QueuedEvent) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            let result = self.run(event);
+            assert!(result.is_ok(), "invoke versioned guest: {result:?}");
+        })
+    }
+    fn is_blocking(&self) -> bool {
+        self.blocking
+    }
+    fn get_priority(&self) -> &EventPriority {
+        &EventPriority::Normal
+    }
+}
+
+fn component(
+    engine: &Engine,
+    version: &str,
+    extra: &str,
+    params: &str,
+    body: &str,
+) -> wasmtime::Result<Component> {
+    let wat = format!(
+        r#"(component
+        (import "pumpkin:plugin/event@{version}" (instance $event
+            (export "set" (func (param "amount" s32) (param "cancelled" bool) {extra} (result bool)))))
+        (core func $set (canon lower (func $event "set")))
+        (core module $handler
+            (import "" "set" (func $set (param i32 i32 {params}) (result i32)))
+            (func (export "handle") (param i32 i32 i32) (result i32)
+                local.get 2 if unreachable end
+                {body} call $set))
+        (core instance $guest (instantiate $handler (with "" (instance (export "set" (func $set))))))
+        (func (export "handle") (param "amount" s32) (param "cancelled" bool) (param "trap" bool) (result bool)
+            (canon lift (core func $guest "handle"))))"#
+    );
+    Component::new(engine, wat)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn old_and_new_handlers_share_event_without_erasing_hidden_fields() -> wasmtime::Result<()> {
+    let world = tempfile::tempdir()?;
+    let server = Server::new(
+        pumpkin_config::BasicConfiguration {
+            default_level_name: world.path().to_string_lossy().into_owned(),
+            ..Default::default()
+        },
+        pumpkin_config::AdvancedConfiguration::default(),
+        pumpkin_config::TelemetryConfig::default(),
+        pumpkin_core::data::VanillaData::default(),
+        Vec::new(),
+    )
+    .await
+    .map_err(|e| wasmtime::Error::msg(format!("start test server: {e:?}")))?;
+    let engine = Engine::default();
+    let mut linker = Linker::<Slot>::new(&engine);
+    linker.instance("pumpkin:plugin/event@0.2.0")?.func_wrap(
+        "set",
+        move |mut store, (amount, cancelled): (i32, bool)| {
+            store
+                .data_mut()
+                .write(|view| apply_previous(view, amount, cancelled))
+        },
+    )?;
+    linker.instance("pumpkin:plugin/event@0.3.0")?.func_wrap(
+        "set",
+        move |mut store, (amount, cancelled, id): (i32, bool, i32)| {
+            store
+                .data_mut()
+                .write(|view| apply_current(view, amount, cancelled, id))
+        },
+    )?;
+    let old = linker.instantiate_pre(&component(
+        &engine,
+        "0.2.0",
+        "",
+        "",
+        "local.get 0 i32.const 2 i32.mul i32.const 1",
+    )?)?;
+    let new = linker.instantiate_pre(&component(
+        &engine,
+        "0.3.0",
+        r#"(param "entity-id" s32)"#,
+        "i32",
+        "local.get 0 i32.const 1 i32.add local.get 1 i32.const 42",
+    )?)?;
+    for (first, second, expected) in [(&old, &new, 11), (&new, &old, 12)] {
+        let manager = PluginManager::new(Vec::new());
+        for (instance, blocking, trap) in [
+            (first, true, false),
+            (&old, true, true),
+            (second, true, false),
+            (&old, false, false),
+            (&new, false, false),
+        ] {
+            let handler: Arc<dyn DynEventHandler> = Arc::new(Guest {
+                instance: instance.clone(),
+                blocking,
+                trap,
+            });
+            manager.register_dyn(EntityAirChangeEvent::get_name_static(), &handler);
+        }
+        let result = manager.fire(&server, EntityAirChangeEvent::new(7, 5)).await;
+        assert_eq!(result.amount, expected);
+        assert_eq!(result.entity_id, 42);
+        assert!(result.cancelled);
+    }
+    Ok(())
+}

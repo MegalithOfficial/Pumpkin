@@ -1,0 +1,252 @@
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, HashMap};
+use wit_parser::{
+    Function, FunctionKind, Handle, InterfaceId, Resolve, Type, TypeDefKind as Kind, TypeId,
+    TypeOwner, WorldItem,
+};
+
+#[derive(PartialEq)]
+pub(super) struct Signature {
+    kind: std::mem::Discriminant<FunctionKind>,
+    resource: Option<String>,
+    external_id: Option<String>,
+    pub params: Vec<(String, String)>,
+    pub result: Option<String>,
+    pub callback: bool,
+}
+
+impl Signature {
+    pub fn same_kind(&self, new: &Self) -> bool {
+        self.callback == new.callback
+            && self.kind == new.kind
+            && self.resource == new.resource
+            && self.external_id == new.external_id
+    }
+
+    pub fn change(&self, new: &Self) -> Option<&'static str> {
+        if !self.same_kind(new) {
+            Some("operation kind, direction, resource or external identity changed")
+        } else if self.result != new.result {
+            Some("result type or nested definition changed")
+        } else if self.params != new.params {
+            Some("parameter names, order, types or nested definitions changed")
+        } else {
+            None
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Schema {
+    pub operations: BTreeMap<String, Signature>,
+    pub declarations: BTreeMap<String, String>,
+    pub records: BTreeMap<String, Vec<(String, String)>>,
+    pub enums: HashMap<String, Vec<String>>,
+}
+
+// Intern each node once. Inlining definitions recursively would expand shared
+// packet types once per path and per method, even for unchanged packages.
+struct Graph<'a> {
+    resolve: &'a Resolve,
+    types: HashMap<TypeId, String>,
+    interfaces: HashMap<InterfaceId, String>,
+    schema: Schema,
+}
+
+impl Graph<'_> {
+    fn ty(&mut self, ty: Type) -> Result<String, String> {
+        let Type::Id(id) = ty else {
+            return Ok(format!("{ty:?}"));
+        };
+        if let Some(key) = self.types.get(&id) {
+            return Ok(key.clone());
+        }
+        let def = &self.resolve.types[id];
+        let owner = match def.owner {
+            TypeOwner::Interface(id) => self
+                .interfaces
+                .get(&id)
+                .ok_or("unbound WIT type owner")?
+                .clone(),
+            TypeOwner::World(id) => format!("world:{}", self.resolve.worlds[id].name),
+            TypeOwner::None => String::new(),
+        };
+        let mut parts = vec![
+            owner,
+            def.name.clone().unwrap_or_default(),
+            format!("{:?}", def.external_id),
+            def.kind.as_str().to_owned(),
+        ];
+        match &def.kind {
+            Kind::Unknown => return Err("unresolved WIT type".into()),
+            Kind::Resource => {}
+            Kind::Handle(Handle::Own(resource) | Handle::Borrow(resource)) => {
+                parts.push(self.ty(Type::Id(*resource))?)
+            }
+            Kind::Record(record) => {
+                for field in &record.fields {
+                    parts.extend([field.name.clone(), self.ty(field.ty)?]);
+                }
+            }
+            Kind::Enum(e) => parts.extend(e.cases.iter().map(|case| case.name.clone())),
+            Kind::Flags(f) => parts.extend(f.flags.iter().map(|flag| flag.name.clone())),
+            Kind::Tuple(t) => {
+                for ty in &t.types {
+                    parts.push(self.ty(*ty)?);
+                }
+            }
+            Kind::Variant(v) => {
+                for case in &v.cases {
+                    parts.extend([case.name.clone(), self.optional(case.ty)?]);
+                }
+            }
+            Kind::List(t) | Kind::Option(t) | Kind::Type(t) => parts.push(self.ty(*t)?),
+            Kind::Map(k, v) => parts.extend([self.ty(*k)?, self.ty(*v)?]),
+            Kind::FixedLengthList(t, n) => parts.extend([self.ty(*t)?, n.to_string()]),
+            Kind::Future(t) | Kind::Stream(t) => parts.push(self.optional(*t)?),
+            Kind::Result(r) => parts.extend([self.optional(r.ok)?, self.optional(r.err)?]),
+        }
+        let key = hex::encode(Sha256::digest(
+            serde_json::to_vec(&parts).map_err(|e| e.to_string())?,
+        ));
+        if let Kind::Enum(e) = &def.kind {
+            self.schema.enums.insert(
+                key.clone(),
+                e.cases.iter().map(|case| case.name.clone()).collect(),
+            );
+        }
+        self.types.insert(id, key.clone());
+        Ok(key)
+    }
+
+    fn optional(&mut self, ty: Option<Type>) -> Result<String, String> {
+        Ok(ty.map(|t| self.ty(t)).transpose()?.unwrap_or_default())
+    }
+
+    fn function(&mut self, path: String, f: &Function, callback: bool) -> Result<(), String> {
+        let sig = Signature {
+            kind: std::mem::discriminant(&f.kind),
+            resource: f
+                .kind
+                .resource()
+                .map(|id| self.ty(Type::Id(id)))
+                .transpose()?,
+            params: f
+                .params
+                .iter()
+                .map(|p| Ok((p.name.clone(), self.ty(p.ty)?)))
+                .collect::<Result<_, String>>()?,
+            result: f.result.map(|ty| self.ty(ty)).transpose()?,
+            external_id: f.external_id.clone(),
+            callback,
+        };
+        if self.schema.operations.insert(path.clone(), sig).is_some() {
+            return Err(format!("ambiguous operation {path}"));
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn schema(resolve: &Resolve) -> Result<Schema, String> {
+    let mut graph = Graph {
+        resolve,
+        types: HashMap::new(),
+        interfaces: HashMap::new(),
+        schema: Schema::default(),
+    };
+    let mut worlds = Vec::new();
+    for (_, package) in resolve.packages.iter() {
+        let pkg = format!("{}:{}", package.name.namespace, package.name.name);
+        if graph
+            .schema
+            .declarations
+            .insert(pkg.clone(), "package".into())
+            .is_some()
+        {
+            return Err(format!("multiple versions of {pkg} in one contract"));
+        }
+        for (name, id) in &package.interfaces {
+            graph.interfaces.insert(*id, format!("{pkg}/{name}"));
+        }
+        for (name, id) in &package.worlds {
+            worlds.push((format!("{pkg}/world:{name}"), &resolve.worlds[*id]));
+        }
+    }
+    let mut directions = HashMap::new();
+    for (prefix, world) in &worlds {
+        graph
+            .schema
+            .declarations
+            .insert(prefix.clone(), "world".into());
+        for (direction, items) in [("import", &world.imports), ("export", &world.exports)] {
+            for (key, item) in items {
+                if let WorldItem::Interface {
+                    id, external_id, ..
+                } = item
+                {
+                    let name = resolve.name_world_key(key);
+                    let path = format!(
+                        "{prefix}/{direction}/{}",
+                        name.split('@').next().unwrap_or_default()
+                    );
+                    let interface = graph.interfaces.entry(*id).or_insert_with(|| path.clone());
+                    graph
+                        .schema
+                        .declarations
+                        .insert(path, format!("{interface} {external_id:?}"));
+                    if let Some(previous) = directions.insert(*id, direction)
+                        && previous != direction
+                    {
+                        return Err(format!("ambiguous import/export direction for {interface}"));
+                    }
+                }
+            }
+        }
+    }
+    for (prefix, world) in worlds {
+        for (direction, items) in [("import", &world.imports), ("export", &world.exports)] {
+            for (key, item) in items {
+                let path = format!("{prefix}/{direction}/{}", resolve.name_world_key(key));
+                match item {
+                    WorldItem::Function(f) => graph.function(path, f, direction == "export")?,
+                    WorldItem::Type { id, .. } => {
+                        let key = graph.ty(Type::Id(*id))?;
+                        graph.schema.declarations.insert(path, key);
+                    }
+                    WorldItem::Interface { .. } => {}
+                }
+            }
+        }
+    }
+    for (id, interface) in resolve.interfaces.iter() {
+        let Some(path) = graph.interfaces.get(&id).cloned() else {
+            return Err("unbound WIT interface".into());
+        };
+        graph
+            .schema
+            .declarations
+            .entry(path.clone())
+            .or_insert("interface".into());
+        for (name, ty) in &interface.types {
+            let key = graph.ty(Type::Id(*ty))?;
+            let key_path = format!("{path}/type:{name}");
+            if let Kind::Record(record) = &resolve.types[*ty].kind {
+                let fields = record
+                    .fields
+                    .iter()
+                    .map(|f| Ok((f.name.clone(), graph.ty(f.ty)?)))
+                    .collect::<Result<_, String>>()?;
+                graph.schema.records.insert(key_path.clone(), fields);
+            }
+            graph.schema.declarations.insert(key_path, key);
+        }
+        for (name, func) in &interface.functions {
+            graph.function(
+                format!("{path}/{name}"),
+                func,
+                directions.get(&id) == Some(&"export"),
+            )?;
+        }
+    }
+    Ok(graph.schema)
+}
