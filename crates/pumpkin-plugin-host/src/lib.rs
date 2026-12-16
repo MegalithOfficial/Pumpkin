@@ -3,6 +3,8 @@ use std::sync::Arc;
 
 pub mod datapack;
 pub mod logging;
+pub mod operators;
+pub mod permission;
 pub mod uuid;
 pub mod whitelist;
 

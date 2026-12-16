@@ -625,28 +625,13 @@ const fn from_wasm_bedrock_status_flag(flag: pumpkin::plugin::player::BedrockSta
     }
 }
 
-pub(crate) const fn to_wit_permission_level(
+pub(crate) fn to_wit_permission_level(
     level: PermissionLvl,
 ) -> pumpkin::plugin::permission::PermissionLevel {
-    match level {
-        PermissionLvl::Zero => pumpkin::plugin::permission::PermissionLevel::Zero,
-        PermissionLvl::One => pumpkin::plugin::permission::PermissionLevel::One,
-        PermissionLvl::Two => pumpkin::plugin::permission::PermissionLevel::Two,
-        PermissionLvl::Three => pumpkin::plugin::permission::PermissionLevel::Three,
-        PermissionLvl::Four => pumpkin::plugin::permission::PermissionLevel::Four,
-    }
+    pumpkin_plugin_host::permission::PermissionLevel::from(level).into()
 }
-
-pub(crate) const fn from_wit_permission_level(
-    level: pumpkin::plugin::permission::PermissionLevel,
-) -> PermissionLvl {
-    match level {
-        pumpkin::plugin::permission::PermissionLevel::Zero => PermissionLvl::Zero,
-        pumpkin::plugin::permission::PermissionLevel::One => PermissionLvl::One,
-        pumpkin::plugin::permission::PermissionLevel::Two => PermissionLvl::Two,
-        pumpkin::plugin::permission::PermissionLevel::Three => PermissionLvl::Three,
-        pumpkin::plugin::permission::PermissionLevel::Four => PermissionLvl::Four,
-    }
+fn from_wit_permission_level(level: pumpkin::plugin::permission::PermissionLevel) -> PermissionLvl {
+    pumpkin_plugin_host::permission::PermissionLevel::from(level).into()
 }
 
 pub(crate) fn parse_ban_expiry(

@@ -1,0 +1,31 @@
+// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+interface operators {
+    use permission.{permission-level};
+    use uuid.{uuid};
+
+    /// An operator entry in the server configuration.
+    record op-entry {
+        uuid: uuid,
+        name: string,
+        level: permission-level,
+        bypasses-player-limit: bool,
+    }
+
+    /// Checks if a player UUID is currently an operator.
+    is-op: func(id: uuid) -> bool;
+
+    /// Retrieves the operator entry for a player UUID, if present.
+    get-op: func(id: uuid) -> option<op-entry>;
+
+    /// Returns zero for a player without an operator entry.
+    get-permission-level: func(id: uuid) -> permission-level;
+
+    /// Returns all operator entries on the server.
+    list-ops: func() -> list<op-entry>;
+
+    /// Grants operator status or updates the existing entry for a player UUID.
+    op-player: async func(name: string, id: uuid, level: permission-level, bypasses-player-limit: bool);
+
+    /// Revokes operator status and returns whether the player was an operator.
+    deop-player: async func(id: uuid) -> bool;
+}

@@ -127,11 +127,18 @@ pub struct Operation {
 }
 
 #[derive(Debug, Serialize)]
+pub struct Field {
+    pub name: String,
+    pub docs: Option<String>,
+    pub ty: Value,
+}
+
+#[derive(Debug, Serialize)]
 pub struct Definition {
     pub name: String,
     pub docs: Option<String>,
     pub variant: bool,
-    pub fields: Vec<(String, Value)>,
+    pub fields: Vec<Field>,
 }
 
 #[derive(Debug, Serialize)]
@@ -748,10 +755,11 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
                     if !matches!(field.vis, Visibility::Public(_)) {
                         return Err(format!("{}.{id}: private API field", s.ident));
                     }
-                    fields.push((
-                        id.to_string(),
-                        resolver.value(&resolver.names.lower(&field.ty)?, None)?,
-                    ));
+                    fields.push(Field {
+                        name: id.to_string(),
+                        docs: extract_doc_comments(&field.attrs),
+                        ty: resolver.value(&resolver.names.lower(&field.ty)?, None)?,
+                    });
                 }
                 types.push(Definition {
                     name: s.ident.to_string(),
@@ -789,7 +797,11 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
                             ));
                         }
                     };
-                    fields.push((case.ident.to_string(), payload));
+                    fields.push(Field {
+                        name: case.ident.to_string(),
+                        docs: extract_doc_comments(&case.attrs),
+                        ty: payload,
+                    });
                 }
                 types.push(Definition {
                     name: e.ident.to_string(),
@@ -811,7 +823,7 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
         }
     }
     for def in &types {
-        for (name, ty) in &def.fields {
+        for Field { name, ty, .. } in &def.fields {
             if def.variant && *ty == Value::Unit {
                 continue;
             }

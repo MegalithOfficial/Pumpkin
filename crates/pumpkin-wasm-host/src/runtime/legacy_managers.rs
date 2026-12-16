@@ -2,7 +2,9 @@
 //! before calling the current interface and release them on guest drop.
 use crate::{
     RequireServer,
-    pumpkin::plugin::{datapack, server::Server, uuid::Uuid, whitelist},
+    pumpkin::plugin::{
+        datapack, operators, permission::PermissionLevel, server::Server, uuid::Uuid, whitelist,
+    },
     state::{FromResource, PluginHostState},
 };
 use std::{convert::identity, sync::Arc};
@@ -10,6 +12,10 @@ use wasmtime::component::{HasSelf, Linker, LinkerInstance, Resource, ResourceTyp
 
 struct DatapackManager;
 struct WhitelistManager;
+struct OpManager;
+impl FromResource for OpManager {
+    type Internal = Arc<pumpkin_core::server::Server>;
+}
 
 impl FromResource for DatapackManager {
     type Internal = Arc<pumpkin_core::server::Server>;
@@ -105,6 +111,18 @@ pub(super) fn add_to_linker(linker: &mut Linker<PluginHostState>) -> wasmtime::R
             "execute-function" => execute_function(name: String) -> single;
         }
     );
+    service!(linker, OpManager, operators, "pumpkin:plugin/server@0.2.1", "op-manager",
+        sync {
+            "is-op" => is_op(id: Uuid);
+            "get-op" => get_op(id: Uuid);
+            "get-permission-level" => get_permission_level(id: Uuid);
+            "list-ops" => list_ops();
+        }
+        async {
+            "op-player" => op_player(name: String, id: Uuid, level: PermissionLevel, bypass: bool) -> identity;
+            "deop-player" => deop_player(id: Uuid) -> single;
+        }
+    );
     service!(linker, WhitelistManager, whitelist, "pumpkin:plugin/server@0.2.1", "whitelist-manager",
         sync {
             "list-entries" => list_entries();
@@ -196,11 +214,23 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn legacy_guest_borrows_and_drops_both_managers() -> wasmtime::Result<()> {
+    async fn legacy_guest_borrows_and_drops_managers() -> wasmtime::Result<()> {
         let (dir, server) = test_server().await?;
         server
             .white_list
             .store(true, std::sync::atomic::Ordering::Relaxed);
+        server
+            .data
+            .operator_config
+            .write()
+            .map_err(|_| wasmtime::Error::msg("operator list unavailable"))?
+            .ops
+            .push(pumpkin_config::op::Op::new(
+                uuid::Uuid::from_u64_pair(17, 31),
+                "Alex".into(),
+                pumpkin_util::PermissionLvl::Three,
+                true,
+            ));
         let engine = new_engine(dir.path()).map_err(wasmtime::Error::new)?;
         let linker = setup_linker(&engine)?;
         let component = Component::new(
@@ -210,6 +240,12 @@ mod tests {
         let mut state = PluginHostState::new();
         let handle = state.add::<Server>(server.clone())?;
         state.server = Some(server);
+        let id = Uuid { high: 17, low: 31 };
+        let Some(entry) = operators::Host::get_op(&mut state, id)? else {
+            wasmtime::bail!("operator missing from current interface");
+        };
+        assert!(entry.bypasses_player_limit);
+        assert!(matches!(entry.level, PermissionLevel::Three));
         let mut store = Store::new(&engine, state);
         let guest = linker.instantiate_async(&mut store, &component).await?;
         let probe = guest.get_typed_func::<(Resource<Server>,), (bool,)>(&mut store, "probe")?;

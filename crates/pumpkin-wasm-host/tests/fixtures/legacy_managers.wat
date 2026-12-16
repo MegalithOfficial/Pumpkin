@@ -10,6 +10,11 @@
   (alias export $packs "datapack-manager" (type $manager))
   (import "pumpkin:plugin/server@0.2.0" (instance $server
     (export "server" (type $s (sub resource)))
+    (export "op-manager" (type $ops (sub resource)))
+    (export "[method]server.get-op-manager"
+      (func (param "self" (borrow $s)) (result (own $ops))))
+    (export "[method]op-manager.is-op"
+      (func (param "self" (borrow $ops)) (param "id" $uuid) (result bool)))
     (export "whitelist-manager" (type $whitelist (sub resource)))
     (export "[method]server.get-whitelist-manager"
       (func (param "self" (borrow $s)) (result (own $whitelist))))
@@ -29,6 +34,10 @@
   (core func $get (canon lower (func $server "[method]server.get-datapack-manager")))
   (core func $enabled (canon lower (func $packs "[method]datapack-manager.is-enabled")
     (memory (core memory $data "memory"))))
+  (alias export $server "op-manager" (type $ops))
+  (core func $ops (canon lower (func $server "[method]server.get-op-manager")))
+  (core func $is-op (canon lower (func $server "[method]op-manager.is-op")))
+  (core func $drop-ops (canon resource.drop $ops))
   (alias export $server "whitelist-manager" (type $whitelist))
   (core func $list (canon lower (func $server "[method]server.get-whitelist-manager")))
   (core func $active (canon lower (func $server "[method]whitelist-manager.is-enabled")))
@@ -37,6 +46,9 @@
   (core func $drop (canon resource.drop $manager))
   (core func $release (canon resource.drop $s))
   (core module $probe
+    (import "" "ops" (func $ops (param i32) (result i32)))
+    (import "" "is-op" (func $is-op (param i32 i64 i64) (result i32)))
+    (import "" "drop-ops" (func $drop-ops (param i32)))
     (import "" "list" (func $list (param i32) (result i32)))
     (import "" "active" (func $active (param i32) (result i32)))
     (import "" "remove" (func $remove (param i32 i64 i64) (result i32)))
@@ -52,8 +64,12 @@
       local.get 0 call $list local.tee $manager call $active i32.and
       local.get $manager i64.const 17 i64.const 31 call $remove i32.eqz i32.and
       local.get $manager call $drop-list
+      local.get 0 call $ops local.tee $manager
+      i64.const 17 i64.const 31 call $is-op i32.and
+      local.get $manager call $drop-ops
       local.get 0 call $release))
   (core instance $probe (instantiate $probe (with "" (instance
+    (export "ops" (func $ops)) (export "is-op" (func $is-op)) (export "drop-ops" (func $drop-ops))
     (export "list" (func $list)) (export "active" (func $active))
     (export "remove" (func $remove))
     (export "drop-list" (func $drop-list))

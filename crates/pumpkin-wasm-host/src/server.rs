@@ -1,7 +1,6 @@
 use super::{AccessorExt, in_active_context, run_blocking};
 use crate::LockIgnorePoison;
 use crate::RequireServer;
-use crate::RwLockIgnorePoison;
 
 use pumpkin_util::text::TextComponent;
 use wasmtime::component::{Accessor, HasSelf, Resource};
@@ -14,7 +13,7 @@ use pumpkin::plugin::server::CommandSender as WasmCommandSender;
 use pumpkin_core::command::CommandSender;
 
 use super::permission::to_wit_permission;
-use super::player::{from_wit_permission_level, parse_ban_expiry, to_wit_permission_level};
+use super::player::parse_ban_expiry;
 use crate::state::PluginHostState;
 use crate::{
     pumpkin::{
@@ -24,7 +23,7 @@ use crate::{
             player::{BanIpOptions, BanPlayerOptions, Player},
             server::{
                 BanManager as WitBanManager, BannedIpEntry, BannedPlayerEntry, Difficulty,
-                Dimension, OpEntry, OpManager as WitOpManager, Server, SysInfo,
+                Dimension, Server, SysInfo,
             },
             uuid::Uuid as WitUuid,
         },
@@ -333,14 +332,6 @@ impl pumpkin::plugin::server::HostServer for PluginHostState {
     ) -> wasmtime::Result<Resource<WitRecipeManager>> {
         let server = self.require_server()?;
         self.add(server.recipe_manager.clone())
-    }
-
-    fn get_op_manager(
-        &mut self,
-        _rep: Resource<Server>,
-    ) -> wasmtime::Result<Resource<WitOpManager>> {
-        let server = self.require_server()?;
-        self.add(server.clone())
     }
 
     fn get_ban_manager(
@@ -870,136 +861,6 @@ impl pumpkin::plugin::server::HostServerWithStore<PluginHostState> for HasSelf<P
         run_blocking(accessor, move || {
             let dispatcher = server.command_dispatcher.load();
             dispatcher.handle_command(&native_sender.into_source(&server), &command);
-        })
-        .await
-    }
-}
-
-impl pumpkin::plugin::server::HostOpManager for PluginHostState {
-    fn is_op(&mut self, _res: Resource<WitOpManager>, id: WitUuid) -> wasmtime::Result<bool> {
-        let server = self.require_server()?;
-        let uuid = WitUuid::from_wit(&id);
-        let ops = server.data.operator_config.read_ignore_poison();
-        Ok(ops.get_entry(&uuid).is_some())
-    }
-
-    fn get_op(
-        &mut self,
-        _res: Resource<WitOpManager>,
-        id: WitUuid,
-    ) -> wasmtime::Result<Option<OpEntry>> {
-        let server = self.require_server()?;
-        let uuid = WitUuid::from_wit(&id);
-        let ops = server.data.operator_config.read_ignore_poison();
-        Ok(ops.get_entry(&uuid).map(|entry| OpEntry {
-            uuid: WitUuid::to_wit(&entry.uuid),
-            name: entry.name.clone(),
-            level: to_wit_permission_level(entry.level),
-            bypasses_player_limit: entry.bypasses_player_limit,
-        }))
-    }
-
-    fn get_permission_level(
-        &mut self,
-        _res: Resource<WitOpManager>,
-        id: WitUuid,
-    ) -> wasmtime::Result<pumpkin::plugin::permission::PermissionLevel> {
-        let server = self.require_server()?;
-        let uuid = WitUuid::from_wit(&id);
-        let ops = server.data.operator_config.read_ignore_poison();
-        Ok(ops.get_entry(&uuid).map_or(
-            pumpkin::plugin::permission::PermissionLevel::Zero,
-            |entry| to_wit_permission_level(entry.level),
-        ))
-    }
-
-    fn list_ops(&mut self, _res: Resource<WitOpManager>) -> wasmtime::Result<Vec<OpEntry>> {
-        let server = self.require_server()?;
-        let config = server.data.operator_config.read_ignore_poison();
-        Ok(config
-            .ops
-            .iter()
-            .map(|entry| OpEntry {
-                uuid: WitUuid::to_wit(&entry.uuid),
-                name: entry.name.clone(),
-                level: to_wit_permission_level(entry.level),
-                bypasses_player_limit: entry.bypasses_player_limit,
-            })
-            .collect())
-    }
-
-    fn drop(&mut self, rep: Resource<WitOpManager>) -> wasmtime::Result<()> {
-        self.drop(rep)
-    }
-}
-
-impl pumpkin::plugin::server::HostOpManagerWithStore<PluginHostState> for HasSelf<PluginHostState> {
-    async fn op_player(
-        accessor: &Accessor<PluginHostState, Self>,
-        _res: Resource<WitOpManager>,
-        name: String,
-        id: WitUuid,
-        level: pumpkin::plugin::permission::PermissionLevel,
-        bypasses_player_limit: bool,
-    ) -> wasmtime::Result<()> {
-        let server = accessor.server()?;
-        let uuid = WitUuid::from_wit(&id);
-        let internal_level = from_wit_permission_level(level);
-
-        run_blocking(accessor, move || {
-            let mut config = server.data.operator_config.write_ignore_poison();
-            if let Some(existing) = config.ops.iter_mut().find(|o| o.uuid == uuid) {
-                existing.level = internal_level;
-                existing.name.clone_from(&name);
-                existing.bypasses_player_limit = bypasses_player_limit;
-            } else {
-                let op_entry =
-                    pumpkin_config::op::Op::new(uuid, name, internal_level, bypasses_player_limit);
-                config.ops.push(op_entry);
-            }
-            config.save();
-            drop(config);
-
-            if let Some(player) = server.get_player_by_uuid(uuid) {
-                let command_dispatcher = server.command_dispatcher.load();
-                player.set_permission_lvl(&server, internal_level, &command_dispatcher);
-            }
-        })
-        .await
-    }
-
-    async fn deop_player(
-        accessor: &Accessor<PluginHostState, Self>,
-        _res: Resource<WitOpManager>,
-        id: WitUuid,
-    ) -> wasmtime::Result<bool> {
-        let server = accessor.server()?;
-        let uuid = WitUuid::from_wit(&id);
-
-        run_blocking(accessor, move || {
-            let removed = {
-                let mut config = server.data.operator_config.write_ignore_poison();
-                config
-                    .ops
-                    .iter()
-                    .position(|o| o.uuid == uuid)
-                    .is_some_and(|op_index| {
-                        config.ops.remove(op_index);
-                        config.save();
-                        true
-                    })
-            };
-
-            if removed && let Some(player) = server.get_player_by_uuid(uuid) {
-                let command_dispatcher = server.command_dispatcher.load();
-                player.set_permission_lvl(
-                    &server,
-                    pumpkin_util::PermissionLvl::Zero,
-                    &command_dispatcher,
-                );
-            }
-
-            removed
         })
         .await
     }

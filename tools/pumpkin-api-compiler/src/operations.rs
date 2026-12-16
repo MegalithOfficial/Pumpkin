@@ -1,5 +1,5 @@
 //! Render the resolved API. Both bindgen backends consume the same package.
-use crate::api::{Definition, Execution, Interface, Kind, Operation, Parameter, Value};
+use crate::api::{Definition, Execution, Field, Interface, Kind, Operation, Parameter, Value};
 use heck::{ToKebabCase, ToSnakeCase, ToUpperCamelCase};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
@@ -123,13 +123,19 @@ fn declaration(wit: &mut String, def: &Definition) {
     docs(wit, "    ", &def.docs);
     let kind = if !def.variant {
         "record"
-    } else if def.fields.iter().all(|(_, v)| *v == Value::Unit) {
+    } else if def.fields.iter().all(|field| field.ty == Value::Unit) {
         "enum"
     } else {
         "variant"
     };
     writeln!(wit, "    {kind} {} {{", wire_name(&def.name)).unwrap();
-    for (name, ty) in &def.fields {
+    for Field {
+        name,
+        ty,
+        docs: field_docs,
+    } in &def.fields
+    {
+        docs(wit, "        ", field_docs);
         let name = wire_name(name);
         match (def.variant, ty) {
             (true, Value::Unit) => writeln!(wit, "        {name},"),
@@ -230,7 +236,7 @@ fn conversions(def: &Definition, source: &syn::Path, module: &syn::Ident) -> Tok
     let mut output = TokenStream::new();
     for (from, to, to_guest) in [(&host, &guest, true), (&guest, &host, false)] {
         let body = if def.variant {
-            let arms = def.fields.iter().map(|(case, ty)| {
+            let arms = def.fields.iter().map(|Field { name: case, ty, .. }| {
                 let rust_case = format_ident!("{case}");
                 let wire_case = format_ident!("{}", case.to_upper_camel_case());
                 let (source_case, target_case) = if to_guest {
@@ -247,7 +253,7 @@ fn conversions(def: &Definition, source: &syn::Path, module: &syn::Ident) -> Tok
             });
             quote!(match value {#(#arms),*})
         } else {
-            let fields = def.fields.iter().map(|(name, ty)| {
+            let fields = def.fields.iter().map(|Field { name, ty, .. }| {
                 let rust = format_ident!("{name}");
                 let wire = format_ident!("{}", name.to_snake_case());
                 let (source, target) = if to_guest { (rust, wire) } else { (wire, rust) };

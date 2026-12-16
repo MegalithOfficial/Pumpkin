@@ -32,35 +32,6 @@ interface server {
         foliage-color: option<u32>,
     }
 
-    /// Represents an operator entry in the ops configuration.
-    record op-entry {
-        uuid: uuid,
-        name: string,
-        level: permission-level,
-        bypasses-player-limit: bool,
-    }
-
-    /// Interface for querying and managing server operators.
-    resource op-manager {
-        /// Checks if a player UUID is currently an operator.
-        is-op: func(id: uuid) -> bool;
-
-        /// Retrieves the operator entry for a player UUID, if present.
-        get-op: func(id: uuid) -> option<op-entry>;
-
-        /// Gets the effective permission level for a player UUID (returns zero if not op).
-        get-permission-level: func(id: uuid) -> permission-level;
-
-        /// Grants operator status to a player (online or offline) with the specified level and bypass setting.
-        op-player: async func(name: string, id: uuid, level: permission-level, bypasses-player-limit: bool);
-
-        /// Revokes operator status from a player (online or offline). Returns true if the player was previously op.
-        deop-player: async func(id: uuid) -> bool;
-
-        /// Returns a list of all operator entries on the server.
-        list-ops: func() -> list<op-entry>;
-    }
-
     /// Represents a banned player entry in the ban list.
     record banned-player-entry {
         uuid: uuid,
@@ -299,9 +270,6 @@ interface server {
 
         /// Returns the recipe manager to register custom recipes.
         get-recipe-manager: func() -> recipe-manager;
-
-        /// Returns the operator manager to query or modify server operators.
-        get-op-manager: func() -> op-manager;
 
         /// Returns the global ban manager for querying and modifying player and IP bans.
         get-ban-manager: func() -> ban-manager;
