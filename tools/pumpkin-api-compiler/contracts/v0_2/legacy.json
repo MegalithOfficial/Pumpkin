@@ -50,7 +50,8 @@
       "pumpkin:plugin/server/[method]server.get-enchantment": "pumpkin:plugin/enchantments/get-enchantment",
       "pumpkin:plugin/server/[method]server.get-all-enchantment-ids": "pumpkin:plugin/enchantments/get-all-enchantment-ids",
       "pumpkin:plugin/server/[method]server.get-all-permissions": "pumpkin:plugin/permission/get-all-permissions",
-      "pumpkin:plugin/server/[method]server.get-op-permission-level": "pumpkin:plugin/permission/get-op-permission-level"
+      "pumpkin:plugin/server/[method]server.get-op-permission-level": "pumpkin:plugin/permission/get-op-permission-level",
+      "pumpkin:plugin/ipc/send-ipc-message": "pumpkin:plugin/ipc/send"
     }
   }
 }

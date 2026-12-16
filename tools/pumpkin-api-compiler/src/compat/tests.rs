@@ -493,3 +493,42 @@ fn retained_receivers_survive_a_shared_target_rename() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn rename_alone_cannot_remove_a_borrowed_receiver() -> Result<(), String> {
+    let old = contract(
+        2,
+        "interface hub { resource settings { get-flag: func() -> bool; } }",
+    )?;
+    let new = contract(
+        3,
+        "interface hub { resource settings; } interface status { is-enabled: func() -> bool; }",
+    )?;
+    let mut rules = Rules::default();
+    rules.renames.insert(
+        "fixture:api/hub/[method]settings.get-flag".into(),
+        "fixture:api/status/is-enabled".into(),
+    );
+    assert!(
+        plan(&[&old, &new], std::slice::from_ref(&rules))
+            .is_err_and(|e| e.contains("validate the borrowed receiver"))
+    );
+    rules.services.insert(
+        "fixture:api/hub/type:settings".into(),
+        Service {
+            to: "fixture:api/status".into(),
+            getter: None,
+            suspend: false,
+        },
+    );
+    let routes = plan(&[&old, &new], &[rules])?;
+    let [route] = routes.as_slice() else {
+        return Err("expected one migrated method".into());
+    };
+    assert_eq!(
+        route.receiver.as_ref().map(|r| r.resource.as_str()),
+        Some("fixture:api/hub/type:settings")
+    );
+    assert!(route.args.is_empty());
+    Ok(())
+}

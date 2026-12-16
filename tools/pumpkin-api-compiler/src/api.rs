@@ -18,6 +18,7 @@ fn valid_identifier(name: &str) -> bool {
 #[derive(Default)]
 struct Attr {
     mapped: bool,
+    import: Option<String>,
     resource: Option<String>,
     name: Option<String>,
     skip: bool,
@@ -50,12 +51,14 @@ fn attr(attrs: &[Attribute], names: &Names) -> Result<Option<Attr>, String> {
                 return Err(meta.error("duplicate API option"));
             }
             match key.as_str() {
-                "resource" | "name" => {
+                "resource" | "name" | "import" => {
                     let value = meta.value()?.parse::<syn::LitStr>()?.value();
                     if !valid_identifier(&value) || value.to_kebab_case() != value {
                         return Err(meta.error("expected a kebab-case identifier"));
                     }
-                    if key == "name" {
+                    if key == "import" {
+                        opts.import = Some(value)
+                    } else if key == "name" {
                         opts.name = Some(value)
                     } else {
                         opts.resource = Some(value)
@@ -71,7 +74,7 @@ fn attr(attrs: &[Attribute], names: &Names) -> Result<Option<Attr>, String> {
             Ok(())
         })
         .map_err(|e| e.to_string())?;
-        if ((opts.skip || opts.mapped) && seen.len() != 1)
+        if ((opts.skip || opts.mapped || opts.import.is_some()) && seen.len() != 1)
             || (opts.constructor && (opts.static_method || opts.name.is_some()))
         {
             return Err("conflicting API options".into());
@@ -101,6 +104,7 @@ pub enum Value {
     Scalar(String),
     Str,
     Named(String),
+    Alias(String),
     Pair(Box<Value>, Box<Value>),
     OwnedField { module: String, name: String },
     Mapped(String),
@@ -150,6 +154,8 @@ pub struct Definition {
 #[derive(Debug, Serialize)]
 pub struct Interface {
     pub external_wit: bool,
+    pub aliases: Vec<Field>,
+    pub imported_enums: BTreeMap<String, String>,
     pub handle_imports: BTreeSet<(String, String)>,
     pub since: Option<String>,
     pub module: String,
@@ -205,6 +211,7 @@ pub fn collect(root: &Path) -> Result<Vec<Interface>, String> {
         .map_err(|e| format!("{}: {e}", name))?;
         if interface.operations.is_empty()
             && interface.types.is_empty()
+            && interface.aliases.is_empty()
             && interface.resources.is_empty()
         {
             continue;
@@ -214,7 +221,15 @@ pub fn collect(root: &Path) -> Result<Vec<Interface>, String> {
         }
         interfaces.push(interface);
     }
+    let mut enum_bindings = BTreeSet::new();
     for interface in &interfaces {
+        for (ty, source) in &interface.imported_enums {
+            if !enum_bindings.insert((source, ty)) {
+                return Err(format!(
+                    "duplicate enum mapping for {source}.{ty}, reuse the existing alias"
+                ));
+            }
+        }
         for (source, ty) in &interface.imports {
             let exported = interfaces.iter().any(|other| {
                 other.name == *source
@@ -226,7 +241,7 @@ pub fn collect(root: &Path) -> Result<Vec<Interface>, String> {
                                 .any(|f| matches!(f.ty, Value::OwnedField { .. }))
                     })
             });
-            if !exported {
+            if !exported && interface.imported_enums.get(ty) != Some(source) {
                 return Err(format!(
                     "{}: {source} does not export API value {ty}",
                     interface.name
@@ -248,6 +263,8 @@ struct Resolver<'a> {
     values: BTreeMap<String, String>,
     handles: BTreeMap<String, String>,
     mapped: BTreeSet<String>,
+    aliases: Vec<Field>,
+    imported_enums: BTreeMap<String, String>,
     owned_records: BTreeSet<String>,
     resources: BTreeMap<String, String>,
 }
@@ -383,6 +400,15 @@ impl Resolver<'_> {
                             });
                         }
                         if let Some(name) = self.values.get(path) {
+                            if let Some(module) = self.imported_enums.get(name) {
+                                return Ok(Value::Imported {
+                                    module: module.clone(),
+                                    name: name.clone(),
+                                });
+                            }
+                            if self.aliases.iter().any(|a| a.name == *name) {
+                                return Ok(Value::Alias(name.clone()));
+                            }
                             if self.owned_records.contains(name) {
                                 return Ok(Value::OwnedRecord(name.clone()));
                             }
@@ -441,6 +467,9 @@ impl Resolver<'_> {
             _ => Execution::Sync,
         };
         let resource = owner.and_then(|o| self.resources.get(o)).cloned();
+        if opts.import.is_some() {
+            return Err("import requires a type alias".into());
+        }
         if opts.mapped {
             return Err("mapped requires a type alias".into());
         }
@@ -639,6 +668,8 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
         values: BTreeMap::new(),
         handles: BTreeMap::new(),
         mapped: BTreeSet::new(),
+        aliases: Vec::new(),
+        imported_enums: BTreeMap::new(),
         owned_records: BTreeSet::new(),
         resources: BTreeMap::new(),
     };
@@ -691,8 +722,38 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
                     && !opts.static_method
                 {
                     resolver.handles.insert(format!("{module}::{id}"), owner);
+                } else if let Some(source) = opts.import {
+                    resolver
+                        .values
+                        .insert(format!("{module}::{id}"), id.clone());
+                    resolver.imported_enums.insert(id, source);
+                } else if !opts.blocking
+                    && !opts.skip
+                    && opts.name.is_none()
+                    && !opts.constructor
+                    && !opts.static_method
+                {
+                    let value = resolver.value(&resolver.names.lower(&alias.ty)?, None)?;
+                    if !(matches!(value, Value::Scalar(_))
+                        || matches!(&value,Value::List(t) if matches!(**t,Value::Scalar(_))))
+                    {
+                        return Err(format!(
+                            "{id}: API aliases require a scalar or a list of scalars"
+                        ));
+                    }
+                    if !seen.insert(id.to_kebab_case()) {
+                        return Err(format!("duplicate type {id}"));
+                    }
+                    resolver
+                        .values
+                        .insert(format!("{module}::{id}"), id.clone());
+                    resolver.aliases.push(Field {
+                        name: id,
+                        docs: extract_doc_comments(&alias.attrs),
+                        ty: value,
+                    });
                 } else {
-                    return Err("expected mapped or resource on API alias".into());
+                    return Err("invalid API type alias options".into());
                 }
                 continue;
             }
@@ -743,6 +804,7 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
         if !matches!(vis, Visibility::Public(_))
             || !generics.params.is_empty()
             || opts.mapped
+            || opts.import.is_some()
             || opts.resource.is_some()
             || opts.skip
             || opts.static_method
@@ -966,6 +1028,8 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
     }
     Ok(Interface {
         external_wit,
+        aliases: resolver.aliases,
+        imported_enums: resolver.imported_enums,
         handle_imports: handles,
         imports,
         since,

@@ -1,11 +1,16 @@
+// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
 @since(version = 0.1.0)
 interface ipc {
+    /// Exact plugin name declared in its metadata. Matching is case sensitive.
     type plugin-id = string;
+    /// Opaque request or reply bytes. The host forwards these without decoding them.
     type ipc-message = list<u8>;
 
-    /// Sends a message to another plugin and returns its response.
+    /// Sends bytes to the plugin named by `recipient` and waits for its reply.
     ///
-    /// The message is transferred by value. The call may suspend while the
-    /// recipient runs or waits on host work.
-    send-ipc-message: async func(recipient: plugin-id, message: ipc-message) -> result<result<ipc-message, string>>;
+    /// The host supplies the sender's name. An outer error means the recipient
+    /// is unavailable or the caller tried to send to itself. An inner error
+    /// carries the recipient's rejection message. The two plugins agree on
+    /// how to encode the request and reply.
+    send: async func(recipient: plugin-id, message: ipc-message) -> result<result<ipc-message, string>>;
 }

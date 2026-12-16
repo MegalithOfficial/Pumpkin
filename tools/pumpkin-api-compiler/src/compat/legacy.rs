@@ -37,7 +37,7 @@ pub(crate) fn emit(
     let mut groups = BTreeMap::<_, TokenStream>::new();
     for route in routes {
         let Some(receiver) = &route.receiver else {
-            return Err(format!("{}: missing resource migration", route.source));
+            continue;
         };
         let (owner, resource) = receiver
             .resource
@@ -93,7 +93,14 @@ pub(crate) fn emit(
         )?);
     }
     let groups = groups.into_values();
-    Ok(quote! { #markers #(#groups)* })
+    let wrappers = super::tracks::wrappers(
+        old,
+        current,
+        Some(namespace),
+        routes,
+        &super::RustBindings::default(),
+    )?;
+    Ok(quote! { #markers #(#groups)* #wrappers })
 }
 
 fn method(

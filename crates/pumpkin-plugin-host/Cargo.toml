@@ -12,6 +12,7 @@ postcard.workspace = true
 tracing.workspace = true
 tracing-serde-structured.workspace = true
 pumpkin-core.workspace = true
+pumpkin-nbt.workspace = true
 pumpkin-protocol.workspace = true
 tokio = { workspace = true, features = ["sync"] }
 pumpkin-config.workspace = true

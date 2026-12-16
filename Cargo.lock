@@ -3387,6 +3387,7 @@ dependencies = [
  "pumpkin-core",
  "pumpkin-data",
  "pumpkin-macros",
+ "pumpkin-nbt",
  "pumpkin-protocol",
  "pumpkin-util",
  "sysinfo",

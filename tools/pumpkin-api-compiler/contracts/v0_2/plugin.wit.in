@@ -27,8 +27,6 @@ world plugin {
     import command;
     /// Provides the plugin execution context.
     import context;
-    /// Provides internationalization and translation support.
-    import i18n;
     /// Provides task scheduling for delayed or repeating logic.
     import scheduler;
     /// Provides world information and block manipulation.
@@ -45,8 +43,6 @@ world plugin {
     import status-effect;
     /// Provides block entity types and instances.
     import block-entity;
-    /// Provides 1 : 1 inter-plugin communication
-    import ipc;
     /// Provides entity attribute types and modifiers.
     import attributes;
     /// Provides player management.

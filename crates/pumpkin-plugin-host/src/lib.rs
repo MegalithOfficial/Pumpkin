@@ -2,8 +2,11 @@ use pumpkin_core::server::Server;
 use std::sync::Arc;
 
 pub mod bans;
+pub mod biome_registry;
 pub mod datapack;
 pub mod enchantments;
+pub mod i18n;
+pub mod ipc;
 pub mod logging;
 pub mod operators;
 pub mod permission;

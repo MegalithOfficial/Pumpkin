@@ -265,7 +265,7 @@ impl Plugin for Fixture {
         }
         // cancel_task is a synchronous import; the send is an async one and has to be awaited
         scheduler::cancel_task(0);
-        ipc::send_ipc_message(sender, message)
+        ipc::send(sender, message)
             .await
             .map_err(|()| "ipc send failed".to_string())?
     }

@@ -170,10 +170,7 @@ fn component_declares_the_mixed_v0_2_world() {
 
     // The fixture imports one async host function and one synchronous one
     let ipc = instance_funcs(&engine, &component, IPC_INSTANCE, true);
-    assert!(
-        is_async(&ipc, "send-ipc-message"),
-        "send-ipc-message should be an async import"
-    );
+    assert!(is_async(&ipc, "send"), "send should be an async import");
     let scheduler = instance_funcs(&engine, &component, SCHEDULER_INSTANCE, true);
     assert!(
         !is_async(&scheduler, "cancel-task"),
@@ -219,7 +216,7 @@ async fn instantiate(
         .instance(IPC_INSTANCE)
         .expect("failed to define the ipc import instance")
         .func_wrap_concurrent(
-            "send-ipc-message",
+            "send",
             |accessor: &Accessor<Arc<State>>, (recipient, mut message): (String, Vec<u8>)| {
                 Box::pin(async move {
                     let state = accessor.with(|mut store| Arc::clone(store.data_mut()));
@@ -240,7 +237,7 @@ async fn instantiate(
                 })
             },
         )
-        .expect("failed to define send-ipc-message");
+        .expect("failed to define send");
 
     // Recipe builders use HashMap; a deterministic WASI hash seed keeps the fixture reproducible.
     linker

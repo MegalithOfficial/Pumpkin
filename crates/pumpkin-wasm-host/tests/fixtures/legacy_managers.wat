@@ -1,4 +1,8 @@
 (component
+  (import "pumpkin:plugin/ipc@0.2.0" (instance
+    (export "send-ipc-message"
+      (func async (param "recipient" string) (param "message" (list u8))
+        (result (result (result (list u8) (error string))))))))
   (import "pumpkin:plugin/uuid@0.2.0" (instance $ids
     (type $record (record (field "high" u64) (field "low" u64)))
     (export "uuid" (type (eq $record)))))

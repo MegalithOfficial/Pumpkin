@@ -1,0 +1,33 @@
+// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+@since(version = 0.2.1)
+interface biome-registry {
+    /// Climate and client visuals for a custom biome. Colors use the low 24 bits
+    /// in RGB order (`0xRRGGBB`). Unset colors leave the corresponding override out.
+    record biome-config {
+        /// Namespaced identifier such as `myplugin:crimson_highlands`.
+        id: string,
+        /// Allows rain or snow, depending on the local temperature.
+        has-precipitation: bool,
+        /// Base biome temperature before altitude adjustments.
+        temperature: f32,
+        /// Moisture value used when computing vegetation colors.
+        downfall: f32,
+        sky-color: u32,
+        fog-color: option<u32>,
+        water-color: u32,
+        water-fog-color: option<u32>,
+        grass-color: option<u32>,
+        foliage-color: option<u32>,
+    }
+
+    /// Registers or updates a custom biome and returns its network ID.
+    ///
+    /// Call this before the server sends registries to any client. Invalid IDs,
+    /// the reserved `minecraft` namespace and late registrations return an error.
+    /// Chunks store IDs in one byte. At 256 entries only updates are possible.
+    register: func(config: biome-config) -> result<u8, string>;
+
+    /// Looks up a vanilla or custom biome by namespaced ID. Returns none for
+    /// unknown names. Store the namespaced ID across server restarts.
+    get-raw-id: func(id: string) -> option<u8>;
+}

@@ -298,13 +298,14 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
     let (resolved, wit) = CURRENT.compile(&events)?;
     files.insert("event.wit".into(), wit);
     files.extend(api_files(&modules, &files)?);
+    let package = resolve_package(&files)?;
     let mut glue = proc_macro2::TokenStream::new();
     if host {
         for module in &modules {
+            glue.extend(operations::imported_enums(module, &package)?);
             glue.extend(operations::host(module)?);
         }
     }
-    let package = resolve_package(&files)?;
     let registrations = events::bindings::generate(target, &resolved, &package)?;
     fs::create_dir_all(&dir)?;
     for (name, contents) in &files {

@@ -82,7 +82,7 @@ pub mod command {
 }
 
 pub use wit::pumpkin::plugin::{
-    advancement as advancement_wit, bans, bedrock_packets, block_entity, boss_bar,
+    advancement as advancement_wit, bans, bedrock_packets, biome_registry, block_entity, boss_bar,
     command as command_wit, common,
     context::{self, MarketplaceMetadata},
     damage_types as damage_types_wit, data_components, datapack as datapack_wit,
@@ -227,14 +227,14 @@ pub trait Plugin: Send + Sync + 'static {
         Ok(())
     }
 
-    /// Called when another plugin sends this one a message with [`host::ipc::send_ipc_message`]
+    /// Called when another plugin sends this one a message with [`host::ipc::send`]
     ///
     /// `sender` is the name of the sending plugin, and the sender awaits the reply; the default
     /// rejects every message
     ///
     /// # Errors
     ///
-    /// The error string reaches the sender as the inner `Err` of its `send_ipc_message` call
+    /// The error string reaches the sender as the inner `Err` of its `send` call
     async fn handle_ipc_message(
         &self,
         sender: PluginId,

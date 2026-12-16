@@ -48,9 +48,7 @@ pub mod forms;
 pub mod gametest;
 pub mod generated_packets;
 pub mod gui;
-pub mod i18n;
 pub mod inventory;
-pub mod ipc;
 pub mod item_stack;
 pub mod java_dialogs;
 pub mod living_entity;
@@ -1166,6 +1164,23 @@ mod tests {
     use pumpkin_protocol::java::client::play::CSetBlockDestroyStage as ProtocolCSetBlockDestroyStage;
     use pumpkin_util::math::position::BlockPos;
     use pumpkin_util::version::JavaMinecraftVersion;
+
+    #[test]
+    fn translations_keep_distinct_guest_locales() -> wasmtime::Result<()> {
+        use crate::pumpkin::plugin::{common::Locale, i18n::Host};
+        let mut state = crate::state::PluginHostState::new();
+        for (locale, json) in [
+            (Locale::EnUs, r#"{"hello":"Hello"}"#),
+            (Locale::DeDe, r#"{"hello":"Hallo"}"#),
+        ] {
+            state.load_translations("locale-test".into(), json.into(), locale)?;
+        }
+        let key = "locale-test:hello";
+        assert_eq!(state.translate(key.into(), Locale::EnUs)?, "Hello");
+        assert_eq!(state.translate(key.into(), Locale::DeDe)?, "Hallo");
+        assert_eq!(state.translate(key.into(), Locale::FrFr)?, "Hello");
+        Ok(())
+    }
 
     #[test]
     fn serializes_destroy_stage() {

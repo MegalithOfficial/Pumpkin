@@ -72,6 +72,18 @@ pub(crate) fn imports(
             )?;
         });
     }
+    code.extend(wrappers(old, current, None, routes, bindings)?);
+    Ok(code)
+}
+
+pub(super) fn wrappers(
+    old: &Resolve,
+    current: &Resolve,
+    patch: Option<&Resolve>,
+    routes: &[Route],
+    bindings: &RustBindings,
+) -> Result<TokenStream, String> {
+    let mut code = TokenStream::new();
     for route in routes {
         if route.receiver.is_some() {
             continue;
@@ -91,7 +103,13 @@ pub(crate) fn imports(
         let (owner, name) = route.source.rsplit_once('/').ok_or("missing source")?;
         let (target, method) = route.target.rsplit_once('/').ok_or("missing target")?;
         let f = interface_fn(old, owner, name)?;
-        let instance = super::legacy::binding(old, owner)?;
+        if patch.is_some_and(|world| interface_fn(world, owner, name).is_ok()) {
+            return Err(format!(
+                "{}: legacy import conflicts with active track",
+                route.source
+            ));
+        }
+        let instance = super::legacy::binding(patch.unwrap_or(old), owner)?;
         let module = format_ident!(
             "{}",
             target
@@ -137,10 +155,14 @@ pub(crate) fn imports(
         } else {
             quote!(func_wrap(#name,|mut caller,#tuple|#host::#method(caller.data_mut(),#(#args,)*) #map))
         };
-        code.extend(quote! {
-            linker.allow_shadowing(true).instance(#instance)?.#registration?;
-            linker.allow_shadowing(false);
-        });
+        if interface_fn(current, owner, name).is_ok() {
+            code.extend(quote! {
+                linker.allow_shadowing(true).instance(#instance)?.#registration?;
+                linker.allow_shadowing(false);
+            });
+        } else {
+            code.extend(quote!(linker.instance(#instance)?.#registration?;));
+        }
     }
     Ok(code)
 }

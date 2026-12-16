@@ -178,7 +178,7 @@ fn context_is_injected_and_host_failures_stay_outside_guest_results() {
 fn rejects_inaccessible_exports_and_conflicting_annotations() {
     for (source, diagnostic) in [
         ("#[api] pub(crate) fn hidden() {}", "public"),
-        ("#[api] pub type Number = u32;", "expected"),
+        ("#[api] pub type Numbers = Option<u32>;", "scalar"),
         ("#[api] pub enum Case { Invalid(()) }", "payload"),
         (
             "#[api] pub fn bad(ctx: &crate::HostContext<'static>) {}",
@@ -315,4 +315,22 @@ fn pair_results_evaluate_the_host_operation_once() {
     let api = discover("cursor", "#[api] pub fn advance() -> (u32,u32) { (1,2) }").unwrap();
     let (_, _, host) = render(&api);
     assert_eq!(host.matches(":: advance (").count(), 1);
+}
+
+#[test]
+fn binary_aliases_preserve_docs_and_list_element_types() {
+    let api = discover(
+        "transport",
+        r#"
+        use pumpkin_macros::api;
+        /// Encoded frame.
+        #[api] pub type Frame = Vec<u8>;
+        #[api] pub fn receive(data: Frame) -> Option<Frame> { None }
+    "#,
+    )
+    .unwrap();
+    let (resolve, interface, _) = render(&api);
+    let frame = &resolve.types[resolve.interfaces[interface].types["frame"]];
+    assert_eq!(frame.docs.contents.as_deref(), Some("Encoded frame."));
+    assert!(matches!(frame.kind, TypeDefKind::List(Type::U8)));
 }

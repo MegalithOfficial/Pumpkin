@@ -20,6 +20,7 @@ impl Value {
             Self::OwnedField { name, .. }
             | Self::OwnedRecord(name)
             | Self::Mapped(name)
+            | Self::Alias(name)
             | Self::Named(name)
             | Self::Imported { name, .. }
             | Self::Resource {
@@ -61,7 +62,10 @@ impl Value {
                 let name = format_ident!("{name}");
                 quote!(Resource<crate::pumpkin::plugin::#owner::#name>)
             }
-            Self::OwnedRecord(name) | Self::Mapped(name) | Self::Named(name) => {
+            Self::OwnedRecord(name)
+            | Self::Mapped(name)
+            | Self::Alias(name)
+            | Self::Named(name) => {
                 let ty = format_ident!("{}", name.to_upper_camel_case());
                 quote!(crate::pumpkin::plugin::#module::#ty)
             }
@@ -219,6 +223,19 @@ pub fn wit(api: &Interface) -> String {
         writeln!(wit, "    use {}.{{{}}};", wire_name(module), wire_name(ty)).unwrap();
     }
     if !api.imports.is_empty() || !api.handle_imports.is_empty() {
+        wit.push('\n');
+    }
+    for alias in &api.aliases {
+        docs(&mut wit, "    ", &alias.docs);
+        writeln!(
+            wit,
+            "    type {} = {};",
+            wire_name(&alias.name),
+            alias.ty.wire()
+        )
+        .unwrap();
+    }
+    if !api.aliases.is_empty() {
         wit.push('\n');
     }
     for def in &api.types {
@@ -455,4 +472,46 @@ pub fn host(api: &Interface) -> Result<TokenStream, String> {
         }
     }
     Ok(quote! {const _:()={use crate::pumpkin::plugin::#module; #code};})
+}
+
+/// Bind an existing WIT enum to a shared Rust enum with matching variants.
+/// Exhaustive matches make a newly added or renamed case a compile error.
+pub(crate) fn imported_enums(
+    api: &Interface,
+    package: &wit_parser::Resolve,
+) -> Result<TokenStream, String> {
+    let mut code = TokenStream::new();
+    let source = syn::parse_str::<syn::Path>(&api.module).map_err(|e| e.to_string())?;
+    for (name, module) in &api.imported_enums {
+        let iface = package
+            .interfaces
+            .iter()
+            .find_map(|(_, i)| (i.name.as_ref() == Some(module)).then_some(i))
+            .ok_or_else(|| format!("unknown interface {module}"))?;
+        let id = iface
+            .types
+            .get(&name.to_kebab_case())
+            .ok_or_else(|| format!("unknown enum {module}.{name}"))?;
+        let wit_parser::TypeDefKind::Enum(def) = &package.types[*id].kind else {
+            return Err(format!("{module}.{name} must be an enum"));
+        };
+        let cases = def
+            .cases
+            .iter()
+            .map(|case| format_ident!("{}", case.name.to_upper_camel_case()))
+            .collect::<Vec<_>>();
+        let owner = format_ident!("{}", module.to_snake_case());
+        let ty = format_ident!("{name}");
+        let wire = quote!(crate::pumpkin::plugin::#owner::#ty);
+        let host = quote!(#source::#ty);
+        code.extend(quote! {
+            impl From<#wire> for #host{
+                fn from(value:#wire)->Self{match value{#(#wire::#cases=>Self::#cases,)*}}
+            }
+            impl From<#host> for #wire{
+                fn from(value:#host)->Self{match value{#(#host::#cases=>Self::#cases,)*}}
+            }
+        });
+    }
+    Ok(code)
 }
