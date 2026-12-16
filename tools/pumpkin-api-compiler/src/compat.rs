@@ -23,6 +23,9 @@ pub struct Rules {
 pub enum Argument {
     Input(usize),
     Default(Value),
+    /// Pass the new function to the adapter after all legacy arguments,
+    /// including the borrowed receiver used to validate the capability.
+    Target,
 }
 
 #[derive(Debug, Serialize)]
@@ -200,13 +203,25 @@ pub fn plan(versions: &[&Resolve], rules: &[Rules]) -> Result<Vec<Route>, String
             }
             let mut route = routes.remove(path);
             if let Some(adapter) = rules.adapters.get(path) {
-                if index + 1 != versions.len() - 1
-                    || rules.renames.contains_key(path)
-                    || syn::parse_str::<syn::Ident>(adapter).is_err()
+                if index + 1 != versions.len() - 1 || syn::parse_str::<syn::Ident>(adapter).is_err()
                 {
                     return Err(format!(
                         "{path} requires a direct adapter to the current host"
                     ));
+                }
+                if rules.renames.contains_key(path) {
+                    let current = new
+                        .operations
+                        .get(target)
+                        .ok_or_else(|| format!("{path}: missing adapter target {target}"))?;
+                    if !sig.method_to_function(current) {
+                        return Err(format!(
+                            "{path} -> {target}: only a host method can be redirected to a standalone function"
+                        ));
+                    }
+                    if let Some(route) = &mut route {
+                        route.args.push(Argument::Target);
+                    }
                 }
                 if let Some(route) = &mut route {
                     route.adapter = Some(adapter.clone());
@@ -220,6 +235,11 @@ pub fn plan(versions: &[&Resolve], rules: &[Rules]) -> Result<Vec<Route>, String
                     .get(target)
                     .ok_or_else(|| format!("{path} was removed without an adapter"))?;
                 if let Some(reason) = sig.change(current) {
+                    if sig.method_to_function(current) {
+                        return Err(format!(
+                            "{path} -> {target} requires an adapter to validate the borrowed receiver"
+                        ));
+                    }
                     if sig.callback
                         || !current.params.starts_with(&sig.params)
                         || sig.result != current.result

@@ -15,6 +15,12 @@ pub struct RustBindings {
 }
 
 impl RustBindings {
+    fn operation(&self, target: &str) -> Result<&syn::Path, String> {
+        self.operations
+            .get(target)
+            .ok_or_else(|| format!("missing Rust binding for {target}"))
+    }
+
     fn adapter(&self, source: &str, name: &str) -> Result<&syn::Path, String> {
         self.adapters
             .get(name)
@@ -31,6 +37,9 @@ impl RustBindings {
     pub(crate) fn check_migration(&self, route: &Route) -> Result<(), String> {
         if let Some(name) = &route.adapter {
             self.adapter(&route.source, name)?;
+            if route.args.last() == Some(&Argument::Target) {
+                self.operation(&route.target)?;
+            }
         }
         for (&index, name) in &route.enum_params {
             let Some(Argument::Default(Value::String(value))) = route.args.get(index) else {
@@ -46,15 +55,16 @@ impl RustBindings {
     pub fn call(&self, route: &Route, inputs: &[TokenStream]) -> Result<TokenStream, String> {
         let callable = match &route.adapter {
             Some(name) => self.adapter(&route.source, name)?,
-            None => self
-                .operations
-                .get(&route.target)
-                .ok_or_else(|| format!("missing Rust binding for {}", route.target))?,
+            None => self.operation(&route.target)?,
         };
         let mut args = Vec::with_capacity(route.args.len());
         let mut consumed = 0;
         for (index, argument) in route.args.iter().enumerate() {
             let expr = match argument {
+                Argument::Target if route.adapter.is_some() => {
+                    let target = self.operation(&route.target)?;
+                    quote!(#target)
+                }
                 Argument::Input(i) if *i == consumed && consumed < inputs.len() => {
                     consumed += 1;
                     inputs[*i].clone()
@@ -178,6 +188,85 @@ mod tests {
                 #travel_call;
             }
         };
+        compile_and_run(source)
+    }
+
+    #[test]
+    fn moving_a_method_keeps_the_legacy_capability() -> Result<(), Box<dyn std::error::Error>> {
+        let declaration = "is-enabled: func(name: string) -> bool;";
+        let mut old = Resolve::default();
+        old.push_str(
+            "old.wit",
+            &format!(
+                "package fixture:api@0.2.0; interface packs {{
+                resource manager {{ {declaration} }}
+            }}"
+            ),
+        )?;
+        let mut new = Resolve::default();
+        new.push_str(
+            "new.wit",
+            &format!("package fixture:api@0.3.0; interface packs {{ {declaration} }}"),
+        )?;
+        let method = "fixture:api/packs/[method]manager.is-enabled";
+        let function = "fixture:api/packs/is-enabled";
+        let mut rules = Rules::default();
+        rules.renames.insert(method.into(), function.into());
+        let versions = [&old, &new];
+        let error = plan(&versions, std::slice::from_ref(&rules)).unwrap_err();
+        assert!(error.contains(method) && error.contains("borrowed receiver"));
+        rules
+            .adapters
+            .insert(method.into(), "legacy_enabled".into());
+        let routes = plan(&versions, &[rules])?;
+        let route = routes
+            .iter()
+            .find(|r| r.source == method)
+            .ok_or("missing route")?;
+        let mut bindings = RustBindings::default();
+        assert!(
+            bindings
+                .check_migration(route)
+                .unwrap_err()
+                .contains("missing adapter legacy_enabled")
+        );
+        bindings
+            .adapters
+            .insert("legacy_enabled".into(), syn::parse_quote!(validate));
+        assert!(
+            bindings
+                .check_migration(route)
+                .unwrap_err()
+                .contains(function)
+        );
+        bindings
+            .operations
+            .insert(function.into(), syn::parse_quote!(is_enabled));
+        bindings.check_migration(route)?;
+        let call = bindings.call(route, &[quote!(&manager), quote!(name)])?;
+        compile_and_run(quote! {
+            struct Manager { allowed: bool }
+            fn is_enabled(name: String) -> bool {
+                assert_eq!(name, "active");
+                true
+            }
+            fn validate(manager: &Manager, name: String, lookup: fn(String) -> bool) -> Result<bool, ()> {
+                if !manager.allowed { return Err(()); }
+                Ok(lookup(name))
+            }
+            fn main() {
+                let mut manager = Manager { allowed: false };
+                let name = String::from("denied");
+                assert_eq!(#call, Err(()));
+                manager.allowed = true;
+                let name = String::from("active");
+                assert_eq!(#call, Ok(true));
+                drop(manager);
+            }
+        })
+    }
+
+    fn compile_and_run(source: TokenStream) -> Result<(), Box<dyn std::error::Error>> {
         let scratch = tempfile::tempdir()?;
         let file = scratch.path().join("calls.rs");
         let binary = scratch

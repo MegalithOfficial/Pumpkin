@@ -5,9 +5,8 @@ use wit_parser::{
     TypeOwner, WorldItem,
 };
 
-#[derive(PartialEq)]
 pub(super) struct Signature {
-    kind: std::mem::Discriminant<FunctionKind>,
+    kind: FunctionKind,
     resource: Option<String>,
     external_id: Option<String>,
     pub params: Vec<(String, String)>,
@@ -16,9 +15,22 @@ pub(super) struct Signature {
 }
 
 impl Signature {
+    pub fn method_to_function(&self, new: &Self) -> bool {
+        !self.callback
+            && !new.callback
+            && matches!(
+                self.kind,
+                FunctionKind::Method(_) | FunctionKind::AsyncMethod(_)
+            )
+            && matches!(
+                new.kind,
+                FunctionKind::Freestanding | FunctionKind::AsyncFreestanding
+            )
+    }
+
     pub fn same_kind(&self, new: &Self) -> bool {
         self.callback == new.callback
-            && self.kind == new.kind
+            && std::mem::discriminant(&self.kind) == std::mem::discriminant(&new.kind)
             && self.resource == new.resource
             && self.external_id == new.external_id
     }
@@ -125,7 +137,7 @@ impl Graph<'_> {
 
     fn function(&mut self, path: String, f: &Function, callback: bool) -> Result<(), String> {
         let sig = Signature {
-            kind: std::mem::discriminant(&f.kind),
+            kind: f.kind.clone(),
             resource: f
                 .kind
                 .resource()
