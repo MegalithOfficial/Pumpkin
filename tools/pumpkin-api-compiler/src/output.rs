@@ -41,7 +41,7 @@ impl events::Contract {
     /// Check or publish only the development event interface and its ABI additions.
     pub fn sync_events(&self, check: bool) -> Result<()> {
         let events = events::collect()?;
-        let files = self.package(self.render(&events)?)?;
+        let (files, _) = self.package(self.render(&events)?)?;
         let path = self.wit_dir().join("event.wit");
         let contents = files[Path::new("event.wit")].as_bytes();
         if check {
@@ -66,7 +66,7 @@ impl events::Contract {
 
     // Resolve the entire package before replacing any output. event.wit may be
     // missing or stale, so it must never participate in generating its successor.
-    fn package(&self, event: String) -> Result<BTreeMap<PathBuf, String>> {
+    fn package(&self, event: String) -> Result<(BTreeMap<PathBuf, String>, wit_parser::Resolve)> {
         let dir = self.wit_dir();
         let mut files = BTreeMap::from([(PathBuf::from("event.wit"), event)]);
         for file in fs::read_dir(&dir)? {
@@ -81,19 +81,31 @@ impl events::Contract {
             sources.push(name, contents.as_str());
         }
         let group = sources.parse().map_err(|(_, e)| e)?;
-        wit_parser::Resolve::default().push_group(group)?;
-        Ok(files)
+        let mut resolve = wit_parser::Resolve::default();
+        resolve.push_group(group)?;
+        Ok((files, resolve))
     }
 }
 
+pub enum BindingTarget {
+    Host,
+    Sdk,
+}
+
 /// Prepare inputs for the native, Wasmtime and guest binding macros.
-pub fn prepare_bindings() -> Result<()> {
+pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
     let out = PathBuf::from(env::var_os("OUT_DIR").ok_or("Cargo did not set OUT_DIR")?);
     let dir = out.join("wit");
     println!("cargo::rerun-if-changed={}", events::SOURCE);
     println!("cargo::rerun-if-changed={}", CURRENT.lock);
     println!("cargo::rerun-if-changed={}", CURRENT.wit_dir().display());
-    let files = CURRENT.package(CURRENT.render(&events::collect()?)?)?;
+    let events = events::collect()?;
+    let (resolved, wit) = CURRENT.compile(&events)?;
+    let (files, package) = CURRENT.package(wit)?;
+    let registrations = match target {
+        BindingTarget::Host => events::bindings::host(&resolved),
+        BindingTarget::Sdk => events::bindings::sdk(&resolved, &package)?,
+    };
     fs::create_dir_all(&dir)?;
     for (name, contents) in &files {
         write_changed(&dir.join(name), contents.as_bytes())?;
@@ -117,6 +129,7 @@ pub fn prepare_bindings() -> Result<()> {
 }}
 "#
     );
+    write_changed(&out.join("event_bindings.rs"), registrations.as_bytes())?;
     write_changed(&out.join("wit_path.rs"), bindings.as_bytes())?;
     Ok(())
 }

@@ -2,6 +2,7 @@
 //! Run `cargo run --locked -p pumpkin-codegen -- event-ir` to inspect the IR as JSON.
 //! Fields retain declaration order. Event names sort independently of the WIT ABI.
 
+pub(crate) mod bindings;
 mod emit;
 mod migration;
 mod model;
@@ -69,11 +70,20 @@ impl Contract {
     }
 
     pub fn render(&self, events: &BTreeMap<String, Event>) -> Result<String, String> {
+        self.compile(events).map(|(_, wit)| wit)
+    }
+
+    /// Produce the declarations and bindings from one snapshot of the ABI lock.
+    pub(crate) fn compile<'a>(
+        &self,
+        events: &'a BTreeMap<String, Event>,
+    ) -> Result<(Vec<ResolvedEvent<'a>>, String), String> {
         let lock = self.read_lock()?;
         let resolved =
             order::resolve(events, &lock).map_err(|e| format!("v{}: {e}", self.version))?;
         let methods = order::method_order(&resolved, &lock)?;
-        Ok(emit::render(self.prelude, &resolved, &methods))
+        let wit = emit::render(self.prelude, &resolved, &methods);
+        Ok((resolved, wit))
     }
 }
 
