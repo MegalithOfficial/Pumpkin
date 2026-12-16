@@ -108,21 +108,31 @@ fn component(
     Component::new(engine, wat)
 }
 
-async fn test_server() -> wasmtime::Result<(tempfile::TempDir, Arc<Server>)> {
-    let world = tempfile::tempdir()?;
-    let server = Server::new(
-        pumpkin_config::BasicConfiguration {
-            default_level_name: world.path().to_string_lossy().into_owned(),
-            ..Default::default()
-        },
-        pumpkin_config::AdvancedConfiguration::default(),
-        pumpkin_config::TelemetryConfig::default(),
-        pumpkin_core::data::VanillaData::default(),
-        Vec::new(),
-    )
-    .await
-    .map_err(|e| wasmtime::Error::msg(format!("start test server: {e:?}")))?;
-    Ok((world, server))
+include!("fixtures/server.rs");
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn datapack_queries_use_the_active_server_without_handles() -> wasmtime::Result<()> {
+    use pumpkin_wasm_host::pumpkin::plugin::datapack::Host;
+
+    let mut state = PluginHostState::new();
+    let Err(error) = state.list_enabled_packs() else {
+        wasmtime::bail!("datapack call succeeded before the server was installed");
+    };
+    assert_eq!(error.to_string(), "Server not available");
+
+    let (_dir, server) = test_server().await?;
+    state.server = Some(server);
+    let packs = state.list_enabled_packs()?;
+    assert!(
+        packs
+            .iter()
+            .any(|pack| pack.id == "vanilla" && pack.is_enabled)
+    );
+    assert!(state.is_enabled("vanilla".into())?);
+    assert!(state.get_pack("unknown-pack".into())?.is_none());
+    assert!(PluginHostState::new().is_enabled("vanilla".into()).is_err());
+    assert!(state.resource_table.is_empty());
+    Ok(())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

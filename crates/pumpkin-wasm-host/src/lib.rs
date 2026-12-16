@@ -40,7 +40,6 @@ pub mod commands;
 pub mod common;
 pub mod concurrent_store;
 pub mod context;
-pub mod datapack;
 pub mod display;
 pub mod enchantment;
 pub mod entity;
@@ -72,6 +71,8 @@ pub mod text;
 pub mod uuid;
 pub mod world;
 pub mod worldgen_worker;
+
+include!(concat!(env!("OUT_DIR"), "/api_host.rs"));
 
 /// The plugin handed to the plugin manager for a loaded wasm plugin.
 struct WasmPluginHandle(Arc<WasmPlugin>);
@@ -734,9 +735,9 @@ pub(crate) trait RequireServer {
 
 impl RequireServer for PluginHostState {
     fn require_server(&self) -> wasmtime::Result<&std::sync::Arc<pumpkin_core::server::Server>> {
-        self.server
-            .as_ref()
-            .ok_or_else(|| wasmtime::Error::msg("Server not available"))
+        self.api_context()
+            .require_server()
+            .map_err(wasmtime::Error::msg)
     }
 }
 
@@ -870,9 +871,6 @@ mod resource_with {
         type Internal = Arc<Server>;
     }
     impl FromResource for plugin::server::WhitelistManager {
-        type Internal = Arc<Server>;
-    }
-    impl FromResource for plugin::server::DatapackManager {
         type Internal = Arc<Server>;
     }
 
@@ -1172,11 +1170,6 @@ pub async fn init_plugin(
         dependencies: metadata.dependencies,
         permissions: metadata.permissions,
     };
-
-    store
-        .data_mut()
-        .permissions
-        .clone_from(&metadata.permissions);
 
     Ok((Plugin::Wasm(Box::new(plugin)), store, metadata))
 }

@@ -46,6 +46,10 @@ impl Names {
             root: module.split("::").next().unwrap_or(module).into(),
             imports: HashMap::new(),
         };
+        names.imports.insert("self".into(), module.into());
+        if let Some((parent, _)) = module.rsplit_once("::") {
+            names.imports.insert("super".into(), parent.into());
+        }
         for item in items {
             let ident = match item {
                 Item::Use(import) => {
@@ -67,10 +71,10 @@ impl Names {
         match tree {
             UseTree::Path(p) => {
                 let name = p.ident.to_string();
-                let root = if prefix.is_empty() && name == "crate" {
-                    &self.root
-                } else {
-                    &name
+                let root = match (prefix.is_empty(), name.as_str()) {
+                    (true, "crate") => &self.root,
+                    (true, "super" | "self") => self.imports.get(&name).unwrap_or(&name),
+                    _ => &name,
                 };
                 self.import(&format!("{prefix}{root}::"), &p.tree);
             }
@@ -106,7 +110,7 @@ impl Names {
             .is_ok_and(|resolved| resolved.rsplit("::").next() == Some(name))
     }
 
-    fn path(&self, path: &syn::Path) -> Result<String, String> {
+    pub(crate) fn path(&self, path: &syn::Path) -> Result<String, String> {
         let mut segments = path.segments.iter();
         let first = segments
             .next()

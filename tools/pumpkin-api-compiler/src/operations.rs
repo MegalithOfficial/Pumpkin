@@ -1,293 +1,382 @@
-//! Lower each opted-in operation once for WIT, Wasmtime and native imports.
-use crate::{
-    api::{self, Kind, Operation},
-    events::Type,
-    named, primitive,
-};
-use heck::{ToKebabCase, ToSnakeCase};
+//! Render the resolved API. Both bindgen backends consume the same package.
+use crate::api::{Definition, Execution, Interface, Kind, Operation, Parameter, Value};
+use heck::{ToKebabCase, ToSnakeCase, ToUpperCamelCase};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
-use std::fs;
-use wit_encoder::{Ident, Params, Type as Wit};
+use std::fmt::Write;
+use wit_encoder::Ident;
 
-pub const MODULES: [&str; 2] = ["datapack", "uuid"];
-pub const SOURCE: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../crates/pumpkin-plugin-host/src"
-);
-
-pub fn collect(module: &str) -> Result<Vec<Operation>, String> {
-    let path = format!("{SOURCE}/{module}.rs");
-    let src = fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
-    api::discover(&format!("pumpkin_plugin_host::{module}"), &src)
-        .map_err(|e| format!("{path}: {e}"))
+fn wire_name(name: &str) -> String {
+    Ident::new(name.to_kebab_case()).to_string()
 }
 
-fn borrowed(ty: &Type) -> Option<&Type> {
-    if let Type::Reference {
-        lifetime: None,
-        mutable: false,
-        target,
-    } = ty
-    {
-        Some(target)
-    } else {
-        None
+impl Value {
+    fn wire(&self) -> String {
+        match self {
+            Self::Unit => "_".into(),
+            Self::Scalar(s) => crate::primitive(s).unwrap().to_string(),
+            Self::Str => "string".into(),
+            Self::Named(name)
+            | Self::Resource {
+                name,
+                borrowed: false,
+            } => wire_name(name),
+            Self::Resource {
+                name,
+                borrowed: true,
+            } => format!("borrow<{}>", wire_name(name)),
+            Self::List(item) => format!("list<{}>", item.wire()),
+            Self::Option(item) => format!("option<{}>", item.wire()),
+            Self::Result(ok, err) if **err == Self::Unit && **ok == Self::Unit => "result".into(),
+            Self::Result(ok, err) if **err == Self::Unit => format!("result<{}>", ok.wire()),
+            Self::Result(ok, err) => format!("result<{}, {}>", ok.wire(), err.wire()),
+        }
+    }
+
+    fn rust(&self, module: &syn::Ident) -> TokenStream {
+        match self {
+            Self::Unit => quote!(()),
+            Self::Scalar(s) => {
+                let ty = format_ident!("{s}");
+                quote!(#ty)
+            }
+            Self::Str => quote!(String),
+            Self::Named(name) => {
+                let ty = format_ident!("{}", name.to_upper_camel_case());
+                quote!(#module::#ty)
+            }
+            Self::Resource { name, .. } => {
+                let ty = format_ident!("{}", name.to_upper_camel_case());
+                quote!(Resource<#module::#ty>)
+            }
+            Self::List(inner) => {
+                let t = inner.rust(module);
+                quote!(Vec<#t>)
+            }
+            Self::Option(inner) => {
+                let t = inner.rust(module);
+                quote!(Option<#t>)
+            }
+            Self::Result(ok, err) => {
+                let t = ok.rust(module);
+                let e = err.rust(module);
+                quote!(Result<#t,#e>)
+            }
+        }
+    }
+
+    fn mapper(&self) -> Option<TokenStream> {
+        if matches!(self, Self::Named(_)) {
+            return Some(quote!(Into::into));
+        }
+        self.transformed(quote!(item))
+            .map(|expr| quote!(|item| #expr))
+    }
+
+    fn transformed(&self, expr: TokenStream) -> Option<TokenStream> {
+        match self {
+            Self::Named(_) => Some(quote!(#expr.into())),
+            Self::Str => Some(quote!(&#expr)),
+            Self::Option(inner) => inner.mapper().map(|f| quote!(#expr.map(#f))),
+            Self::List(inner) => inner
+                .mapper()
+                .map(|f| quote!(#expr.into_iter().map(#f).collect())),
+            Self::Result(ok, err) => match (ok.mapper(), err.mapper()) {
+                (Some(f), Some(g)) => Some(quote!(#expr.map(#f).map_err(#g))),
+                (Some(f), None) => Some(quote!(#expr.map(#f))),
+                (None, Some(g)) => Some(quote!(#expr.map_err(#g))),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    fn convert(&self, expr: TokenStream) -> TokenStream {
+        self.transformed(expr.clone()).unwrap_or(expr)
     }
 }
 
-fn server(ty: &Type) -> bool {
-    let Some(ctx) = borrowed(ty) else {
-        return false;
-    };
-    let server = "pumpkin_core::server::Server";
-    named(ctx, server)
-        || matches!(ctx, Type::Named { path, args } if path == "std::sync::Arc" && matches!(args.as_slice(), [s] if named(s,server)))
-}
-
-fn direct(ty: &Type) -> Option<(Wit, TokenStream)> {
-    let Type::Named { path, args } = ty else {
-        return None;
-    };
-    if !args.is_empty() {
-        return None;
-    }
-    let wit = primitive(path)?;
-    let id = format_ident!("{path}");
-    Some((wit, quote!(#id)))
-}
-
-fn input(module: &str, ty: &Type, id: &syn::Ident) -> Option<(Wit, TokenStream, TokenStream)> {
-    if borrowed(ty).is_some_and(|t| named(t, "str")) {
-        Some((Wit::String, quote!(String), quote!(&#id)))
-    } else if module == "datapack"
-        && named(ty, "pumpkin_core::data::datapack::DatapackEnablePosition")
-    {
-        Some((
-            Wit::named("enable-position"),
-            quote!(WitEnablePosition),
-            quote!(to_data_enable_position(#id)),
-        ))
-    } else if module == "uuid" && named(ty, "uuid::Uuid") {
-        Some((
-            Wit::named("uuid"),
-            quote!(Uuid),
-            quote!(Uuid::from_wit(&#id)),
-        ))
-    } else {
-        let (wit, rust) = direct(ty)?;
-        Some((wit, rust, quote!(#id)))
-    }
-}
-
-fn output(module: &str, ty: &Type, value: TokenStream) -> Option<(Wit, TokenStream, TokenStream)> {
-    if let Some((wire, rust)) = direct(ty) {
-        return Some((wire, rust, value));
-    }
-    let Type::Named { path, args } = ty else {
-        return None;
-    };
-    Some(match (path.as_str(), args.as_slice()) {
-        ("uuid::Uuid", []) if module == "uuid" => (
-            Wit::named("uuid"),
-            quote!(Uuid),
-            quote!(Uuid::to_wit(&#value)),
-        ),
-        ("pumpkin_core::data::datapack::DatapackInfo", []) if module == "datapack" => (
-            Wit::named("datapack-info"),
-            quote!(WitDatapackInfo),
-            quote!(to_wit_datapack_info(#value)),
-        ),
-        ("Vec" | "Option", [inner]) => {
-            if let Some((wire, rust)) = direct(inner) {
-                return Some(if path == "Vec" {
-                    (Wit::list(wire), quote!(Vec<#rust>), value)
+fn docs(wit: &mut String, indent: &str, docs: &Option<String>) {
+    if let Some(text) = docs {
+        for line in text.lines() {
+            writeln!(
+                wit,
+                "{indent}///{}",
+                if line.is_empty() {
+                    String::new()
                 } else {
-                    (Wit::option(wire), quote!(Option<#rust>), value)
-                });
-            }
-            let (wire, rust, convert) = output(module, inner, quote!(item))?;
-            let map = if named(inner, "pumpkin_core::data::datapack::DatapackInfo") {
-                quote!(to_wit_datapack_info)
-            } else {
-                quote!(|item| #convert)
-            };
-            if path == "Vec" {
-                (
-                    Wit::list(wire),
-                    quote!(Vec<#rust>),
-                    quote!(#value.into_iter().map(#map).collect()),
-                )
-            } else {
-                (
-                    Wit::option(wire),
-                    quote!(Option<#rust>),
-                    quote!(#value.map(#map)),
-                )
-            }
+                    format!(" {line}")
+                }
+            )
+            .unwrap();
         }
-        ("Result", [ok, err]) if named(err, "String") => {
-            if matches!(ok,Type::Tuple(items) if items.is_empty()) {
-                (
-                    Wit::result_err(Wit::String),
-                    quote!(Result<(),String>),
-                    value,
-                )
-            } else {
-                let (wire, rust) = direct(ok)?;
-                (
-                    Wit::result_both(wire, Wit::String),
-                    quote!(Result<#rust,String>),
-                    value,
-                )
-            }
-        }
-        _ => return None,
-    })
+    }
 }
 
-pub(crate) const DATAPACK: &str = include_str!("../contracts/v0_2/datapack.wit.in");
-
-pub fn generate(module: &str, ops: &[Operation]) -> Result<(String, String), String> {
-    let (prefix, suffix, resource) = match module {
-        "datapack" => {
-            let (prefix, suffix) = crate::template_parts(DATAPACK)?;
-            (prefix, suffix, Some("datapack-manager"))
-        }
-        "uuid" => (
-            "@since(version = 0.1.0)
-interface uuid {
-    /// A 128-bit UUID represented as two 64-bit integers.
-    record uuid {
-        high: u64,
-        low: u64,
-    }
-",
-            "}\n",
-            None,
-        ),
-        _ => return Err(format!("unknown plugin interface {module}")),
+fn declaration(wit: &mut String, def: &Definition) {
+    docs(wit, "    ", &def.docs);
+    let kind = if !def.variant {
+        "record"
+    } else if def.fields.iter().all(|(_, v)| *v == Value::Unit) {
+        "enum"
+    } else {
+        "variant"
     };
-    let mut wit = prefix.to_owned();
-    let indent = if let Some(name) = resource {
-        wit.push_str(&format!("    /// Global manager for inspecting and controlling server datapacks.\n    resource {name} {{\n"));
+    writeln!(wit, "    {kind} {} {{", wire_name(&def.name)).unwrap();
+    for (name, ty) in &def.fields {
+        let name = wire_name(name);
+        match (def.variant, ty) {
+            (true, Value::Unit) => writeln!(wit, "        {name},"),
+            (true, _) => writeln!(wit, "        {name}({}),", ty.wire()),
+            _ => writeln!(wit, "        {name}: {},", ty.wire()),
+        }
+        .unwrap();
+    }
+    wit.push_str("    }\n");
+}
+
+fn signature(wit: &mut String, op: &Operation) {
+    let indent = if op.resource.is_some() {
         "        "
     } else {
         "    "
     };
-    if ops.is_empty() {
-        return Err(format!("{module}: no annotated operations"));
+    docs(wit, indent, &op.docs);
+    let params = op
+        .params
+        .iter()
+        .filter_map(|p| match p {
+            Parameter::Context { .. } => None,
+            Parameter::Guest(name, ty) => Some(format!("{}: {}", wire_name(name), ty.wire())),
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    if op.kind == Kind::Constructor {
+        writeln!(wit, "{indent}constructor({params});").unwrap();
+        return;
     }
-    let mut sync = vec![];
-    let mut blocking = vec![];
-    for (index, op) in ops.iter().enumerate() {
-        let error = |field: &str| {
-            format!(
-                "{SOURCE}/{module}.rs: v{} {}.{field}: unsupported API mapping",
-                crate::CURRENT.version,
-                op.path
-            )
-        };
-        if op.resource.as_deref() != resource || op.receiver {
-            return Err(error("resource"));
-        }
-        let mut args = Vec::new();
-        let mut decls = Vec::new();
-        let mut params = Params::empty();
-        let mut setup = quote!();
-        let public = match (&op.kind, resource, op.params.as_slice()) {
-            (Kind::Method, Some(_), [(_, ctx), rest @ ..]) if server(ctx) => {
-                decls.push(quote!(_res: Resource<WitDatapackManager>));
-                if op.blocking {
-                    args.push(quote!(&server));
-                } else {
-                    setup = quote!(let server=self.require_server()?;);
-                    args.push(quote!(server));
-                }
-                rest
-            }
-            (Kind::Function, None, all) if !op.blocking => all,
-            _ => return Err(error("receiver")),
-        };
-        for (name, ty) in public {
-            let id = format_ident!("arg_{}", args.len());
-            let (wire, rust, arg) = input(module, ty, &id).ok_or_else(|| error(name))?;
-            params.push(name.to_kebab_case(), wire);
-            decls.push(quote!(#id: #rust));
-            args.push(arg);
-        }
-        let call = syn::parse_str::<syn::Path>(&op.path).map_err(|_| error("path"))?;
-        let method =
-            syn::parse_str::<syn::Ident>(&op.name.to_snake_case()).map_err(|_| error("name"))?;
-        let value = quote!(#call(#(#args),*));
-        let (result, ret, value) = if matches!(&op.result,Type::Tuple(items) if items.is_empty()) {
-            (String::new(), quote!(()), value)
-        } else {
-            let (wire, ret, value) =
-                output(module, &op.result, value).ok_or_else(|| error("result"))?;
-            (format!(" -> {wire}"), ret, value)
-        };
-        if resource.is_none() || index != 0 {
-            wit.push('\n');
-        }
-        if let Some(docs) = &op.docs {
-            for line in docs.lines() {
-                wit.push_str(&format!("{indent}/// {line}\n"));
-            }
-        }
-        let mode = if op.blocking { "async " } else { "" };
-        wit.push_str(&format!(
-            "{indent}{}: {mode}func({params}){result};\n",
-            Ident::new(op.name.clone())
-        ));
-        if op.blocking {
-            blocking.push(quote! {
-                async fn #method(accessor: &Accessor<PluginHostState, Self>, #(#decls),*) -> wasmtime::Result<#ret> {
-                    let server = accessor.server()?;
-                    run_blocking(accessor, move || #value).await
-                }
-            });
-        } else {
-            sync.push(quote! {
-                fn #method(&mut self, #(#decls),*) -> wasmtime::Result<#ret> {
-                    #setup
-                    Ok(#value)
-                }
-            });
-        }
-    }
-    let host = if resource.is_some() {
-        wit.push_str("    }\n");
-        quote! {
-            impl HostDatapackManager for PluginHostState {
-                #(#sync)*
-                fn drop(&mut self, rep: Resource<WitDatapackManager>) -> wasmtime::Result<()> {
-                    self.drop(rep)
-                }
-            }
-            impl HostDatapackManagerWithStore<PluginHostState> for HasSelf<PluginHostState> {
-                #(#blocking)*
-            }
-        }
+    let prefix = if op.kind == Kind::Static {
+        "static "
     } else {
-        quote!(impl Host for PluginHostState { #(#sync)* })
+        ""
     };
-    wit.push_str(suffix);
-    Ok((wit, host.to_string()))
+    let mode = if op.execution == Execution::Sync {
+        ""
+    } else {
+        "async "
+    };
+    let result = if op.result == Value::Unit {
+        String::new()
+    } else {
+        format!(" -> {}", op.result.wire())
+    };
+    writeln!(
+        wit,
+        "{indent}{}: {prefix}{mode}func({params}){result};",
+        wire_name(&op.name)
+    )
+    .unwrap();
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn published_interfaces_match() {
-        for module in MODULES {
-            let (wit, host) = generate(module, &collect(module).unwrap()).unwrap();
-            assert_eq!(
-                wit,
-                fs::read_to_string(crate::CURRENT.wit_dir().join(format!("{module}.wit"))).unwrap()
-            );
-            syn::parse_file(&host).unwrap();
+pub fn wit(api: &Interface) -> String {
+    let mut wit = String::new();
+    if let Some(version) = &api.since {
+        writeln!(wit, "@since(version = {version})").unwrap();
+    }
+    writeln!(wit, "interface {} {{", wire_name(&api.name)).unwrap();
+    for def in &api.types {
+        declaration(&mut wit, def);
+        wit.push('\n');
+    }
+    for name in api.resources.values() {
+        writeln!(wit, "    resource {} {{", wire_name(name)).unwrap();
+        for op in api
+            .operations
+            .iter()
+            .filter(|o| o.resource.as_ref() == Some(name))
+        {
+            signature(&mut wit, op);
+        }
+        wit.push_str("    }\n\n");
+    }
+    for op in api.operations.iter().filter(|o| o.kind == Kind::Function) {
+        signature(&mut wit, op);
+        wit.push('\n');
+    }
+    if wit.ends_with("\n\n") {
+        wit.pop();
+    }
+    wit.push_str("}\n");
+    wit
+}
+
+fn conversions(def: &Definition, source: &syn::Path, module: &syn::Ident) -> TokenStream {
+    let name = format_ident!("{}", def.name);
+    let wire = format_ident!("{}", def.name.to_upper_camel_case());
+    let host = quote!(#source::#name);
+    let guest = quote!(#module::#wire);
+    let mut output = TokenStream::new();
+    for (from, to, to_guest) in [(&host, &guest, true), (&guest, &host, false)] {
+        let body = if def.variant {
+            let arms = def.fields.iter().map(|(case, ty)| {
+                let rust_case = format_ident!("{case}");
+                let wire_case = format_ident!("{}", case.to_upper_camel_case());
+                let (source_case, target_case) = if to_guest {
+                    (rust_case, wire_case)
+                } else {
+                    (wire_case, rust_case)
+                };
+                if *ty == Value::Unit {
+                    quote!(#from::#source_case => Self::#target_case)
+                } else {
+                    let value = ty.convert(quote!(item));
+                    quote!(#from::#source_case(item) => Self::#target_case(#value))
+                }
+            });
+            quote!(match value {#(#arms),*})
+        } else {
+            let fields = def.fields.iter().map(|(name, ty)| {
+                let rust = format_ident!("{name}");
+                let wire = format_ident!("{}", name.to_snake_case());
+                let (source, target) = if to_guest { (rust, wire) } else { (wire, rust) };
+                let value = ty.convert(quote!(value.#source));
+                quote!(#target: #value)
+            });
+            quote!(Self {#(#fields),*})
+        };
+        output.extend(quote! {
+            impl From<#from> for #to {
+                fn from(value:#from)->Self { #body }
+            }
+        });
+    }
+    output
+}
+
+fn method(op: &Operation, module: &syn::Ident) -> Result<TokenStream, String> {
+    let name = if op.kind == Kind::Constructor {
+        format_ident!("new")
+    } else {
+        format_ident!("{}", op.name.to_snake_case())
+    };
+    let path = syn::parse_str::<syn::Path>(&op.path).map_err(|e| e.to_string())?;
+    let mut params = Vec::new();
+    let mut args = Vec::new();
+    let mut prepare = TokenStream::new();
+    if let Kind::Method { mutable } = op.kind {
+        let res = format_ident!("{}", op.resource.as_ref().unwrap().to_upper_camel_case());
+        params.push(quote!(receiver:Resource<#module::#res>));
+        args.push(if mutable {
+            quote!(self.get_mut(&receiver)?)
+        } else {
+            quote!(self.get(&receiver)?)
+        });
+    }
+    for (index, param) in op.params.iter().enumerate() {
+        match param {
+            Parameter::Context { snapshot: false } => args.push(quote!(&self.api_context())),
+            Parameter::Context { snapshot: true } => {
+                let snapshot = if op.execution == Execution::Sync {
+                    quote!(self.api_snapshot())
+                } else {
+                    quote!(accessor.with(|mut host| host.get().api_snapshot()))
+                };
+                prepare.extend(quote!(let context=#snapshot;));
+                args.push(quote!(&context.context()));
+            }
+            Parameter::Guest(_, ty) => {
+                let id = format_ident!("arg_{index}");
+                let rust = ty.rust(module);
+                params.push(quote!(#id:#rust));
+                args.push(match ty {
+                    Value::Resource { borrowed: true, .. } => quote!(self.get(&#id)?),
+                    Value::Resource {
+                        borrowed: false, ..
+                    } => {
+                        prepare.extend(quote! {
+                            let #id=self.take(#id)?;
+                        });
+                        quote!(#id)
+                    }
+                    _ => ty.convert(quote!(#id)),
+                });
+            }
         }
     }
+    let call = quote!(#path(#(#args),*));
+    let call = match op.execution {
+        Execution::Sync => call,
+        Execution::Blocking => quote!(run_blocking(accessor,move || #call).await),
+        Execution::Async => quote!(in_active_context(accessor,async move {#call.await}).await),
+    };
+    let fallible = op.host_result || op.execution != Execution::Sync;
+    let call = match (op.host_result, op.execution) {
+        (true, Execution::Sync) => quote!(#call.map_err(wasmtime::Error::msg)),
+        (true, _) => quote!(#call?.map_err(wasmtime::Error::msg)),
+        _ => call,
+    };
+    let ty = op.result.rust(module);
+    let value = if fallible {
+        quote!(#call?)
+    } else {
+        call.clone()
+    };
+    let result = match &op.result {
+        Value::Resource { .. } => quote! {let value=#value; self.add(value)},
+        Value::Option(inner) if matches!(**inner, Value::Resource { .. }) => {
+            quote! {let value=#value; value.map(|item|self.add(item)).transpose()}
+        }
+        other => match other.transformed(value) {
+            Some(output) => quote!(Ok(#output)),
+            None if fallible => call,
+            None if *other == Value::Unit => quote!(#call; Ok(())),
+            None => quote!(Ok(#call)),
+        },
+    };
+    Ok(if op.execution == Execution::Sync {
+        quote!(fn #name(&mut self, #(#params),*)->wasmtime::Result<#ty>{#prepare #result})
+    } else {
+        quote!(async fn #name(accessor:&Accessor<PluginHostState, Self>, #(#params),*)->wasmtime::Result<#ty>{#prepare #result})
+    })
+}
+
+pub fn host(api: &Interface) -> Result<TokenStream, String> {
+    let module = format_ident!("{}", api.name.to_snake_case());
+    let source = syn::parse_str::<syn::Path>(&api.module).map_err(|e| e.to_string())?;
+    let mut code = TokenStream::new();
+    for def in &api.types {
+        code.extend(conversions(def, &source, &module));
+    }
+    for resource in std::iter::once(None).chain(api.resources.iter().map(Some)) {
+        let label = resource
+            .map(|(_, name)| name.to_upper_camel_case())
+            .unwrap_or_default();
+        let sync = format_ident!("Host{label}");
+        let concurrent = format_ident!("Host{label}WithStore");
+        let mut direct = TokenStream::new();
+        let mut deferred = TokenStream::new();
+        for op in api
+            .operations
+            .iter()
+            .filter(|o| o.resource.as_ref() == resource.map(|(_, n)| n))
+        {
+            let tokens = method(op, &module)?;
+            if op.execution == Execution::Sync {
+                direct.extend(tokens)
+            } else {
+                deferred.extend(tokens)
+            }
+        }
+        if let Some((owner, _)) = resource {
+            let owner = syn::parse_str::<syn::Path>(owner).map_err(|e| e.to_string())?;
+            let id = format_ident!("{label}");
+            code.extend(quote!(impl FromResource for #module::#id {type Internal=#owner;}));
+            direct.extend(quote!(fn drop(&mut self,rep:Resource<#module::#id>)->wasmtime::Result<()>{self.drop(rep)}));
+        }
+        code.extend(quote! {impl #module::#sync for PluginHostState {#direct}});
+        if !deferred.is_empty() {
+            code.extend(quote! {impl #module::#concurrent<PluginHostState> for HasSelf<PluginHostState>{#deferred}});
+        }
+    }
+    Ok(quote! {const _:()={use crate::pumpkin::plugin::#module; #code};})
 }

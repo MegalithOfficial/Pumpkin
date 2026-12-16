@@ -1,31 +1,17 @@
-//! Plugin datapack management and querying utilities.
+//! Inspect and manage datapacks on the active server.
 //!
-//! This module provides interfaces to inspect, query, enable, disable, and reload
-//! datapacks on the server.
+//! ```rust,no_run
+//! use pumpkin_plugin_api::datapack::{self, EnablePosition};
 //!
-//! # Examples
-//!
-//! ## Listing Datapacks
-//! ```rust,ignore
-//! use pumpkin_plugin_api::Server;
-//!
-//! fn log_datapacks(server: &Server) {
-//!     let manager = server.get_datapack_manager();
-//!     for pack in manager.list_all_packs() {
-//!         println!("Datapack {}: enabled = {}", pack.name, pack.is_enabled);
+//! async fn enable_custom_pack() -> Result<(), String> {
+//!     if !datapack::is_enabled("my_custom_pack") {
+//!         datapack::enable_pack("my_custom_pack".into(), EnablePosition::Last).await?;
 //!     }
-//! }
-//! ```
-//!
-//! ## Enabling and Reloading Datapacks
-//! ```rust,ignore
-//! use pumpkin_plugin_api::{Server, datapack::EnablePosition};
-//!
-//! async fn enable_custom_pack(server: &Server) -> Result<(), String> {
-//!     let manager = server.get_datapack_manager();
-//!     manager.enable_pack("my_custom_pack".into(), EnablePosition::Last).await?;
 //!     Ok(())
 //! }
 //! ```
 
-pub use crate::wit::pumpkin::plugin::datapack::{DatapackInfo, DatapackManager, EnablePosition};
+pub use crate::wit::pumpkin::plugin::datapack::{
+    DatapackInfo, EnablePosition, disable_pack, enable_pack, execute_function, get_pack,
+    is_enabled, list_all_packs, list_available_packs, list_enabled_packs, reload,
+};

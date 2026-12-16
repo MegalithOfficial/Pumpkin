@@ -19,7 +19,7 @@ new stages a successor with migration.json containing its predecessor and empty 
 plan reads the migration.json in each successor's contract directory.
 Event policy changes require an explicit adapter for the original event setter.";
 
-const TEMPLATES: [&str; 3] = ["event.sha256", "prelude.wit.in", "datapack.wit.in"];
+const TEMPLATES: [&str; 3] = ["event.sha256", "prelude.wit.in", "plugin.wit.in"];
 
 struct Layout {
     contracts: PathBuf,
@@ -476,7 +476,7 @@ mod tests {
         scratch.check(&to)?;
         assert_eq!(scratch.diff(from, &to)?, "{}");
         assert!(
-            fs::read_to_string(scratch.contract(&to).join("datapack.wit.in"))?
+            fs::read_to_string(scratch.contract(&to).join("plugin.wit.in"))?
                 .contains(&format!("package pumpkin:plugin@{to}.0;"))
         );
         let after = format!("{major}.{}", minor + 2);

@@ -1,3 +1,3 @@
-crates/pumpkin-plugin-wit/*/event.wit text eol=lf
-tools/pumpkin-api-compiler/contracts/*/prelude.wit.in text eol=lf
+crates/pumpkin-plugin-wit/*/*.wit text eol=lf
+tools/pumpkin-api-compiler/contracts/*/*.wit.in text eol=lf
 tools/pumpkin-api-compiler/contracts/*/abi.lock text eol=lf

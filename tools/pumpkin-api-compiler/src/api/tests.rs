@@ -1,0 +1,228 @@
+use super::{Execution, Interface, Kind, collect, discover};
+use crate::operations;
+use std::fs;
+use wit_parser::{FunctionKind, Handle, InterfaceId, Resolve, Type, TypeDefKind};
+
+fn render(api: &Interface) -> (Resolve, InterfaceId, String) {
+    let source = format!("package test:fixture;\n{}", operations::wit(api));
+    let mut resolve = Resolve::default();
+    let package = resolve.push_str("fixture.wit", &source).unwrap();
+    let interface = resolve.packages[package].interfaces[&api.name];
+    let host = operations::host(api).unwrap();
+    syn::parse2::<syn::File>(host.clone()).unwrap();
+    (resolve, interface, host.to_string())
+}
+
+#[test]
+fn discovers_an_unrelated_public_module_and_resolves_import_aliases() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("lib.rs"),
+        "pub mod air_quality; mod hidden; pub mod helpers { pub fn internal() {} }",
+    )
+    .unwrap();
+    let ignored = "use pumpkin_macros::api; #[api] pub fn hidden() {}";
+    fs::write(root.join("hidden.rs"), ignored).unwrap();
+    fs::write(root.join("unreachable.rs"), ignored).unwrap();
+    fs::create_dir(root.join("air_quality")).unwrap();
+    fs::write(
+        root.join("air_quality/mod.rs"),
+        r#"
+        use pumpkin_macros::api as expose;
+        use std::vec::Vec as Samples;
+        use super::{HostContext as Ctx, HostResult as Host};
+        #[expose]
+        pub struct Reading { pub air_pressure: u32 }
+        #[expose]
+        pub enum Filter { All, Above(u32) }
+        #[expose]
+        pub fn recent(filter: Filter, ctx: &Ctx<'_>) -> Host<Samples<Reading>> { todo!() }
+        #[other::api]
+        pub fn unrelated() {}
+        pub fn internal() {}
+        "#,
+    )
+    .unwrap();
+    let interfaces = collect(root).unwrap();
+    let [api] = interfaces.as_slice() else {
+        panic!("expected only air-quality, got {interfaces:?}");
+    };
+    assert_eq!(api.name, "air-quality");
+    let (resolve, id, _) = render(api);
+    let interface = &resolve.interfaces[id];
+    assert_eq!(interface.functions.len(), 1);
+    let recent = &interface.functions["recent"];
+    assert_eq!(recent.params.len(), 1);
+    assert_eq!(recent.params[0].ty, Type::Id(interface.types["filter"]));
+    let Some(Type::Id(list)) = recent.result else {
+        panic!("expected list of readings");
+    };
+    assert!(matches!(
+        resolve.types[list].kind,
+        TypeDefKind::List(Type::Id(item)) if item == interface.types["reading"]
+    ));
+}
+
+#[test]
+fn separates_resource_construction_static_methods_and_borrowed_receivers() {
+    let api = discover(
+        "meters",
+        r#"
+        use pumpkin_macros::api;
+        pub struct Meter(u32);
+        #[api(resource = "meter")]
+        impl Meter {
+            #[api(constructor)]
+            pub fn open(value: u32) -> Self { Self(value) }
+            pub fn new_pair(first: &Self, second: Self) -> Self { Self(first.0 + second.0) }
+            pub fn read(&self) -> u32 { self.0 }
+            pub fn reset(&mut self, ctx: &crate::HostContext<'_>) { self.0 = 0; }
+            #[api(skip)]
+            pub fn finish(self) {}
+            fn helper(self) {}
+        }
+        "#,
+    )
+    .unwrap();
+    let (resolve, id, host) = render(&api);
+    let interface = &resolve.interfaces[id];
+    let meter = interface.types["meter"];
+    let functions = &interface.functions;
+    assert_eq!(functions.len(), 4);
+    assert_eq!(
+        functions["[constructor]meter"].kind,
+        FunctionKind::Constructor(meter)
+    );
+    let pair = &functions["[static]meter.new-pair"];
+    assert_eq!(pair.kind, FunctionKind::Static(meter));
+    for (param, expected) in pair
+        .params
+        .iter()
+        .zip([Handle::Borrow(meter), Handle::Own(meter)])
+    {
+        let Type::Id(id) = param.ty else {
+            panic!("expected handle")
+        };
+        assert!(matches!(resolve.types[id].kind, TypeDefKind::Handle(h) if h == expected));
+    }
+    assert_eq!(pair.params.len(), 2);
+    assert_eq!(
+        functions["[method]meter.read"].kind,
+        FunctionKind::Method(meter)
+    );
+    assert_eq!(
+        functions["[method]meter.reset"].kind,
+        FunctionKind::Method(meter)
+    );
+    assert_eq!(functions["[method]meter.reset"].params.len(), 1);
+    assert!(host.contains("api_snapshot"));
+    assert_eq!(api.operations[3].kind, Kind::Method { mutable: true });
+    assert!(host.contains("get_mut") && host.contains("take") && host.contains("drop"));
+}
+
+#[test]
+fn context_is_injected_and_host_failures_stay_outside_guest_results() {
+    let api = discover(
+        "queries",
+        r#"
+        use pumpkin_macros::api;
+        use crate::{HostContext, HostResult};
+        #[api]
+        pub fn count(ctx: &HostContext<'_>) -> HostResult<u32> { todo!() }
+        #[api(blocking)]
+        pub fn refresh(ctx: &HostContext<'_>, key: &str) -> HostResult<Result<(), String>> { todo!() }
+        #[api]
+        pub async fn query(id: u32, ctx: &HostContext<'_>) -> Result<u32, String> { todo!() }
+        #[api]
+        pub fn sample() -> Result<u32, ()> { Ok(1) }
+        "#,
+    )
+    .unwrap();
+    let (resolve, id, host) = render(&api);
+    let functions = &resolve.interfaces[id].functions;
+    let count = &functions["count"];
+    assert!(count.params.is_empty());
+    assert_eq!(count.result, Some(Type::U32));
+    let Some(Type::Id(sample)) = functions["sample"].result else {
+        panic!("expected guest result")
+    };
+    assert!(matches!(&resolve.types[sample].kind,
+        TypeDefKind::Result(result) if result.ok == Some(Type::U32) && result.err.is_none()
+    ));
+    for (name, ty, ok) in [
+        ("refresh", Type::String, None),
+        ("query", Type::U32, Some(Type::U32)),
+    ] {
+        let function = &functions[name];
+        assert_eq!(function.kind, FunctionKind::AsyncFreestanding);
+        assert_eq!(function.params.len(), 1);
+        assert_eq!(function.params[0].ty, ty);
+        let Some(Type::Id(id)) = function.result else {
+            panic!("expected guest result")
+        };
+        let TypeDefKind::Result(result) = &resolve.types[id].kind else {
+            panic!("expected guest result")
+        };
+        assert_eq!(result.ok, ok);
+        assert_eq!(result.err, Some(Type::String));
+    }
+    assert_eq!(api.operations[1].execution, Execution::Blocking);
+    assert_eq!(api.operations[2].execution, Execution::Async);
+    assert!(!api.operations[2].host_result);
+    assert!(host.contains("run_blocking") && host.contains("in_active_context"));
+    assert_eq!(host.matches("api_snapshot").count(), 2);
+}
+
+#[test]
+fn rejects_inaccessible_exports_and_conflicting_annotations() {
+    for (source, diagnostic) in [
+        ("#[api] pub(crate) fn hidden() {}", "public"),
+        ("#[api] pub type Number = u32;", "expected"),
+        ("#[api] pub enum Case { Invalid(()) }", "payload"),
+        (
+            "#[api] pub fn bad(ctx: &crate::HostContext<'static>) {}",
+            "HostContext",
+        ),
+        ("#[api] pub struct Data { secret: u32 }", "secret"),
+        ("#[api] pub struct Data { pub type_: u32 }", "field name"),
+        (
+            r#"struct Secret; #[api(resource = "secret")] impl Secret { pub fn read(&self) {} }"#,
+            "public",
+        ),
+        ("#[api(blocking)] pub async fn both() {}", "blocking"),
+        (
+            "#[api(name = \"read\")] pub fn first() {} #[api] pub fn read() {}",
+            "duplicate",
+        ),
+        ("#[api] pub fn wrong(ctx: &foreign::HostContext) {}", "ctx"),
+    ] {
+        let err = discover("probe", &format!("use pumpkin_macros::api; {source}")).unwrap_err();
+        assert!(err.contains(diagnostic), "{source}: {err}");
+    }
+}
+
+#[test]
+fn rejects_unsupported_resource_ownership_before_generation() {
+    for method in [
+        "pub fn consume(self) {}",
+        "pub fn drop(&self) {}",
+        "pub fn invalid(value: Vec<()>) {}",
+        "#[api(constructor)] pub fn open() -> Self { Self } pub fn new() -> Self { Self }",
+        "pub fn borrow(&self) -> &Self { self }",
+        "pub fn nested(other: Option<Self>) {}",
+        "pub fn duplicate(first: Self, second: Self) {}",
+        "pub fn alias(&mut self, other: &Self) {}",
+        "pub async fn create() -> Self { Self }",
+        "pub async fn wait(&self) {}",
+        "#[api(constructor)] pub fn invalid() -> u32 { 1 }",
+        "#[api(static_method)] pub fn invalid(&self) {}",
+    ] {
+        let source = format!(
+            r#"use pumpkin_macros::api;
+               pub struct Meter;
+               #[api(resource = "meter")] impl Meter {{ {method} }}"#
+        );
+        assert!(discover("meters", &source).is_err(), "{method}");
+    }
+}

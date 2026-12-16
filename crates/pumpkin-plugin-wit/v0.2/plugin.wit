@@ -59,8 +59,8 @@ world plugin {
     import recipe;
     /// Provides inventory manipulation and management.
     import inventory;
-    /// Provides datapack inspection and management.
     import datapack;
+    import uuid;
     /// Provides custom enchantment registration and management.
     import enchantments;
     /// Provides damage types.

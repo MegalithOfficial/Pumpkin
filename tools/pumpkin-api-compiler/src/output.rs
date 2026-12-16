@@ -1,11 +1,13 @@
 //! Cargo consumers own separate output directories. Only the CLI publishes WIT.
-use crate::{CURRENT, events, operations};
+use crate::{CURRENT, api, events, operations};
 use std::{
     collections::BTreeMap,
     env, fs,
     io::{self, Write},
     path::{Path, PathBuf},
 };
+
+const API_HEADER: &str = "// Generated from pumpkin-plugin-host by pumpkin-api-compiler.\n";
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -55,11 +57,9 @@ impl events::Contract {
         }
         let events = events::collect()?;
         interfaces.insert("event.wit".into(), self.render(&events)?);
-        for module in operations::MODULES {
-            let (wit, _) = operations::generate(module, &operations::collect(module)?)?;
-            interfaces.insert(format!("{module}.wit").into(), wit);
-        }
-        let mut files = self.inputs()?;
+        let modules = api::collect(Path::new(api::SOURCE))?;
+        let mut files = self.inputs(&modules)?;
+        interfaces.extend(api_files(&modules)?);
         for (name, contents) in interfaces {
             if name.file_name() != Some(name.as_os_str())
                 || !name.extension().is_some_and(|e| e == "wit")
@@ -112,22 +112,66 @@ impl events::Contract {
         Ok(())
     }
 
-    fn inputs(&self) -> Result<BTreeMap<PathBuf, String>> {
+    fn inputs(&self, modules: &[api::Interface]) -> Result<BTreeMap<PathBuf, String>> {
         let mut files = BTreeMap::new();
         for file in fs::read_dir(self.wit_dir())? {
             let file = file?;
             let path = file.path();
-            if path.extension().is_some_and(|ext| ext == "wit")
-                && !path.ends_with("event.wit")
-                && !path
-                    .file_stem()
-                    .is_some_and(|name| operations::MODULES.iter().any(|m| name == *m))
+            if !path.extension().is_some_and(|ext| ext == "wit")
+                || path.ends_with("event.wit")
+                || path.ends_with("plugin.wit")
             {
-                files.insert(file.file_name().into(), fs::read_to_string(path)?);
+                continue;
+            }
+            let contents = fs::read_to_string(&path)?;
+            let discovered = path
+                .file_stem()
+                .is_some_and(|name| modules.iter().any(|m| name == m.name.as_str()));
+            match (discovered, contents.starts_with(API_HEADER)) {
+                (true, true) => continue,
+                (true, false) => {
+                    return Err(format!(
+                        "{} conflicts with a handwritten interface",
+                        path.display()
+                    )
+                    .into());
+                }
+                (false, true) => {
+                    return Err(format!(
+                        "{} no longer has a Rust declaration, review its removal",
+                        path.display()
+                    )
+                    .into());
+                }
+                (false, false) => {
+                    files.insert(file.file_name().into(), contents);
+                }
             }
         }
         Ok(files)
     }
+}
+
+fn api_files(modules: &[api::Interface]) -> Result<BTreeMap<PathBuf, String>> {
+    let mut files = BTreeMap::new();
+    let (prefix, suffix) = crate::template_parts(include_str!("../contracts/v0_2/plugin.wit.in"))?;
+    let mut world = prefix.to_owned();
+    for module in modules {
+        if matches!(module.name.as_str(), "plugin" | "event") {
+            return Err(format!("reserved interface name {}", module.name).into());
+        }
+        world.push_str(&format!(
+            "    import {};\n",
+            wit_encoder::Ident::new(module.name.clone())
+        ));
+        files.insert(
+            format!("{}.wit", module.name).into(),
+            format!("{API_HEADER}{}", operations::wit(module)),
+        );
+    }
+    world.push_str(suffix);
+    files.insert("plugin.wit".into(), world);
+    Ok(files)
 }
 
 fn resolve_package(files: &BTreeMap<PathBuf, String>) -> Result<wit_parser::Resolve> {
@@ -160,16 +204,13 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
         env!("CARGO_MANIFEST_DIR")
     );
     crate::versions::verify_frozen()?;
-    println!("cargo::rerun-if-changed={}", operations::SOURCE);
+    println!("cargo::rerun-if-changed={}", api::SOURCE);
     let events = events::collect()?;
-    let modules = operations::MODULES
-        .into_iter()
-        .map(|name| Ok((name, operations::collect(name)?)))
-        .collect::<Result<Vec<_>>>()?;
+    let modules = api::collect(Path::new(api::SOURCE))?;
     if crate::versions::is_frozen()? {
         CURRENT.sync_events(true)?;
     }
-    let mut files = CURRENT.inputs()?;
+    let mut files = CURRENT.inputs(&modules)?;
     let host = matches!(target, BindingTarget::Host);
     let stamp = out.join("api.sha256");
     let key = fingerprint(&(&events, &modules, host, &files, CURRENT.read_lock()?, &dir))?;
@@ -178,11 +219,12 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
         out.join("wit_path.rs"),
         dir.join("event.wit"),
     ];
-    for (name, _) in &modules {
-        outputs.push(dir.join(format!("{name}.wit")));
-        if host {
-            outputs.push(out.join(format!("{name}.rs")));
-        }
+    outputs.push(dir.join("plugin.wit"));
+    for module in &modules {
+        outputs.push(dir.join(format!("{}.wit", module.name)));
+    }
+    if host {
+        outputs.push(out.join("api_host.rs"));
     }
     outputs.extend(files.keys().map(|p| dir.join(p)));
     for path in &outputs {
@@ -191,7 +233,7 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
     if let Ok(saved) = fs::read_to_string(&stamp)
         && saved.starts_with(&key)
         && fs::read_dir(&dir)
-            .is_ok_and(|entries| entries.count() == files.len() + modules.len() + 1)
+            .is_ok_and(|entries| entries.count() == files.len() + modules.len() + 2)
         && let Ok(digest) = output_digest(&outputs)
         && saved == format!("{key}:{digest}")
     {
@@ -199,12 +241,11 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
     }
     let (resolved, wit) = CURRENT.compile(&events)?;
     files.insert("event.wit".into(), wit);
-    let mut glue = BTreeMap::new();
-    for (name, ops) in modules {
-        let (wit, rust) = operations::generate(name, &ops)?;
-        files.insert(format!("{name}.wit").into(), wit);
-        if host {
-            glue.insert(out.join(format!("{name}.rs")), rust);
+    files.extend(api_files(&modules)?);
+    let mut glue = proc_macro2::TokenStream::new();
+    if host {
+        for module in &modules {
+            glue.extend(operations::host(module)?);
         }
     }
     let package = resolve_package(&files)?;
@@ -234,8 +275,8 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
     );
     write_changed(&out.join("event_bindings.rs"), registrations.as_bytes())?;
     write_changed(&out.join("wit_path.rs"), bindings.as_bytes())?;
-    for (path, rust) in glue {
-        write_changed(&path, rust.as_bytes())?;
+    if host {
+        write_changed(&out.join("api_host.rs"), glue.to_string().as_bytes())?;
     }
     write_changed(
         &stamp,
@@ -275,25 +316,21 @@ fn output_digest(paths: &[PathBuf]) -> io::Result<String> {
 
 #[test]
 fn templates_resolve_before_and_after_generation() -> Result<()> {
-    let mut files = CURRENT.inputs()?;
-    for name in ["event.wit", "uuid.wit", "datapack.wit"] {
-        files.insert(
-            name.into(),
-            fs::read_to_string(CURRENT.wit_dir().join(name))?,
-        );
-    }
-    // Keep the published interfaces for consumers of the generated members.
-    for (name, template) in [
-        ("event", CURRENT.prelude),
-        ("datapack", operations::DATAPACK),
-    ] {
-        let source = template.replacen(
-            &format!("interface {name} {{"),
-            &format!("interface {name}-template {{"),
-            1,
-        );
-        files.insert(format!("{name}-template.wit").into(), source);
-    }
+    let modules = api::collect(Path::new(api::SOURCE))?;
+    let mut files = CURRENT.inputs(&modules)?;
+    files.extend(api_files(&modules)?);
+    files.insert("event.wit".into(), CURRENT.render(&events::collect()?)?);
+    files.insert(
+        "event-template.wit".into(),
+        CURRENT
+            .prelude
+            .replacen("interface event {", "interface event-template {", 1),
+    );
+    resolve_package(&files)?;
+    files.insert(
+        "plugin.wit".into(),
+        include_str!("../contracts/v0_2/plugin.wit.in").into(),
+    );
     resolve_package(&files)?;
     CURRENT.sync_events(true)
 }

@@ -99,7 +99,7 @@ pub use wit::pumpkin::plugin::{
 // name them directly (e.g. build an `ItemStack` for a GUI or `/give`).
 pub use block::{BlockStateTypeExt, BlockTypeExt, IntoBlockKey};
 pub use damage_types_wit::DamageType;
-pub use datapack::{DatapackInfo, DatapackManager, EnablePosition};
+pub use datapack::{DatapackInfo, EnablePosition};
 pub use display::{
     BillboardMode, BlockDisplayEntity, DisplayEntity, DisplayEntityExt, DisplayTransformation,
     EntityDisplayExt, InteractionEntity, ItemDisplayEntity, ItemDisplayMode, Quaternionf,

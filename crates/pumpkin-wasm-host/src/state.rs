@@ -11,6 +11,7 @@ use wasmtime_wasi_http::{
 
 use crate::plugin::WasmPlugin;
 use pumpkin_core::{entity::player::Player, server::Server, world::World};
+use pumpkin_plugin_host::HostContext;
 
 pub struct WasmCommand {
     pub names: Vec<String>,
@@ -131,13 +132,30 @@ pub struct PluginHostState {
     pub limits: wasmtime::StoreLimits,
     pub plugin: Option<Weak<WasmPlugin>>,
     pub server: Option<Arc<Server>>,
-    pub permissions: Vec<String>,
+    pub permissions: Arc<[String]>,
     pub name: Option<String>,
     pub marketplace_metadata: Option<crate::signature::PumpkinMetadata>,
     /// Host filesystem data folder path for native WIT plugins (which do not run inside a WASI preopen).
     pub native_data_folder: Option<String>,
     /// Where the runtime caches compiled Wasm, for modules the plugin hands to the server.
     pub cache_dir: Option<std::path::PathBuf>,
+}
+
+/// Only owned values can cross the blocking task boundary.
+pub(crate) struct ApiSnapshot {
+    server: Option<Arc<Server>>,
+    name: Option<String>,
+    permissions: Arc<[String]>,
+}
+
+impl ApiSnapshot {
+    pub(crate) fn context(&self) -> HostContext<'_> {
+        HostContext {
+            server: self.server.as_ref(),
+            name: self.name.as_deref(),
+            permissions: &self.permissions,
+        }
+    }
 }
 
 impl Default for PluginHostState {
@@ -147,6 +165,22 @@ impl Default for PluginHostState {
 }
 
 impl PluginHostState {
+    pub(crate) fn api_context(&self) -> HostContext<'_> {
+        HostContext {
+            server: self.server.as_ref(),
+            name: self.name.as_deref(),
+            permissions: &self.permissions,
+        }
+    }
+
+    pub(crate) fn api_snapshot(&self) -> ApiSnapshot {
+        ApiSnapshot {
+            server: self.server.clone(),
+            name: self.name.clone(),
+            permissions: self.permissions.clone(),
+        }
+    }
+
     #[must_use]
     pub fn new() -> Self {
         let resource_table = ResourceTable::new();
@@ -161,7 +195,7 @@ impl PluginHostState {
             limits: wasmtime::StoreLimitsBuilder::new().build(),
             plugin: None,
             server: None,
-            permissions: Vec::new(),
+            permissions: Arc::default(),
             name: None,
             marketplace_metadata: None,
             native_data_folder: None,
@@ -194,7 +228,11 @@ impl PluginHostState {
         reason = "Our 'cloning' then deletion of the handle wouldn't be sound if it still exists"
     )]
     pub fn take<T: FromResource>(&mut self, res: Resource<T>) -> wasmtime::Result<T::Internal> {
-        debug_assert!(res.owned());
+        if !res.owned() {
+            wasmtime::bail!("expected an owned resource");
+        }
+        // ResourceTable::delete removes the entry before downcasting it.
+        self.get(&res)?;
         Ok(self.resource_table.delete(Resource::new_own(res.rep()))?)
     }
 

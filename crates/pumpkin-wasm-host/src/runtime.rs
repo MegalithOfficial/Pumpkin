@@ -14,6 +14,8 @@ use crate::{
 use pumpkin_core::plugin::{Context, PluginMetadata, cache::calculate_hash_for_bytes, permissions};
 use pumpkin_plugin_runtime::RuntimeSpawner;
 
+mod legacy_datapack;
+
 #[derive(Clone, Copy, Default)]
 struct SocketPolicy {
     tcp_connect: bool,
@@ -291,15 +293,6 @@ pub async fn init_native_plugin<P: AsRef<Path>>(
             .await
             .map_err(PluginInitError::CallGetMetadataFailed)?;
 
-        let perms = metadata.permissions.clone();
-        wasm_plugin
-            .store
-            .call(move |state| {
-                state.permissions = perms;
-            })
-            .await
-            .map_err(PluginInitError::InstantiationFailed)?;
-
         (wasm_plugin, metadata)
     };
 
@@ -381,6 +374,7 @@ fn setup_linker(engine: &Engine) -> wasmtime::Result<Linker<PluginHostState>> {
     wasmtime_wasi::p3::add_to_linker(&mut linker)?;
     wasmtime_wasi_http::p3::add_to_linker(&mut linker)?;
     crate::add_to_linker(&mut linker)?;
+    legacy_datapack::add_to_linker(&mut linker)?;
     Ok(linker)
 }
 
@@ -540,7 +534,7 @@ pub async fn on_load(
                             .build();
                     }
 
-                    store.data_mut().permissions = filtered_permissions;
+                    store.data_mut().permissions = filtered_permissions.into();
                     store.data_mut().wasi_ctx = wasi_ctx;
                     store.data_mut().wasi_http_hooks.allow_outbound = allow_http_outbound;
                     store.data_mut().server = Some(server);

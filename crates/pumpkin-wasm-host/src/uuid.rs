@@ -1,7 +1,5 @@
-use crate::pumpkin::plugin::uuid::{Host, Uuid};
-use crate::state::PluginHostState;
-
-include!(concat!(env!("OUT_DIR"), "/uuid.rs"));
+use crate::pumpkin::plugin::uuid::Uuid;
+use pumpkin_plugin_host::uuid::Uuid as HostUuid;
 
 pub trait UuidExt {
     fn from_wit(uuid: &Uuid) -> uuid::Uuid;
@@ -10,18 +8,17 @@ pub trait UuidExt {
 
 impl UuidExt for Uuid {
     fn from_wit(uuid: &Uuid) -> uuid::Uuid {
-        uuid::Uuid::from_u64_pair(uuid.high, uuid.low)
+        HostUuid::from(*uuid).into()
     }
 
     fn to_wit(uuid: &uuid::Uuid) -> Uuid {
-        let (high, low) = uuid.as_u64_pair();
-        Self { high, low }
+        HostUuid::from(*uuid).into()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::{pumpkin::plugin::uuid::Host, state::PluginHostState};
 
     #[test]
     fn uuid_calls_preserve_wire_order_and_reject_malformed_input() -> wasmtime::Result<()> {

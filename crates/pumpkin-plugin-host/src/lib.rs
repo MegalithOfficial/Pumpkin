@@ -1,2 +1,20 @@
+use pumpkin_core::server::Server;
+use std::sync::Arc;
+
 pub mod datapack;
 pub mod uuid;
+
+/// Failure to access the host traps the call. Guest-visible errors stay inside the result.
+pub type HostResult<T> = Result<T, &'static str>;
+
+pub struct HostContext<'a> {
+    pub server: Option<&'a Arc<Server>>,
+    pub name: Option<&'a str>,
+    pub permissions: &'a [String],
+}
+
+impl<'a> HostContext<'a> {
+    pub fn require_server(&self) -> HostResult<&'a Arc<Server>> {
+        self.server.ok_or("Server not available")
+    }
+}

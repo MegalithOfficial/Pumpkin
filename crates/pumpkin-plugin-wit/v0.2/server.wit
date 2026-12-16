@@ -9,7 +9,6 @@ interface server {
     use enchantments.{enchantment-manager, custom-enchantment};
     use permission.{permission, permission-level};
     use advancement.{advancement-info};
-    use datapack.{datapack-manager, datapack-info};
 
     /// Configuration for registering a custom biome in `minecraft:worldgen/biome`.
     @since(version = 0.2.1)
@@ -351,9 +350,6 @@ interface server {
 
         /// Returns a list of all registered enchantment IDs (custom and vanilla) on the server.
         get-all-enchantment-ids: async func() -> list<string>;
-
-        /// Returns the global datapack manager for inspecting, enabling, disabling, and reloading datapacks.
-        get-datapack-manager: func() -> datapack-manager;
 
         /// Registers a custom biome in `minecraft:worldgen/biome` and returns its network biome ID (`u8`).
         /// Clients receive the biome via `RegistryData` during configuration, so this fails once any

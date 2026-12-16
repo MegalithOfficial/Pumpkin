@@ -20,7 +20,6 @@ use crate::{
     pumpkin::{
         self,
         plugin::{
-            datapack::DatapackManager as WitDatapackManager,
             permission::Permission,
             player::{BanIpOptions, BanPlayerOptions, Player},
             server::{
@@ -386,14 +385,6 @@ impl pumpkin::plugin::server::HostServer for PluginHostState {
     ) -> wasmtime::Result<Resource<WitEnchantmentManager>> {
         let server = self.require_server()?;
         self.add(server.enchantment_manager.clone())
-    }
-
-    fn get_datapack_manager(
-        &mut self,
-        _rep: Resource<Server>,
-    ) -> wasmtime::Result<Resource<WitDatapackManager>> {
-        let server = self.require_server()?;
-        self.add(server.clone())
     }
 
     fn register_custom_biome(
