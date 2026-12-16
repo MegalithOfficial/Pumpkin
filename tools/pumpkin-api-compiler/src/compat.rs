@@ -4,6 +4,7 @@ mod emit;
 pub(crate) mod legacy;
 mod schema;
 pub(crate) mod services;
+pub(crate) mod tracks;
 pub use emit::{RustBindings, assignments};
 use schema::{Schema, schema};
 use serde::{Deserialize, Serialize};
@@ -12,7 +13,7 @@ use services::{Receiver, Service};
 use std::collections::{BTreeMap, BTreeSet};
 use wit_parser::Resolve;
 
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Rules {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]

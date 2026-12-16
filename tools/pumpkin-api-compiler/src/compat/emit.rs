@@ -60,6 +60,15 @@ impl RustBindings {
             Some(name) => self.adapter(&route.source, name)?,
             None => self.operation(&route.target)?,
         };
+        let args = self.arguments(route, inputs)?;
+        Ok(quote!(#callable(#(#args),*)))
+    }
+
+    pub(super) fn arguments(
+        &self,
+        route: &Route,
+        inputs: &[TokenStream],
+    ) -> Result<Vec<TokenStream>, String> {
         let mut args = Vec::with_capacity(route.args.len());
         let mut consumed = 0;
         for (index, argument) in route.args.iter().enumerate() {
@@ -98,7 +107,7 @@ impl RustBindings {
         if consumed != inputs.len() {
             return Err(format!("{}: unused input arguments", route.source));
         }
-        Ok(quote!(#callable(#(#args),*)))
+        Ok(args)
     }
 }
 

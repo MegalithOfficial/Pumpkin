@@ -10,7 +10,7 @@ use quote::{format_ident, quote};
 use std::collections::BTreeMap;
 use wit_parser::{Handle, Resolve, Type, TypeDefKind, TypeOwner};
 
-fn binding(resolve: &Resolve, owner: &str) -> Result<String, String> {
+pub(super) fn binding(resolve: &Resolve, owner: &str) -> Result<String, String> {
     let i = interface(resolve, owner)?;
     let package = i.package.ok_or("missing binding package")?;
     let name = i.name.as_deref().ok_or("anonymous interface")?;
@@ -29,6 +29,7 @@ fn binding(resolve: &Resolve, owner: &str) -> Result<String, String> {
 pub(crate) fn emit(
     old: &Resolve,
     current: &Resolve,
+    namespace: &Resolve,
     modules: &[Interface],
     routes: &[Route],
 ) -> Result<TokenStream, String> {
@@ -48,8 +49,8 @@ pub(crate) fn emit(
             resource.to_upper_camel_case()
         );
         let (provider, getter) = receiver.getter.rsplit_once('/').ok_or("missing provider")?;
-        let provider_name = binding(current, provider)?;
-        let source_name = binding(current, owner)?;
+        let provider_name = binding(namespace, provider)?;
+        let source_name = binding(namespace, owner)?;
         let provider_module =
             format_ident!("{}", provider.rsplit('/').next().unwrap().to_snake_case());
         let get = interface_fn(old, provider, getter)?;
@@ -81,13 +82,7 @@ pub(crate) fn emit(
         )?);
     }
     let groups = groups.into_values();
-    Ok(quote! {
-        #markers
-        pub(super) fn add_to_linker(linker:&mut Linker<PluginHostState>)->wasmtime::Result<()>{
-            #(#groups)*
-            Ok(())
-        }
-    })
+    Ok(quote! { #markers #(#groups)* })
 }
 
 fn method(
@@ -198,7 +193,7 @@ fn method(
     };
     Ok(registration)
 }
-fn wire_type(resolve: &Resolve, ty: Type) -> Result<TokenStream, String> {
+pub(super) fn wire_type(resolve: &Resolve, ty: Type) -> Result<TokenStream, String> {
     let Type::Id(id) = ty else {
         let rust = match ty {
             Type::String => "String",
@@ -243,7 +238,7 @@ fn wire_type(resolve: &Resolve, ty: Type) -> Result<TokenStream, String> {
         }
         TypeDefKind::Handle(Handle::Own(t) | Handle::Borrow(t)) => {
             let ty = wire_type(resolve, Type::Id(*t))?;
-            Ok(quote!(Resource<#ty>))
+            Ok(quote!(wasmtime::component::Resource<#ty>))
         }
         TypeDefKind::Result(result) => {
             let ok = result_type(resolve, result.ok)?;

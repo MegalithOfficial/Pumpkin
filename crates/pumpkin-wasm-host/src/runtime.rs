@@ -16,6 +16,8 @@ use pumpkin_plugin_runtime::RuntimeSpawner;
 
 #[cfg(legacy_managers)]
 mod legacy_managers;
+pub mod tracks;
+include!(concat!(env!("OUT_DIR"), "/runtime_tracks.rs"));
 
 #[derive(Clone, Copy, Default)]
 struct SocketPolicy {
@@ -141,7 +143,19 @@ impl PluginRuntime {
 
         let (api_version, binding_language) = inspect_plugin(wasm_bytes)?;
         let engine = &self.engine;
-        let component = load_component(engine, wasm_bytes, &self.cache_dir)?;
+        let adapted = if tracks::track(&api_version) == Some(CURRENT_TRACK) {
+            None
+        } else {
+            Some(
+                tracks::adapt_exports(wasm_bytes, CURRENT_VERSION)
+                    .map_err(PluginInitError::ApiMismatch)?,
+            )
+        };
+        let component = load_component(
+            engine,
+            adapted.as_deref().unwrap_or(wasm_bytes),
+            &self.cache_dir,
+        )?;
 
         let (plugin_instance, store, metadata) = {
             let instance_pre = self
@@ -235,12 +249,12 @@ pub async fn init_native_plugin<P: AsRef<Path>>(
 ) -> Result<(Arc<WasmPlugin>, PluginMetadata), PluginInitError> {
     let path = path.as_ref();
     let api_version = match pumpkin_native_wit::detect_native_wit_world_version(path) {
-        Some(version) if version.starts_with("0.2.") => version,
+        Some(version) if tracks::track(&version) == Some(CURRENT_TRACK) => version,
         Some(version) => return Err(PluginInitError::UnsupportedApiVersion(version)),
         None => {
-            return Err(PluginInitError::UnsupportedApiVersion(
-                "missing native WIT world metadata; native WIT requires 0.2.x".to_string(),
-            ));
+            return Err(PluginInitError::UnsupportedApiVersion(format!(
+                "missing native WIT world metadata, expected {CURRENT_TRACK}.x"
+            )));
         }
     };
 
@@ -333,15 +347,10 @@ fn inspect_plugin(wasm_bytes: &[u8]) -> Result<(String, Option<String>), PluginI
     let Some(version) = names.metadata_version else {
         return Err(PluginInitError::UnknownApiVersion());
     };
-    // `starts_with` to ignore "minor" version differences
-    // WIT enforces semver. Will always be major.minor.patch
-    // For early/unstable release: 0.major.minor
-    let api_version = if version.starts_with("0.2.") {
-        version
-    } else {
+    if !tracks::track(&version).is_some_and(|track| SUPPORTED_TRACKS.contains(&track)) {
         return Err(PluginInitError::UnsupportedApiVersion(version));
-    };
-    Ok((api_version, names.binding_language))
+    }
+    Ok((version, names.binding_language))
 }
 
 #[cfg(test)]
@@ -374,7 +383,7 @@ fn setup_linker(engine: &Engine) -> wasmtime::Result<Linker<PluginHostState>> {
     let mut linker = Linker::<PluginHostState>::new(engine);
     wasmtime_wasi::p3::add_to_linker(&mut linker)?;
     wasmtime_wasi_http::p3::add_to_linker(&mut linker)?;
-    crate::add_to_linker(&mut linker)?;
+    register_worlds(&mut linker)?;
     #[cfg(legacy_managers)]
     legacy_managers::add_to_linker(&mut linker)?;
     Ok(linker)
@@ -689,11 +698,50 @@ mod tests {
 
     #[test]
     fn accepts_the_current_plugin_api_version() {
-        let version = "0.2.1";
+        let version = super::CURRENT_VERSION;
         assert!(matches!(
             plugin_api_version(&component(Some(version), &[])),
             Ok(detected) if detected == version
         ));
+    }
+
+    #[test]
+    fn rejects_mixed_worlds_and_malformed_patch_versions() {
+        for version in ["0.2.01", "0.2.+1"] {
+            assert!(super::tracks::track(version).is_none());
+        }
+        let mixed = component(
+            Some(super::CURRENT_VERSION),
+            &["pumpkin:plugin/logging@9.0.0"],
+        );
+        assert!(matches!(
+            plugin_api_version(&mixed),
+            Err(PluginInitError::UnsupportedApiVersion(_))
+        ));
+    }
+
+    #[test]
+    fn adapting_guest_exports_preserves_imports_and_the_original_component() -> wasmtime::Result<()>
+    {
+        let name = "pumpkin:plugin/logging@0.2.0";
+        let guest = component(Some("0.2.0"), &[name]);
+        let bytes = super::tracks::adapt_exports(&guest, "0.3.0")?;
+        let engine = wasmtime::Engine::default();
+        let loaded = wasmtime::component::Component::new(&engine, bytes)?;
+        assert!(loaded.component_type().get_import(&engine, name).is_some());
+        assert!(
+            loaded
+                .get_export_index(None, "pumpkin:plugin/metadata@0.3.0")
+                .is_some()
+        );
+        assert_eq!(
+            super::scan_component_names(&guest)
+                .unwrap()
+                .metadata_version
+                .as_deref(),
+            Some("0.2.0")
+        );
+        Ok(())
     }
 
     #[test]

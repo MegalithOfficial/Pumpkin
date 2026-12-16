@@ -56,6 +56,22 @@ pub fn scan_component_names(wasm_bytes: &[u8]) -> Result<ComponentNames, PluginI
         PluginInitError::ComponentNewFailed(wasmtime::Error::msg(error.to_string()))
     };
     let mut names = ComponentNames::default();
+    let mut track = None;
+    let mut check = |name: &str| -> Result<(), PluginInitError> {
+        if let Some(import) = name.strip_prefix("pumpkin:plugin/") {
+            let version = import.split_once('@').map_or("", |(_, v)| v);
+            let Some(label) = crate::runtime::tracks::track(version) else {
+                return Err(PluginInitError::UnsupportedApiVersion(name.to_owned()));
+            };
+            if track.as_deref().is_some_and(|t| t != label) {
+                return Err(PluginInitError::UnsupportedApiVersion(format!(
+                    "mixed plugin versions at {name}"
+                )));
+            }
+            track.get_or_insert_with(|| label.to_owned());
+        }
+        Ok(())
+    };
     let mut language_detector = LanguageDetector::default();
     // Nested components and modules repeat the same section kinds; only depth 0 is the plugin.
     let mut depth = 0usize;
@@ -64,9 +80,15 @@ pub fn scan_component_names(wasm_bytes: &[u8]) -> Result<ComponentNames, PluginI
             wasmparser::Payload::ModuleSection { .. }
             | wasmparser::Payload::ComponentSection { .. } => depth += 1,
             wasmparser::Payload::End(_) => depth = depth.saturating_sub(1),
+            wasmparser::Payload::ComponentImportSection(imports) if depth == 0 => {
+                for import in imports {
+                    check(&import.map_err(malformed)?.name.full_name())?;
+                }
+            }
             wasmparser::Payload::ComponentExportSection(exports) if depth == 0 => {
                 for export in exports {
                     let name = export.map_err(malformed)?.name.full_name();
+                    check(&name)?;
                     if let Some(version) = name.strip_prefix("pumpkin:plugin/metadata@") {
                         names.metadata_version = Some(version.to_owned());
                     }

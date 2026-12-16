@@ -190,10 +190,11 @@ fn service_migration_preserves_the_original_receiver_across_a_rename() -> Result
         #[api(blocking)] pub fn reset(n:u32)->Result<(),String>{Ok(())}
     "#,
     )?];
-    let generate = || legacy::emit(&old, &current, &modules, &routes).map(|v| v.to_string());
+    let generate =
+        || legacy::emit(&old, &current, &current, &modules, &routes).map(|v| v.to_string());
     let output = generate()?;
     assert_eq!(output, generate()?);
-    syn::parse_file(&output).map_err(|e| e.to_string())?;
+    syn::parse_str::<syn::Block>(&format!("{{{output}}}")).map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -400,5 +401,47 @@ fn custom_then_rename_and_direct_override_without_editing_history() -> Result<()
     let routes = plan(&all, &steps)?;
     assert_eq!(routes[0].adapter.as_deref(), Some("legacy_send"));
     assert_eq!(routes[0].args, [Argument::Input(0)]);
+    Ok(())
+}
+
+#[test]
+fn frozen_world_needs_an_explicit_rename_and_compatible_callbacks() -> Result<(), String> {
+    let world = |minor, operation, exports| {
+        let mut resolve = Resolve::default();
+        resolve
+            .push_str(
+                "probe.wit",
+                &format!(
+                    "package pumpkin:plugin@0.{minor}.0;
+             interface probe {{ {operation} }}
+             world plugin {{ import probe; export start: func(); {exports} }}"
+                ),
+            )
+            .map_err(|e| e.to_string())?;
+        Ok::<_, String>(resolve)
+    };
+    let old = world(2, "log: func(text: string);", "")?;
+    let new = world(3, "write: func(text: string, urgent: bool);", "")?;
+    let source = "pumpkin:plugin/probe/log";
+    assert!(plan(&[&old, &new], &[Rules::default()]).is_err_and(|e| e.contains(source)));
+    let mut rules = Rules::default();
+    rules
+        .renames
+        .insert(source.into(), "pumpkin:plugin/probe/write".into());
+    rules
+        .defaults
+        .insert(format!("{source}/urgent"), json!(false));
+    let emit = |target: &Resolve| {
+        let routes = plan(&[&old, target], std::slice::from_ref(&rules))?;
+        tracks::imports(&old, target, &routes, &RustBindings::default())
+    };
+    let body = emit(&new)?;
+    syn::parse2::<syn::Block>(quote::quote!({ #body })).map_err(|e| e.to_string())?;
+    let extra = world(
+        3,
+        "write: func(text: string, urgent: bool);",
+        "export shutdown: func();",
+    )?;
+    assert!(emit(&extra).is_err_and(|e| e.contains("shutdown")));
     Ok(())
 }

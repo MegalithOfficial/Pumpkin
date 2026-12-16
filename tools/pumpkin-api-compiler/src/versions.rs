@@ -67,7 +67,155 @@ pub(crate) fn legacy_bindings(
     modules: &[crate::api::Interface],
 ) -> std::result::Result<proc_macro2::TokenStream, String> {
     let (old, routes) = legacy_plan(inputs, current)?;
-    compat::legacy::emit(&old, current, modules, &routes)
+    compat::legacy::emit(&old, current, current, modules, &routes)
+}
+
+// Only frozen predecessors reachable from the active contract can be loaded.
+#[derive(Serialize)]
+pub(crate) struct Track {
+    label: String,
+    pub(crate) legacy: Option<(String, String)>,
+    migration: Option<Migration>,
+    frozen_hash: Option<String>,
+}
+
+pub(crate) fn runtime_inputs() -> Result<Vec<Track>> {
+    let layout = layout();
+    layout
+        .chain(CURRENT.version)?
+        .into_iter()
+        .map(|label| {
+            let legacy = layout.legacy_inputs(&label)?;
+            let migration = layout.migration(&label)?;
+            let frozen_hash = if label == CURRENT.version {
+                None
+            } else {
+                let frozen: Frozen = serde_json::from_slice(&fs::read(
+                    layout.contract(&label).join("frozen.json"),
+                )?)?;
+                Some(frozen.sha256)
+            };
+            Ok(Track {
+                label,
+                legacy,
+                migration,
+                frozen_hash,
+            })
+        })
+        .collect()
+}
+
+pub(crate) fn runtime_bindings(
+    tracks: &[Track],
+    current: &Resolve,
+    modules: &[crate::api::Interface],
+) -> Result<(proc_macro2::TokenStream, proc_macro2::TokenStream)> {
+    use quote::quote;
+    let layout = layout();
+    let bindings = compat::RustBindings::default();
+    let (active, previous) = tracks.split_last().ok_or("missing active world")?;
+    let history = previous
+        .iter()
+        .map(|track| layout.resolve(&track.label))
+        .collect::<Result<Vec<_>>>()?;
+    // Wasmtime aliases stable package versions across minors. Two such
+    // tracks would let a patch import resolve to the wrong adapter.
+    for pair in tracks.windows(2) {
+        let major = version(&pair[0].label)?.0;
+        if major != 0 && major == version(&pair[1].label)?.0 {
+            return Err("overlapping Wasmtime version tracks require separate linkers".into());
+        }
+    }
+    let worlds = history.iter().chain([current]).collect::<Vec<_>>();
+    let mut steps = Vec::new();
+    for track in tracks.iter().skip(1) {
+        let label = &track.label;
+        let step = &track.migration;
+        let step = step.as_ref().ok_or("missing migration")?;
+        layout.check_event_policies(step, &layout.policies(label)?)?;
+        steps.push(&step.rules);
+    }
+    let mut imports = proc_macro2::TokenStream::new();
+    let mut managers = proc_macro2::TokenStream::new();
+    let mut register = proc_macro2::TokenStream::new();
+    let mut add_managers = |name: syn::Ident, body: proc_macro2::TokenStream| {
+        managers.extend(quote! {
+            fn #name(linker:&mut Linker<PluginHostState>)->wasmtime::Result<()>{
+                #body
+                Ok(())
+            }
+        });
+        register.extend(quote!(#name(linker)?;));
+    };
+    for (i, track) in tracks.iter().enumerate() {
+        let legacy = &track.legacy;
+        let world = worlds[i];
+        let mut rules = steps[i..].iter().map(|r| (*r).clone()).collect::<Vec<_>>();
+        for step in &mut rules {
+            step.direct
+                .retain(|v, _| !tracks[..i].iter().any(|t| &t.label == v));
+        }
+        let mut services = Vec::new();
+        if i < previous.len() {
+            let routes = compat::plan(&worlds[i..], &rules)?;
+            imports.extend(compat::tracks::imports(world, current, &routes, &bindings)?);
+            services.extend(routes.into_iter().filter(|r| r.receiver.is_some()));
+        }
+        if let Some(inputs) = legacy {
+            let (old, mut routes) = legacy_plan(inputs, world)?;
+            if !rules.is_empty() {
+                let migration: Migration = serde_json::from_str(&inputs.1)?;
+                rules.insert(0, migration.rules);
+                let chain = std::iter::once(&old)
+                    .chain(worlds[i..].iter().copied())
+                    .collect::<Vec<_>>();
+                routes = compat::plan(&chain, &rules)?;
+            }
+            let body = compat::legacy::emit(&old, current, world, modules, &routes)?;
+            add_managers(
+                quote::format_ident!("patch_{}", track.label.replace('.', "_")),
+                body,
+            );
+        }
+        if !services.is_empty() {
+            let body = compat::legacy::emit(world, current, world, modules, &services)?;
+            add_managers(
+                quote::format_ident!("world_{}", track.label.replace('.', "_")),
+                body,
+            );
+        }
+    }
+    let labels = tracks.iter().map(|track| &track.label);
+    let label = &active.label;
+    let version = current
+        .packages
+        .iter()
+        .find(|(_, p)| p.name.namespace == "pumpkin" && p.name.name == "plugin")
+        .and_then(|(_, p)| p.name.version.as_ref())
+        .ok_or("missing plugin package version")?
+        .to_string();
+    if !version.starts_with(&format!("{label}.")) {
+        return Err("active WIT package version mismatch".into());
+    }
+    let runtime = quote! {
+        const CURRENT_TRACK:&str=#label;
+        const CURRENT_VERSION:&str=#version;
+        const SUPPORTED_TRACKS:&[&str]=&[#(#labels),*];
+        fn register_worlds(linker:&mut Linker<PluginHostState>)->wasmtime::Result<()>{
+            crate::add_to_linker(linker)?;
+            #imports
+            Ok(())
+        }
+    };
+    if !register.is_empty() {
+        managers.extend(quote! {
+            pub(super) fn add_to_linker(linker:&mut Linker<PluginHostState>)->wasmtime::Result<()>{
+                #register
+                Ok(())
+            }
+        });
+    }
+    Ok((runtime, managers))
 }
 
 fn legacy_plan(
@@ -587,12 +735,21 @@ pub fn run(args: &[String]) -> Result<()> {
     let mut layout = layout();
     layout.bindings = host_bindings()?;
     layout.verify()?;
+    let check_runtime = || -> Result<()> {
+        let tracks = runtime_inputs()?;
+        if tracks.len() > 1 {
+            let modules = crate::api::collect(Path::new(crate::api::SOURCE))?;
+            runtime_bindings(&tracks, &layout.resolve(CURRENT.version)?, &modules)?;
+        }
+        Ok(())
+    };
     match args {
         [] => println!("{USAGE}"),
         [cmd] if cmd == "help" || cmd == "--help" => println!("{USAGE}"),
         [cmd] if cmd == "check" => {
             CURRENT.sync_events(true)?;
             layout.check(CURRENT.version)?;
+            check_runtime()?;
         }
         [cmd, label] if cmd == "draft" || cmd == "check" => {
             if label == CURRENT.version {
@@ -605,11 +762,15 @@ pub fn run(args: &[String]) -> Result<()> {
                 }
             } else {
                 layout.check(label)?;
+                if label == CURRENT.version {
+                    check_runtime()?;
+                }
             }
         }
         [cmd, label] if cmd == "freeze" && label == CURRENT.version => {
             ensure_development()?;
             CURRENT.sync_events(true)?;
+            check_runtime()?;
             layout.freeze(label, event_policy()?)?;
         }
         [cmd, to] if cmd == "new" => layout.stage(CURRENT.version, to)?,

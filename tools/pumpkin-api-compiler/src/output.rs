@@ -244,19 +244,18 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
     let mut files = CURRENT.inputs(&modules)?;
     let host = matches!(target, BindingTarget::Host);
     let stamp = out.join("api.sha256");
-    let legacy = crate::versions::legacy_inputs(CURRENT.version)?;
+    let tracks = crate::versions::runtime_inputs()?;
     if host {
         println!("cargo::rustc-check-cfg=cfg(legacy_managers)");
     }
-    let migrations = if host && legacy.is_some() {
-        println!("cargo::rustc-cfg=legacy_managers");
+    let migrations = if host && (tracks.len() > 1 || tracks.iter().any(|t| t.legacy.is_some())) {
         println!("cargo::rerun-if-changed={}", crate::versions::MIGRATIONS);
         Some(fs::read(crate::versions::MIGRATIONS)?)
     } else {
         None
     };
     let key = fingerprint(&(
-        &legacy,
+        &tracks,
         migrations,
         &events,
         &modules,
@@ -276,9 +275,8 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
     }
     if host {
         outputs.push(out.join("api_host.rs"));
-        if legacy.is_some() {
-            outputs.push(out.join("legacy_managers.rs"));
-        }
+        outputs.push(out.join("runtime_tracks.rs"));
+        outputs.push(out.join("legacy_managers.rs"));
     }
     outputs.extend(files.keys().map(|p| dir.join(p)));
     for path in &outputs {
@@ -292,6 +290,9 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
         && let Ok(digest) = output_digest(&outputs)
         && saved == format!("{key}:{digest}")
     {
+        if host && fs::metadata(out.join("legacy_managers.rs"))?.len() > 0 {
+            println!("cargo::rustc-cfg=legacy_managers");
+        }
         return Ok(());
     }
     let (resolved, wit) = CURRENT.compile(&events)?;
@@ -333,8 +334,15 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
     if host {
         write_changed(&out.join("api_host.rs"), glue.to_string().as_bytes())?;
     }
-    if host && let Some(legacy) = legacy {
-        let adapters = crate::versions::legacy_bindings(&legacy, &package, &modules)?;
+    if host {
+        let (runtime, adapters) = crate::versions::runtime_bindings(&tracks, &package, &modules)?;
+        write_changed(
+            &out.join("runtime_tracks.rs"),
+            runtime.to_string().as_bytes(),
+        )?;
+        if !adapters.is_empty() {
+            println!("cargo::rustc-cfg=legacy_managers");
+        }
         write_changed(
             &out.join("legacy_managers.rs"),
             adapters.to_string().as_bytes(),

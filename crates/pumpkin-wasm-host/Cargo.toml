@@ -53,7 +53,7 @@ hex.workspace = true
 hyper = { workspace = true }
 serde.workspace = true
 thiserror.workspace = true
-wasm-encoder.workspace = true
+wasm-encoder = { workspace = true, features = ["wasmparser"] }
 
 [dev-dependencies]
 wasmtime = { workspace = true, features = ["wat"] }
