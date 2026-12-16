@@ -22,8 +22,8 @@
       }
     },
     "adapters": {
-      "pumpkin:plugin/server/[method]ban-manager.ban-player": "ban_player_options",
-      "pumpkin:plugin/server/[method]ban-manager.ban-ip": "ban_ip_options"
+      "pumpkin:plugin/server/[method]ban-manager.ban-player": "ban_player",
+      "pumpkin:plugin/server/[method]ban-manager.ban-ip": "ban_ip"
     }
   }
 }

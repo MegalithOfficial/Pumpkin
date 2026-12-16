@@ -17,6 +17,9 @@ use wit_parser::Resolve;
 pub struct Rules {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub services: BTreeMap<String, Service>,
+    /// Original version and operation path to a typed historical-to-current adapter.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub direct: BTreeMap<String, BTreeMap<String, String>>,
     pub renames: BTreeMap<String, String>,
     pub defaults: BTreeMap<String, Value>,
     pub adapters: BTreeMap<String, String>,
@@ -152,175 +155,282 @@ fn valid_default(schema: &Schema, ty: &str, value: &Value) -> bool {
     }
 }
 
-/// Compose a route from the oldest guest straight to the current host. Only
-/// identity, explicit rename and approved trailing defaults compose implicitly.
-/// Direct adapters must be bound to an implementation by the consuming emitter.
+/// Compose validated adjacent decisions without changing a frozen predecessor.
 pub fn plan(versions: &[&Resolve], rules: &[Rules]) -> Result<Vec<Route>, String> {
-    if versions.len() < 2 || rules.len() != versions.len() - 1 {
+    if versions.len() < 2 || rules.len() + 1 != versions.len() {
         return Err("expected one rule set per adjacent pair of contracts".into());
     }
-    let mut old = schema(versions[0])?;
-    let mut routes: BTreeMap<_, _> = old
-        .operations
-        .iter()
-        .map(|(path, sig)| {
-            (
-                path.clone(),
-                Route {
-                    source: path.clone(),
-                    target: path.clone(),
-                    args: (0..sig.params.len()).map(Argument::Input).collect(),
-                    adapter: None,
-                    callback: sig.callback,
-                    receiver: None,
-                    enum_params: BTreeMap::new(),
-                },
-            )
-        })
-        .collect();
-    for (index, (version, rules)) in versions[1..].iter().zip(rules).enumerate() {
-        let new = schema(version)?;
-        // A matching function name in an interface no longer linked into the
-        // guest world cannot serve the old import.
-        for (path, binding) in &old.declarations {
-            if (binding == "package" || path.contains("/world:") && !path.contains("/type:"))
-                && new.declarations.get(path) != Some(binding)
-            {
-                return Err(format!(
-                    "{path} requires an explicit world or package adapter"
+    let first = schema(versions[0])?;
+    let mut old = &first;
+    let mut previous;
+    let mut routes = BTreeMap::new();
+    let mut detached = Vec::new();
+    let mut issues = BTreeSet::new();
+    let mut history = BTreeSet::new();
+    for (index, step) in rules.iter().enumerate() {
+        let new = schema(versions[index + 1])?;
+        let adjacent = adjacent(versions[index], old, &new, step, &mut issues)?;
+        let mut next = BTreeMap::new();
+        let mut direct = BTreeMap::new();
+        for (version, entries) in &step.direct {
+            if !history.contains(version) || entries.is_empty() {
+                issues.insert(format!("invalid direct adapter origin {version}"));
+                continue;
+            }
+            for (path, adapter) in entries {
+                if syn::parse_str::<syn::Ident>(adapter).is_err() {
+                    issues.insert(format!("{path}: invalid adapter {adapter}"));
+                }
+                if !versions[..index]
+                    .iter()
+                    .any(|v| version_of(v, path).as_ref() == Some(version))
+                {
+                    issues.insert(format!("unknown direct adapter source {path} in {version}"));
+                }
+                if version_of(versions[0], path).as_ref() == Some(version) {
+                    direct.insert(path, adapter);
+                }
+            }
+        }
+        for hop in adjacent {
+            let route = if index == 0 {
+                hop
+            } else {
+                let Some(mut route) = routes.remove(&hop.source) else {
+                    continue;
+                };
+                if let Err(error) = compose(&mut route, hop, &mut direct) {
+                    issues.insert(error);
+                    continue;
+                }
+                route
+            };
+            if new.operations.contains_key(&route.target) {
+                next.insert(route.target.clone(), route);
+            } else {
+                // A removed operation with its own implementation has no next edge.
+                detached.push(route);
+            }
+        }
+        for source in direct.keys() {
+            issues.insert(format!("unused direct migration for {source}"));
+        }
+        for (_, pkg) in versions[index].packages.iter() {
+            if let Some(v) = &pkg.name.version {
+                history.insert(format!("{}.{}", v.major, v.minor));
+            }
+        }
+        routes = next;
+        previous = new;
+        old = &previous;
+    }
+    for route in routes
+        .values()
+        .chain(&detached)
+        .filter(|r| r.receiver.is_some() && r.adapter.is_some())
+    {
+        let (owner, name) = route.source.rsplit_once('/').ok_or("missing method")?;
+        let f = services::interface_fn(versions[0], owner, name)?;
+        for ty in f.params.iter().skip(1).map(|p| p.ty).chain(f.result) {
+            if let Err(e) = services::retained(versions[0], ty, &first, old) {
+                issues.insert(format!(
+                    "{}: legacy converter input or result {e}",
+                    route.source
                 ));
             }
         }
-        let services = services::expand(versions[index], &new, rules)?;
-        let mut next = BTreeMap::new();
-        let mut targets = BTreeSet::new();
-        let mut defaults = BTreeSet::new();
-        for key in rules
-            .renames
-            .keys()
-            .chain(rules.adapters.keys())
-            .chain(rules.semantics.keys())
+    }
+    if !issues.is_empty() {
+        return Err(issues.into_iter().collect::<Vec<_>>().join("\n"));
+    }
+    let mut all: Vec<_> = routes.into_values().chain(detached).collect();
+    all.sort_by(|a, b| a.target.cmp(&b.target));
+    Ok(all)
+}
+
+fn version_of(resolve: &Resolve, path: &str) -> Option<String> {
+    let (package, _) = path.split_once('/')?;
+    let (_, p) = resolve
+        .packages
+        .iter()
+        .find(|(_, p)| format!("{}:{}", p.name.namespace, p.name.name) == package)?;
+    p.name
+        .version
+        .as_ref()
+        .map(|v| format!("{}.{}", v.major, v.minor))
+}
+
+fn compose(
+    route: &mut Route,
+    hop: Route,
+    direct: &mut BTreeMap<&String, &String>,
+) -> Result<(), String> {
+    let additions = hop
+        .args
+        .iter()
+        .position(|a| !matches!(a, Argument::Input(_)))
+        .unwrap_or(hop.args.len());
+    if let Some(receiver) = hop.receiver {
+        if route.source != hop.source
+            || route.receiver.is_some()
+            || route.adapter.is_some()
+            || !route.enum_params.is_empty()
+            || route.args.len() != hop.args.len() + 1
         {
-            if !old.operations.contains_key(key) {
-                return Err(format!("unknown migration source {key}"));
-            }
+            return Err(format!(
+                "{}: cannot compose a change to resource identity",
+                hop.source
+            ));
         }
-        for (path, sig) in &old.operations {
-            if services.getters.contains(path) {
-                if let Some(route) = routes.remove(path)
-                    && (route.source != *path || route.adapter.is_some() || route.args.len() != 1)
-                {
-                    return Err(format!("{path}: cannot compose a changed getter"));
-                }
+        route.args = hop.args;
+        route.receiver = Some(receiver);
+        route.adapter = hop.adapter;
+    } else if (route.adapter.is_some() || route.receiver.is_some())
+        && (hop.adapter.is_some() || additions < hop.args.len())
+    {
+        let adapter=direct.remove(&route.source).ok_or_else(||format!(
+            "{}: cannot compose through {}. Supply rules.direct for the original version and operation",route.source,hop.source
+        ))?;
+        route.adapter = Some(adapter.clone());
+        route.args.retain(|a| matches!(a, Argument::Input(_)));
+        route.enum_params.clear();
+    } else {
+        route.args.extend(hop.args.into_iter().skip(additions));
+        route.enum_params.extend(hop.enum_params);
+        if hop.adapter.is_some() {
+            route.adapter = hop.adapter;
+        }
+    }
+    route.target = hop.target;
+    Ok(())
+}
+
+fn adjacent(
+    resolve: &Resolve,
+    old: &Schema,
+    new: &Schema,
+    rules: &Rules,
+    issues: &mut BTreeSet<String>,
+) -> Result<Vec<Route>, String> {
+    for (path, binding) in &old.declarations {
+        if (binding == "package" || path.contains("/world:") && !path.contains("/type:"))
+            && new.declarations.get(path) != Some(binding)
+        {
+            issues.insert(format!(
+                "{path} requires an explicit world or package adapter"
+            ));
+        }
+    }
+    let services = services::expand(resolve, new, rules, issues)?;
+    for key in rules
+        .renames
+        .keys()
+        .chain(rules.adapters.keys())
+        .chain(rules.semantics.keys())
+    {
+        if !old.operations.contains_key(key) {
+            issues.insert(format!("unknown migration source {key}"));
+        }
+    }
+    let mut targets = BTreeSet::new();
+    let mut defaults = BTreeSet::new();
+    let mut routes = Vec::new();
+    for (path, sig) in &old.operations {
+        if services.getters.contains(path) {
+            continue;
+        }
+        let service = services.methods.get(path);
+        let target = rules
+            .renames
+            .get(path)
+            .or_else(|| service.map(|m| &m.target))
+            .unwrap_or(path);
+        if rules.renames.get(path) == Some(path) {
+            issues.insert(format!("{path}: redundant rename"));
+        }
+        if !targets.insert(target) {
+            issues.insert(format!("ambiguous migration to {target}"));
+        }
+        let mut route = Route {
+            source: path.clone(),
+            target: target.clone(),
+            args: (0..sig.params.len()).map(Argument::Input).collect(),
+            adapter: rules.adapters.get(path).cloned(),
+            callback: sig.callback,
+            receiver: None,
+            enum_params: BTreeMap::new(),
+        };
+        let current = new.operations.get(target);
+        if let Some(adapter) = &route.adapter
+            && syn::parse_str::<syn::Ident>(adapter).is_err()
+        {
+            issues.insert(format!("{path}: invalid adapter reference {adapter}"));
+        }
+        if let Some(method) = service {
+            let checked = method.check(path, current, rules);
+            if rules.renames.contains_key(path) && current.is_none() {
+                issues.insert(format!("{path}: missing explicit target {target}"));
+            }
+            if let Err(reason) = checked {
+                issues.insert(reason);
                 continue;
             }
-            let service = services.methods.get(path);
-            let target = rules
-                .renames
-                .get(path)
-                .or_else(|| service.map(|m| &m.target))
-                .unwrap_or(path);
-            if !targets.insert(target) {
-                return Err(format!("ambiguous migration to {target}"));
+            route.args.remove(0);
+            route.receiver = Some(method.receiver.clone());
+        } else if route.adapter.is_some() {
+            if rules.renames.contains_key(path) {
+                match current {
+                    Some(c) if sig.method_to_function(c) => route.args.push(Argument::Target),
+                    Some(c) if sig.same_kind(c) => {}
+                    _ => {
+                        issues.insert(format!(
+                            "{path}: missing or incompatible adapter target {target}"
+                        ));
+                    }
+                }
             }
-            let mut route = routes.remove(path);
-            if let Some(method) = service {
-                let current = new
-                    .operations
-                    .get(target)
-                    .ok_or_else(|| format!("missing service target {target}"))?;
-                method.check(path, current, rules)?;
-                if let Some(route) = &mut route {
-                    if route.receiver.is_some()
-                        || route.adapter.is_some()
-                        || route.source != *path
-                        || route.args.len() != sig.params.len()
-                    {
-                        return Err(format!(
-                            "{path}: cannot compose a change to resource identity"
-                        ));
-                    }
-                    route.args.remove(0);
-                    route.receiver = Some(method.receiver.clone());
-                    route.adapter = rules.adapters.get(path).cloned();
-                }
-            } else if let Some(adapter) = rules.adapters.get(path) {
-                if route.as_ref().is_some_and(|r| r.receiver.is_some())
-                    || index + 1 != versions.len() - 1
-                    || syn::parse_str::<syn::Ident>(adapter).is_err()
-                {
-                    return Err(format!(
-                        "{path} requires a direct adapter to the current host"
+        } else if let Some(reason) = rules.semantics.get(path) {
+            issues.insert(format!("{path} requires an adapter: {reason}"));
+        } else if let Some(c) = current {
+            if let Some(reason) = sig.change(c) {
+                if sig.method_to_function(c) {
+                    issues.insert(format!(
+                        "{path} -> {target} requires an adapter to validate the borrowed receiver"
                     ));
-                }
-                if rules.renames.contains_key(path) {
-                    let current = new
-                        .operations
-                        .get(target)
-                        .ok_or_else(|| format!("{path}: missing adapter target {target}"))?;
-                    if !sig.method_to_function(current) {
-                        return Err(format!(
-                            "{path} -> {target}: only a host method can be redirected to a standalone function"
-                        ));
-                    }
-                    if let Some(route) = &mut route {
-                        route.args.push(Argument::Target);
-                    }
-                }
-                if let Some(route) = &mut route {
-                    route.adapter = Some(adapter.clone());
-                }
-            } else {
-                if let Some(reason) = rules.semantics.get(path) {
-                    return Err(format!("{path} requires an adapter: {reason}"));
-                }
-                let current = new
-                    .operations
-                    .get(target)
-                    .ok_or_else(|| format!("{path} was removed without an adapter"))?;
-                if let Some(reason) = sig.change(current) {
-                    if sig.method_to_function(current) {
-                        return Err(format!(
-                            "{path} -> {target} requires an adapter to validate the borrowed receiver"
-                        ));
-                    }
-                    if route.as_ref().is_some_and(|r| r.receiver.is_some())
-                        || sig.callback
-                        || !current.params.starts_with(&sig.params)
-                        || sig.result != current.result
-                        || !sig.same_kind(current)
-                    {
-                        return Err(format!("{path} requires an adapter: {reason}"));
-                    }
-                    for (name, ty) in &current.params[sig.params.len()..] {
+                } else if sig.callback
+                    || !c.params.starts_with(&sig.params)
+                    || sig.result != c.result
+                    || !sig.same_kind(c)
+                {
+                    issues.insert(format!("{path} requires an adapter: {reason}"));
+                } else {
+                    for (name, ty) in &c.params[sig.params.len()..] {
                         let key = format!("{path}/{name}");
-                        let value = rules
+                        defaults.insert(key.clone());
+                        let Some(value) = rules
                             .defaults
                             .get(&key)
-                            .filter(|value| valid_default(&new, ty, value))
-                            .ok_or_else(|| format!("{key} needs a valid explicit default"))?;
-                        defaults.insert(key);
-                        if let Some(route) = &mut route {
-                            if new.enums.contains_key(ty) {
-                                route.enum_params.insert(route.args.len(), name.clone());
-                            }
-                            route.args.push(Argument::Default(value.clone()));
+                            .filter(|v| valid_default(new, ty, v))
+                        else {
+                            issues.insert(format!("{key} needs a valid explicit default"));
+                            continue;
+                        };
+                        if new.enums.contains_key(ty) {
+                            route.enum_params.insert(route.args.len(), name.clone());
                         }
+                        route.args.push(Argument::Default(value.clone()));
                     }
                 }
             }
-            if let Some(mut route) = route {
-                route.target = target.clone();
-                next.insert(target.clone(), route);
-            }
+        } else {
+            issues.insert(format!("{path} was removed without an adapter"));
         }
-        if let Some(unused) = rules.defaults.keys().find(|key| !defaults.contains(*key)) {
-            return Err(format!("unused migration default {unused}"));
-        }
-        routes = next;
-        old = new;
+        routes.push(route);
     }
-    Ok(routes.into_values().collect())
+    for unused in rules.defaults.keys().filter(|key| !defaults.contains(*key)) {
+        issues.insert(format!("unused migration default {unused}"));
+    }
+    Ok(routes)
 }
 
 #[cfg(test)]

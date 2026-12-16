@@ -4,7 +4,7 @@ use crate::{CURRENT, compat, events};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::Write,
     path::{Path, PathBuf},
@@ -13,9 +13,10 @@ use wit_parser::Resolve;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-const USAGE: &str = "api check | freeze MAJOR.MINOR | new MAJOR.MINOR | diff OLD NEW | plan OLD [INTERMEDIATE ...] NEW
+const USAGE: &str = "api check [VERSION] | draft VERSION | freeze MAJOR.MINOR | new MAJOR.MINOR | diff OLD NEW | plan OLD [INTERMEDIATE ...] NEW
 freeze locks the current WIT, ABI order and event policy.
 new stages a successor with migration.json containing its predecessor and empty rules. It does not publish or activate it.
+draft lists unresolved migration decisions without writing files.
 plan reads the migration.json in each successor's contract directory.
 Event policy changes require an explicit adapter for the original event setter.";
 
@@ -33,6 +34,74 @@ fn layout() -> Layout {
         contracts: Path::new(env!("CARGO_MANIFEST_DIR")).join("contracts"),
         wit: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/pumpkin-plugin-wit"),
     }
+}
+
+pub(crate) const MIGRATIONS: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../crates/pumpkin-wasm-host/src/runtime/legacy_managers/migrations.rs"
+);
+
+fn host_bindings() -> Result<compat::RustBindings> {
+    let mut bindings = compat::RustBindings::default();
+    let file = syn::parse_file(&fs::read_to_string(MIGRATIONS)?)?;
+    for item in file.items {
+        if let syn::Item::Fn(f) = item
+            && !matches!(f.vis, syn::Visibility::Inherited)
+        {
+            let name = f.sig.ident;
+            bindings
+                .adapters
+                .insert(name.to_string(), syn::parse_quote!(migrations::#name));
+        }
+    }
+    Ok(bindings)
+}
+
+pub(crate) fn legacy_inputs() -> Result<(String, String)> {
+    let dir = layout().contract(CURRENT.version);
+    Ok((
+        fs::read_to_string(dir.join("legacy.wit"))?,
+        fs::read_to_string(dir.join("legacy.json"))?,
+    ))
+}
+
+pub(crate) fn legacy_bindings(
+    (history, metadata): &(String, String),
+    current: &Resolve,
+    modules: &[crate::api::Interface],
+) -> std::result::Result<proc_macro2::TokenStream, String> {
+    let mut old = Resolve::default();
+    let package = old
+        .push_str("legacy.wit", history)
+        .map_err(|e| e.to_string())?;
+    let migration: Migration = serde_json::from_str(metadata).map_err(|e| e.to_string())?;
+    let name = &old.packages[package].name;
+    if name.version.as_ref().map(ToString::to_string).as_ref() != Some(&migration.from) {
+        return Err("legacy package version does not match migration".into());
+    }
+    let version = name.version.as_ref().ok_or("missing historical version")?;
+    let active = current
+        .packages
+        .iter()
+        .find(|(_, p)| p.name.namespace == name.namespace && p.name.name == name.name)
+        .and_then(|(_, p)| p.name.version.as_ref())
+        .ok_or("missing current package version")?;
+    if (version.major, version.minor) != (active.major, active.minor)
+        || version > active
+        || version.pre != active.pre
+    {
+        return Err("incompatible Wasmtime version track requires a separate world adapter".into());
+    }
+    let bindings = host_bindings().map_err(|e| e.to_string())?;
+    let routes = compat::plan(&[&old, current], &[migration.rules])?;
+    let missing = routes
+        .iter()
+        .filter_map(|r| bindings.check_migration(r).err())
+        .collect::<Vec<_>>();
+    if !missing.is_empty() {
+        return Err(missing.join("\n"));
+    }
+    compat::legacy::emit(&old, current, modules, &routes)
 }
 
 fn version(label: &str) -> Result<(u32, u32)> {
@@ -156,41 +225,25 @@ impl Layout {
     ) -> Result<()> {
         let previous = self.policies(&migration.from)?;
         let current = current.as_object().ok_or("invalid new policy")?;
+        let mut issues = Vec::new();
         // A setter's WIT signature does not describe cancellation, replacement or defaults.
         for (name, policy) in previous.as_object().ok_or("invalid old policy")? {
             let setter = format!("pumpkin:plugin/event/[method]event.set-{name}");
             if current.get(name) != Some(policy) && !migration.rules.adapters.contains_key(&setter)
             {
-                return Err(
-                    format!("{setter} requires an adapter for the changed event policy").into(),
-                );
+                issues.push(format!(
+                    "{setter} requires an adapter for the changed event policy"
+                ));
             }
         }
-        Ok(())
-    }
-
-    fn plan(&self, labels: &[String]) -> Result<Vec<compat::Route>> {
-        let contracts = labels
-            .iter()
-            .map(|label| self.resolve(label))
-            .collect::<Result<Vec<_>>>()?;
-        let mut rules = Vec::new();
-        for pair in labels.windows(2) {
-            let migration = self
-                .migration(&pair[1])?
-                .ok_or("missing adjacent migration")?;
-            if migration.from != pair[0] {
-                return Err(
-                    format!("v{} follows v{}, not v{}", pair[1], migration.from, pair[0]).into(),
-                );
-            }
-            self.check_event_policies(&migration, &self.policies(&pair[1])?)?;
-            rules.push(migration.rules);
+        if issues.is_empty() {
+            Ok(())
+        } else {
+            Err(issues.join("\n").into())
         }
-        Ok(compat::plan(&contracts.iter().collect::<Vec<_>>(), &rules)?)
     }
 
-    fn check(&self, label: &str) -> Result<()> {
+    fn chain(&self, label: &str) -> Result<Vec<String>> {
         let mut chain = vec![label.to_owned()];
         while let Some(version) = chain.last()
             && let Some(step) = self.migration(version)?
@@ -198,12 +251,101 @@ impl Layout {
             chain.push(step.from);
         }
         chain.reverse();
-        for start in 0..chain.len() - 1 {
-            for route in self.plan(&chain[start..])? {
-                self.bindings.check_migration(&route)?;
+        Ok(chain)
+    }
+
+    fn plan(&self, labels: &[String]) -> Result<Vec<compat::Route>> {
+        let mut issues = BTreeSet::new();
+        let routes = self.analyze(labels, false, &mut issues)?;
+        if issues.is_empty() {
+            Ok(routes)
+        } else {
+            Err(issues.into_iter().collect::<Vec<_>>().join("\n").into())
+        }
+    }
+
+    // A malformed file or predecessor link prevents analysis. Ordinary missing
+    // decisions are accumulated so one draft can show all independent paths.
+    fn analyze(
+        &self,
+        labels: &[String],
+        check_bindings: bool,
+        issues: &mut BTreeSet<String>,
+    ) -> Result<Vec<compat::Route>> {
+        let contracts = labels
+            .iter()
+            .map(|label| self.resolve(label))
+            .collect::<Result<Vec<_>>>()?;
+        let refs = contracts.iter().collect::<Vec<_>>();
+        let mut rules = Vec::new();
+        let earlier = self.chain(&labels[0])?;
+        for pair in labels.windows(2) {
+            let mut migration = self
+                .migration(&pair[1])?
+                .ok_or("missing adjacent migration")?;
+            if migration.from != pair[0] {
+                return Err(
+                    format!("v{} follows v{}, not v{}", pair[1], migration.from, pair[0]).into(),
+                );
+            }
+            if let Err(error) = self.check_event_policies(&migration, &self.policies(&pair[1])?) {
+                issues.extend(error.to_string().lines().map(str::to_owned));
+            }
+            migration
+                .rules
+                .direct
+                .retain(|v, _| !earlier[..earlier.len() - 1].contains(v));
+            if check_bindings {
+                let rules = &migration.rules;
+                for (source, name) in rules.adapters.iter().chain(rules.direct.values().flatten()) {
+                    if !self.bindings.adapters.contains_key(name) {
+                        issues.insert(format!("{source}: missing adapter {name}"));
+                    }
+                }
+            }
+            rules.push(migration.rules);
+        }
+        let mut requested = Vec::new();
+        for start in 0..rules.len() {
+            match compat::plan(&refs[start..], &rules[start..]) {
+                Ok(routes) => {
+                    if check_bindings {
+                        for route in &routes {
+                            if let Err(error) = self.bindings.check_migration(route) {
+                                issues.insert(error);
+                            }
+                        }
+                    }
+                    if start == 0 {
+                        requested = routes;
+                    }
+                }
+                Err(error) => issues.extend(error.lines().map(str::to_owned)),
+            }
+            if !check_bindings {
+                break;
+            }
+            for step in &mut rules[start + 1..] {
+                step.direct.remove(&labels[start]);
             }
         }
-        Ok(())
+        Ok(requested)
+    }
+
+    fn draft(&self, label: &str) -> Result<String> {
+        let chain = self.chain(label)?;
+        let mut issues = BTreeSet::new();
+        self.analyze(&chain, true, &mut issues)?;
+        Ok(issues.into_iter().collect::<Vec<_>>().join("\n"))
+    }
+
+    fn check(&self, label: &str) -> Result<()> {
+        let draft = self.draft(label)?;
+        if draft.is_empty() {
+            Ok(())
+        } else {
+            Err(draft.into())
+        }
     }
 
     fn contract(&self, label: &str) -> PathBuf {
@@ -426,7 +568,8 @@ fn event_policy() -> Result<serde_json::Value> {
 }
 
 pub fn run(args: &[String]) -> Result<()> {
-    let layout = layout();
+    let mut layout = layout();
+    layout.bindings = host_bindings()?;
     layout.verify()?;
     match args {
         [] => println!("{USAGE}"),
@@ -434,6 +577,19 @@ pub fn run(args: &[String]) -> Result<()> {
         [cmd] if cmd == "check" => {
             CURRENT.sync_events(true)?;
             layout.check(CURRENT.version)?;
+        }
+        [cmd, label] if cmd == "draft" || cmd == "check" => {
+            if label == CURRENT.version {
+                CURRENT.sync_events(true)?;
+            }
+            if cmd == "draft" {
+                let draft = layout.draft(label)?;
+                if !draft.is_empty() {
+                    println!("{draft}");
+                }
+            } else {
+                layout.check(label)?;
+            }
         }
         [cmd, label] if cmd == "freeze" && label == CURRENT.version => {
             ensure_development()?;
@@ -454,6 +610,68 @@ pub fn run(args: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn draft_and_check_use_the_same_frozen_history() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut scratch = Layout {
+            bindings: compat::RustBindings::default(),
+            wit: dir.path().join("wit"),
+            contracts: dir.path().join("contracts"),
+        };
+        let path = "pumpkin:plugin/chat/send";
+        for adapter in ["from_text", "from_number", "direct_text"] {
+            scratch
+                .bindings
+                .adapters
+                .insert(adapter.into(), syn::parse_quote!(host::convert));
+        }
+        for (label, kind) in [("1.0", "string"), ("1.1", "u32"), ("1.2", "bool")] {
+            fs::create_dir_all(scratch.package(label))?;
+            fs::create_dir_all(scratch.contract(label))?;
+            fs::write(
+                scratch.package(label).join("plugin.wit"),
+                format!(
+                    "package pumpkin:plugin@{label}.0; interface chat {{ send: func(value:{kind}); }}"
+                ),
+            )?;
+            for file in ["abi.lock", "abi.prefix"].into_iter().chain(TEMPLATES) {
+                fs::write(scratch.contract(label).join(file), "")?;
+            }
+        }
+        scratch.freeze("1.0", serde_json::json!({}))?;
+        let first = scratch.contract("1.1").join("migration.json");
+        let previous =
+            serde_json::json!({"from":"1.0","rules":{"adapters":{(path):"from_text"}}}).to_string();
+        fs::write(&first, &previous)?;
+        scratch.freeze("1.1", serde_json::json!({}))?;
+        let current = scratch.contract("1.2").join("migration.json");
+        let mut metadata =
+            serde_json::json!({"from":"1.1","rules":{"adapters":{(path):"from_number"}}});
+        fs::write(&current, metadata.to_string())?;
+        let draft = scratch.draft("1.2")?;
+        assert!(draft.contains("rules.direct"));
+        assert_eq!(draft, scratch.draft("1.2")?);
+        assert_eq!(fs::read_to_string(&current)?, metadata.to_string());
+        scratch.bindings.adapters.remove("from_number");
+        let incomplete = scratch.draft("1.2")?;
+        assert!(incomplete.contains("missing adapter from_number"));
+        assert!(incomplete.contains("rules.direct"));
+        scratch
+            .bindings
+            .adapters
+            .insert("from_number".into(), syn::parse_quote!(host::convert));
+        metadata["rules"]["direct"] = serde_json::json!({"1.0":{(path):"direct_text"}});
+        fs::write(&current, metadata.to_string())?;
+        scratch.check("1.2")?;
+        let routes = scratch.plan(&["1.1".into(), "1.2".into()])?;
+        assert_eq!(routes[0].adapter.as_deref(), Some("from_number"));
+        assert_eq!(fs::read_to_string(first)?, previous);
+        scratch.verify()?;
+        fs::write(&current, "{")?;
+        assert!(scratch.draft("1.2").is_err());
+        Ok(())
+    }
 
     #[test]
     fn stage_from_frozen_package_without_mutating_it() -> Result<()> {

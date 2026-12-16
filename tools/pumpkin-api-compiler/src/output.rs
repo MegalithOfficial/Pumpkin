@@ -69,7 +69,11 @@ impl events::Contract {
             outputs.insert(self.wit_dir().join(&name), contents.clone());
             files.insert(name, contents);
         }
-        crate::compat::legacy::generate(&resolve_package(&files)?, &modules)?;
+        crate::versions::legacy_bindings(
+            &crate::versions::legacy_inputs()?,
+            &resolve_package(&files)?,
+            &modules,
+        )?;
         let mut changes = Vec::new();
         for (path, contents) in outputs {
             if check {
@@ -213,7 +217,19 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
     let mut files = CURRENT.inputs(&modules)?;
     let host = matches!(target, BindingTarget::Host);
     let stamp = out.join("api.sha256");
-    let key = fingerprint(&(&events, &modules, host, &files, CURRENT.read_lock()?, &dir))?;
+    if host {
+        println!("cargo::rerun-if-changed={}", crate::versions::MIGRATIONS);
+    }
+    let legacy = crate::versions::legacy_inputs()?;
+    let key = fingerprint(&(
+        &legacy,
+        &events,
+        &modules,
+        host,
+        &files,
+        CURRENT.read_lock()?,
+        &dir,
+    ))?;
     let mut outputs = vec![
         out.join("event_bindings.rs"),
         out.join("wit_path.rs"),
@@ -278,7 +294,7 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
     write_changed(&out.join("wit_path.rs"), bindings.as_bytes())?;
     if host {
         write_changed(&out.join("api_host.rs"), glue.to_string().as_bytes())?;
-        let adapters = crate::compat::legacy::generate(&package, &modules)?;
+        let adapters = crate::versions::legacy_bindings(&legacy, &package, &modules)?;
         write_changed(
             &out.join("legacy_managers.rs"),
             adapters.to_string().as_bytes(),

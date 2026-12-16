@@ -1,47 +1,14 @@
 //! Compatibility imports are compiled together with the active Wasmtime bindings.
 use super::{
-    Route, plan,
+    Route,
     services::{canonical, interface, interface_fn},
 };
-use crate::{
-    api::{Execution, Interface, Kind, Parameter, Value},
-    versions::Migration,
-};
+use crate::api::{Execution, Interface, Kind, Parameter, Value};
 use heck::{ToSnakeCase, ToUpperCamelCase};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use std::collections::BTreeMap;
-use wit_parser::{Resolve, Type, TypeOwner};
-
-const HISTORY: &str = include_str!("../../contracts/v0_2/legacy.wit");
-const MIGRATION: &str = include_str!("../../contracts/v0_2/legacy.json");
-
-pub(crate) fn generate(current: &Resolve, modules: &[Interface]) -> Result<TokenStream, String> {
-    let mut old = Resolve::default();
-    let package = old
-        .push_str("legacy.wit", HISTORY)
-        .map_err(|e| e.to_string())?;
-    let migration: Migration = serde_json::from_str(MIGRATION).map_err(|e| e.to_string())?;
-    let name = &old.packages[package].name;
-    if name.version.as_ref().map(ToString::to_string).as_ref() != Some(&migration.from) {
-        return Err("legacy package version does not match migration".into());
-    }
-    let version = name.version.as_ref().ok_or("missing historical version")?;
-    let active = current
-        .packages
-        .iter()
-        .find(|(_, p)| p.name.namespace == name.namespace && p.name.name == name.name)
-        .and_then(|(_, p)| p.name.version.as_ref())
-        .ok_or("missing current package version")?;
-    if (version.major, version.minor) != (active.major, active.minor)
-        || version > active
-        || version.pre != active.pre
-    {
-        return Err("incompatible Wasmtime version track requires a separate world adapter".into());
-    }
-    let routes = plan(&[&old, current], &[migration.rules])?;
-    emit(&old, current, modules, &routes)
-}
+use wit_parser::{Handle, Resolve, Type, TypeDefKind, TypeOwner};
 
 fn binding(resolve: &Resolve, owner: &str) -> Result<String, String> {
     let i = interface(resolve, owner)?;
@@ -59,7 +26,7 @@ fn binding(resolve: &Resolve, owner: &str) -> Result<String, String> {
     Ok(resolve.id_of_name(package, name))
 }
 
-pub(super) fn emit(
+pub(crate) fn emit(
     old: &Resolve,
     current: &Resolve,
     modules: &[Interface],
@@ -104,7 +71,14 @@ pub(super) fn emit(
                 let mut instance=manager::<#handle,crate::pumpkin::plugin::#provider_module::#ty>(linker,#provider_name,#getter,#source_name,#resource)?;
             }
         });
-        code.extend(method(old, modules, route, &handle, receiver.asynchronous)?);
+        code.extend(method(
+            old,
+            current,
+            modules,
+            route,
+            &handle,
+            receiver.asynchronous,
+        )?);
     }
     let groups = groups.into_values();
     Ok(quote! {
@@ -118,17 +92,29 @@ pub(super) fn emit(
 
 fn method(
     old: &Resolve,
+    current: &Resolve,
     modules: &[Interface],
     route: &Route,
     handle: &syn::Ident,
     asynchronous: bool,
 ) -> Result<TokenStream, String> {
     let (owner, legacy) = route.source.rsplit_once('/').ok_or("missing source")?;
+    if let Some(adapter) = &route.adapter {
+        let adapter = syn::parse_str::<syn::Ident>(adapter).map_err(|e| e.to_string())?;
+        return typed_method(
+            old,
+            interface_fn(old, owner, legacy)?,
+            handle,
+            quote!(migrations::#adapter),
+            legacy,
+            true,
+        );
+    }
     let (target, name) = route.target.rsplit_once('/').ok_or("missing target")?;
     let module_name = target.rsplit('/').next().unwrap();
     let module = format_ident!("{}", module_name.to_snake_case());
     let method = format_ident!("{}", name.to_snake_case());
-    let op = modules
+    let Some(op) = modules
         .iter()
         .find(|m| m.name == module_name)
         .and_then(|m| {
@@ -136,7 +122,17 @@ fn method(
                 .iter()
                 .find(|op| op.kind == Kind::Function && op.name == name)
         })
-        .ok_or_else(|| format!("missing resolved implementation for {}", route.target))?;
+    else {
+        let f = interface_fn(current, target, name)?;
+        if !asynchronous || !f.kind.is_async() {
+            return Err(format!(
+                "{} requires resolved Rust execution metadata",
+                route.target
+            ));
+        }
+        let call = quote!(<HasSelf<PluginHostState> as crate::pumpkin::plugin::#module::HostWithStore<PluginHostState>>::#method);
+        return typed_method(current, f, handle, call, legacy, false);
+    };
     let mut args = Vec::new();
     let mut types = Vec::new();
     let mut inputs = Vec::new();
@@ -156,49 +152,12 @@ fn method(
             }
         }
     }
-    let mut convert = TokenStream::new();
-    if let Some(adapter) = &route.adapter {
-        if !asynchronous {
-            return Err(format!(
-                "{legacy}: conversion requires an async host method"
-            ));
-        }
-        let f = interface_fn(old, owner, legacy)?;
-        let Some(Type::Id(id)) = f.params.last().map(|p| p.ty) else {
-            return Err("expected a named legacy argument".into());
-        };
-        let def = &old.types[canonical(old, id)];
-        let TypeOwner::Interface(id) = def.owner else {
-            return Err("expected interface type".into());
-        };
-        let origin = format_ident!(
-            "{}",
-            old.interfaces[id]
-                .name
-                .as_ref()
-                .ok_or("unnamed owner")?
-                .to_snake_case()
-        );
-        let ty = format_ident!(
-            "{}",
-            def.name
-                .as_ref()
-                .ok_or("unnamed type")?
-                .to_upper_camel_case()
-        );
-        *types.last_mut().ok_or("missing parameter")? =
-            quote!(crate::pumpkin::plugin::#origin::#ty);
-        let arg = args.last().ok_or("missing conversion input")?;
-        let adapter = format_ident!("{adapter}");
-        convert = quote!(let #arg=accessor.with(|mut host| #adapter(host.get(),#arg))?;);
-    }
     let params = quote!((handle,#(#args,)*):(Resource<#handle>,#(#types,)*));
     let map = (op.result != Value::Unit).then(|| quote!(.map(single)));
     let registration = if asynchronous {
         quote! {
             instance.func_wrap_concurrent(#legacy,|accessor,#params|{
                 Box::pin(async move {
-                    #convert
                     accessor.with(|mut host|validate(host.get(),&handle))?;
                     <HasSelf<PluginHostState> as crate::pumpkin::plugin::#module::HostWithStore<PluginHostState>>::#method(accessor,#(#args,)*).await #map
                 })
@@ -244,4 +203,161 @@ fn method(
         ));
     };
     Ok(registration)
+}
+fn wire_type(resolve: &Resolve, ty: Type) -> Result<TokenStream, String> {
+    let Type::Id(id) = ty else {
+        let rust = match ty {
+            Type::String => "String",
+            Type::Bool => "bool",
+            Type::Char => "char",
+            Type::U8 => "u8",
+            Type::U16 => "u16",
+            Type::U32 => "u32",
+            Type::U64 => "u64",
+            Type::S8 => "i8",
+            Type::S16 => "i16",
+            Type::S32 => "i32",
+            Type::S64 => "i64",
+            Type::F32 => "f32",
+            Type::F64 => "f64",
+            _ => return Err(format!("unsupported historical type {ty:?}")),
+        };
+        let ident = format_ident!("{rust}");
+        return Ok(quote!(#ident));
+    };
+    let def = &resolve.types[canonical(resolve, id)];
+    if let (TypeOwner::Interface(owner), Some(name)) = (def.owner, &def.name) {
+        let module = format_ident!(
+            "{}",
+            resolve.interfaces[owner]
+                .name
+                .as_ref()
+                .ok_or("anonymous interface")?
+                .to_snake_case()
+        );
+        let name = format_ident!("{}", name.to_upper_camel_case());
+        return Ok(quote!(crate::pumpkin::plugin::#module::#name));
+    }
+    match &def.kind {
+        TypeDefKind::Option(inner) => {
+            let inner = wire_type(resolve, *inner)?;
+            Ok(quote!(Option<#inner>))
+        }
+        TypeDefKind::List(inner) => {
+            let inner = wire_type(resolve, *inner)?;
+            Ok(quote!(Vec<#inner>))
+        }
+        TypeDefKind::Handle(Handle::Own(t) | Handle::Borrow(t)) => {
+            let ty = wire_type(resolve, Type::Id(*t))?;
+            Ok(quote!(Resource<#ty>))
+        }
+        TypeDefKind::Result(result) => {
+            let ok = result_type(resolve, result.ok)?;
+            let err = result_type(resolve, result.err)?;
+            Ok(quote!(Result<#ok,#err>))
+        }
+        _ => Err("unsupported anonymous historical type".into()),
+    }
+}
+
+fn result_type(resolve: &Resolve, ty: Option<Type>) -> Result<TokenStream, String> {
+    ty.map(|t| wire_type(resolve, t))
+        .unwrap_or_else(|| Ok(quote!(())))
+}
+
+// A rejected receiver still transfers all owned guest inputs. Never delete
+// borrowed handles, and fail closed for containers with no cleanup strategy.
+fn discard(resolve: &Resolve, ty: Type, value: TokenStream) -> Result<TokenStream, String> {
+    let Type::Id(id) = ty else {
+        return Ok(TokenStream::new());
+    };
+    match &resolve.types[canonical(resolve, id)].kind {
+        TypeDefKind::Handle(Handle::Own(_)) => Ok(quote!(state.discard(#value);)),
+        TypeDefKind::Record(record) => {
+            let mut code = TokenStream::new();
+            for field in &record.fields {
+                let name = format_ident!("{}", field.name.to_snake_case());
+                code.extend(discard(resolve, field.ty, quote!(#value.#name))?);
+            }
+            Ok(code)
+        }
+        TypeDefKind::Option(t) | TypeDefKind::List(t) => {
+            let code = discard(resolve, *t, quote!(item))?;
+            if code.is_empty() {
+                return Ok(code);
+            }
+            if matches!(
+                resolve.types[canonical(resolve, id)].kind,
+                TypeDefKind::Option(_)
+            ) {
+                Ok(quote!(if let Some(item)=#value{#code}))
+            } else {
+                Ok(quote!(for item in #value{#code}))
+            }
+        }
+        _ if wit_bindgen_core::Types::default()
+            .type_info(resolve, &ty)
+            .has_own_handle =>
+        {
+            Err("unsupported ownership in legacy argument".into())
+        }
+        _ => Ok(TokenStream::new()),
+    }
+}
+
+fn typed_method(
+    resolve: &Resolve,
+    f: &wit_parser::Function,
+    handle: &syn::Ident,
+    target: TokenStream,
+    legacy: &str,
+    custom: bool,
+) -> Result<TokenStream, String> {
+    let mut args = Vec::new();
+    let mut types = Vec::new();
+    let mut cleanup = TokenStream::new();
+    for (index, param) in f.params.iter().skip(usize::from(custom)).enumerate() {
+        let arg = format_ident!("arg_{index}");
+        types.push(wire_type(resolve, param.ty)?);
+        cleanup.extend(discard(resolve, param.ty, quote!(#arg))?);
+        args.push(arg);
+    }
+    let check = if f.kind.is_async() {
+        quote!(accessor.with(|mut host| validate(host.get(), &handle)))
+    } else {
+        quote!(validate(state, &handle))
+    };
+    let check = if cleanup.is_empty() {
+        quote!(#check?;)
+    } else {
+        let discard = if f.kind.is_async() {
+            quote!(accessor.with(|mut host|{let state=host.get(); #cleanup});)
+        } else {
+            cleanup
+        };
+        quote!(if let Err(error)=#check { #discard return Err(error); })
+    };
+    let ret = result_type(resolve, f.result)?;
+    let params = quote!((handle,#(#args,)*):(Resource<#handle>,#(#types,)*));
+    let map = f.result.is_some().then(|| quote!(.map(single)));
+    Ok(if f.kind.is_async() {
+        quote! {
+            instance.func_wrap_concurrent(#legacy,|accessor,#params|{
+                Box::pin(async move {
+                    #check
+                    let result:wasmtime::Result<#ret>=#target(accessor,#(#args,)*).await;
+                    result #map
+                })
+            })?;
+        }
+    } else {
+        quote! {
+            instance.func_wrap(#legacy,|mut caller,#params|{
+                let state=caller.data_mut();
+                #check
+                let result:wasmtime::Result<#ret>=#target(state,#(#args,)*);
+                result #map
+            })?;
+        }
+    })
 }

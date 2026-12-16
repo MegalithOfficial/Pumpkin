@@ -281,6 +281,124 @@ fn converters_require_the_retained_input_layout() -> Result<(), String> {
             .unwrap_err()
             .contains("converter input")
     );
-    plan(&[&old, &old, &valid], &[Rules::default(), rules])?;
+    let steps = [Rules::default(), rules];
+    plan(&[&old, &old, &valid], &steps)?;
+    let [_, rules] = steps;
+    assert!(
+        plan(&[&old, &valid, &changed], &[rules, Rules::default()])
+            .unwrap_err()
+            .contains("converter input")
+    );
+    Ok(())
+}
+
+#[test]
+fn draft_reports_all_independent_decisions_and_preserves_rules() -> Result<(), String> {
+    let old = contract(
+        2,
+        "interface player { get-name: func(); kick: func(); teleport: func(x:u32); }",
+    )?;
+    let new = contract(
+        3,
+        "interface player { name: func(); kick: func(reason:string,notify:bool); teleport: func(x:string); }",
+    )?;
+    let mut rules = Rules::default();
+    let versions = [&old, &new];
+    let draft = |rules: &Rules| plan(&versions, std::slice::from_ref(rules)).unwrap_err();
+    let first = draft(&rules);
+    assert_eq!(first.lines().count(), 4);
+    for path in [
+        "player/get-name",
+        "player/kick/reason",
+        "player/kick/notify",
+        "player/teleport",
+    ] {
+        assert!(first.contains(path), "{first}");
+    }
+    rules.renames.insert(
+        "fixture:api/player/get-name".into(),
+        "fixture:api/player/name".into(),
+    );
+    rules
+        .defaults
+        .insert("fixture:api/player/kick/notify".into(), json!(true));
+    let before = serde_json::to_string(&rules).unwrap();
+    let remaining = draft(&rules);
+    assert_eq!(remaining, draft(&rules));
+    assert_eq!(before, serde_json::to_string(&rules).unwrap());
+    assert_eq!(remaining.lines().count(), 2);
+    rules.defaults.insert(
+        "fixture:api/player/kick/reason".into(),
+        json!("disconnected"),
+    );
+    rules.adapters.insert(
+        "fixture:api/player/teleport".into(),
+        "legacy_teleport".into(),
+    );
+    assert_eq!(plan(&versions, &[rules])?.len(), 3);
+    Ok(())
+}
+
+#[test]
+fn consecutive_renames_and_defaults_keep_abi_order() -> Result<(), String> {
+    let a = contract(2, "interface chat { send: func(); }")?;
+    let b = contract(3, "interface chat { write: func(); }")?;
+    let c = contract(4, "interface chat { post: func(message:string); }")?;
+    let d = contract(
+        5,
+        "interface chat { post: func(message:string, public:bool); }",
+    )?;
+    let mut steps = [Rules::default(), Rules::default(), Rules::default()];
+    steps[0].renames.insert(
+        "fixture:api/chat/send".into(),
+        "fixture:api/chat/write".into(),
+    );
+    steps[1].renames.insert(
+        "fixture:api/chat/write".into(),
+        "fixture:api/chat/post".into(),
+    );
+    steps[1]
+        .defaults
+        .insert("fixture:api/chat/write/message".into(), json!("test"));
+    steps[2]
+        .defaults
+        .insert("fixture:api/chat/post/public".into(), json!(false));
+    let routes = plan(&[&a, &b, &c, &d], &steps)?;
+    assert_eq!(routes[0].target, "fixture:api/chat/post");
+    assert_eq!(
+        routes[0].args,
+        [
+            Argument::Default(json!("test")),
+            Argument::Default(json!(false))
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn custom_then_rename_and_direct_override_without_editing_history() -> Result<(), String> {
+    let a = contract(2, "interface chat { send: func(value:string); }")?;
+    let b = contract(3, "interface chat { send: func(value:u32); }")?;
+    let c = contract(4, "interface chat { post: func(value:u32); }")?;
+    let d = contract(5, "interface chat { post: func(value:bool); }")?;
+    let mut steps = [Rules::default(), Rules::default(), Rules::default()];
+    let source = "fixture:api/chat/send";
+    let target = "fixture:api/chat/post";
+    steps[0].adapters.insert(source.into(), "parse".into());
+    steps[1].renames.insert(source.into(), target.into());
+    let routes = plan(&[&a, &b, &c], &steps[..2])?;
+    assert_eq!(routes[0].adapter.as_deref(), Some("parse"));
+    assert_eq!(routes[0].target, target);
+    steps[2].adapters.insert(target.into(), "is_enabled".into());
+    let all = [&a, &b, &c, &d];
+    let error = plan(&all, &steps).unwrap_err();
+    assert!(error.contains(source) && error.contains("rules.direct"));
+    steps[2].direct.insert(
+        "0.2".into(),
+        BTreeMap::from([(source.into(), "legacy_send".into())]),
+    );
+    let routes = plan(&all, &steps)?;
+    assert_eq!(routes[0].adapter.as_deref(), Some("legacy_send"));
+    assert_eq!(routes[0].args, [Argument::Input(0)]);
     Ok(())
 }
