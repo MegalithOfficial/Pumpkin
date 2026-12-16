@@ -45,13 +45,16 @@ pub struct Field {
 /// Inputs for a development contract. Frozen packages keep their published WIT.
 pub struct Contract {
     pub version: &'static str,
+    pub(crate) published: &'static str,
     pub(crate) lock: &'static str,
     pub(crate) prelude: &'static str,
 }
 
 impl Contract {
     pub(crate) fn read_lock(&self) -> Result<Vec<order::Entry>, String> {
-        order::read_lock(Path::new(self.lock))
+        let lock = order::read_lock(Path::new(self.lock))?;
+        order::verify_prefix(&lock, self.published)?;
+        Ok(lock)
     }
 
     pub fn resolve<'a>(
@@ -65,7 +68,7 @@ impl Contract {
         &self,
         events: &'a BTreeMap<String, Event>,
     ) -> Result<Vec<ResolvedEvent<'a>>, String> {
-        order::resolve_with_lock(events, Path::new(self.lock))
+        order::resolve_with_lock(events, Path::new(self.lock), self.read_lock()?)
             .map_err(|e| format!("v{}: {e}", self.version))
     }
 
@@ -159,7 +162,7 @@ fn visit(
                 if item.attrs.iter().any(|a| a.path().is_ident("cfg_attr")) {
                     return Err(format!("{path}: conditional attributes are unsupported"));
                 }
-                if !derives_event(&item.attrs).map_err(|e| format!("{path}: {e}"))? {
+                if !derives_event(&item.attrs, &names).map_err(|e| format!("{path}: {e}"))? {
                     continue;
                 }
                 if let Some(previous) = events.get(&name) {
@@ -176,13 +179,10 @@ fn visit(
     Ok(())
 }
 
-fn derives_event(attrs: &[Attribute]) -> syn::Result<bool> {
+fn derives_event(attrs: &[Attribute], names: &Names) -> syn::Result<bool> {
     for attr in attrs.iter().filter(|a| a.path().is_ident("derive")) {
         let paths = attr.parse_args_with(Punctuated::<syn::Path, Token![,]>::parse_terminated)?;
-        if paths
-            .iter()
-            .any(|p| p.segments.last().is_some_and(|s| s.ident == "Event"))
-        {
+        if paths.iter().any(|p| names.macro_is(p, "Event")) {
             return Ok(true);
         }
     }
@@ -258,12 +258,10 @@ fn parse_event(item: &ItemStruct, path: String, names: &Names) -> Result<Event, 
     if !item.generics.params.is_empty() {
         return Err(format!("{path}: generic events are unsupported"));
     }
-    let cancellable = item.attrs.iter().any(|a| {
-        a.path()
-            .segments
-            .last()
-            .is_some_and(|s| s.ident == "cancellable")
-    });
+    let cancellable = item
+        .attrs
+        .iter()
+        .any(|a| names.macro_is(a.path(), "cancellable"));
     let mut result = Vec::new();
     for field in &fields.named {
         let name = field.ident.as_ref().expect("named field").to_string();

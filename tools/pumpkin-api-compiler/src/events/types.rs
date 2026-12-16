@@ -101,6 +101,11 @@ impl Names {
         }
     }
 
+    pub(super) fn macro_is(&self, path: &syn::Path, name: &str) -> bool {
+        self.path(path)
+            .is_ok_and(|resolved| resolved.rsplit("::").next() == Some(name))
+    }
+
     fn path(&self, path: &syn::Path) -> Result<String, String> {
         let mut segments = path.segments.iter();
         let first = segments

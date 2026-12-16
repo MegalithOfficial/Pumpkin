@@ -14,6 +14,15 @@ pub(super) fn arc_dyn(ty: &Type, expected: &[&str]) -> bool {
     path == "std::sync::Arc" && matches!(args.as_slice(), [Type::Dyn(bounds)] if bounds == expected)
 }
 
+fn contains_resource(conversion: &Conversion) -> bool {
+    match conversion {
+        Conversion::OwnedResource | Conversion::Dialog | Conversion::EntityWorld => true,
+        Conversion::Option(inner) | Conversion::List(inner) => contains_resource(inner),
+        Conversion::Tuple(items) => items.iter().any(contains_resource),
+        _ => false,
+    }
+}
+
 pub(super) fn map(ty: &Type) -> Result<(Wit, Conversion), String> {
     use Conversion as C;
     match ty {
@@ -72,6 +81,11 @@ pub(super) fn map(ty: &Type) -> Result<(Wit, Conversion), String> {
             _ => {
                 let (types, conversions): (Vec<_>, Vec<_>) =
                     items.iter().map(map).collect::<Result<_, _>>()?;
+                if conversions.iter().any(contains_resource) {
+                    return Err(
+                        "tuple containing owned resources has no host cleanup adapter".into(),
+                    );
+                }
                 Ok((Wit::tuple(types), C::Tuple(conversions)))
             }
         },

@@ -50,11 +50,32 @@ pub(super) fn read_lock(path: &Path) -> Result<Vec<Entry>, String> {
     serde_json::from_str(&source).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+// A shortened lock must not turn published discriminants into sorted additions.
+pub(super) fn verify_prefix(lock: &[Entry], published: &str) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+
+    #[derive(Deserialize)]
+    struct Prefix {
+        entries: usize,
+        sha256: String,
+    }
+
+    let prefix: Prefix = serde_json::from_str(published).map_err(|e| e.to_string())?;
+    let entries = lock
+        .get(..prefix.entries)
+        .ok_or("truncated published event ABI lock")?;
+    let bytes = serde_json::to_vec(entries).map_err(|e| e.to_string())?;
+    if hex::encode(Sha256::digest(bytes)) != prefix.sha256 {
+        return Err("published event ABI order or method placement changed".into());
+    }
+    Ok(())
+}
+
 pub(super) fn resolve_with_lock<'a>(
     events: &'a BTreeMap<String, Event>,
     path: &Path,
+    mut locked: Vec<Entry>,
 ) -> Result<Vec<ResolvedEvent<'a>>, String> {
-    let mut locked = read_lock(path)?;
     let ordered = resolve(events, &locked)?;
     if ordered.len() > locked.len() {
         locked.extend(
@@ -103,6 +124,21 @@ mod tests {
     use crate::events;
 
     #[test]
+    fn published_order_survives_only_suffix_additions() {
+        let mut lock = crate::CURRENT.read_lock().unwrap();
+        let published = crate::CURRENT.published;
+        lock.push(Entry::Case("extra".into()));
+        verify_prefix(&lock, published).unwrap();
+        lock.swap(0, 1);
+        assert!(verify_prefix(&lock, published).is_err());
+        assert!(
+            verify_prefix(&lock[..1], published)
+                .unwrap_err()
+                .contains("truncated")
+        );
+    }
+
+    #[test]
     fn new_discriminants_are_append_only() {
         let mut events = events::collect().unwrap();
         events.retain(|name, _| {
@@ -117,7 +153,7 @@ mod tests {
             r#"[{"case":"player-leave","methods_after":"player-join"},"player-join"]"#,
         )
         .unwrap();
-        let ordered = resolve_with_lock(&events, &path).unwrap();
+        let ordered = resolve_with_lock(&events, &path, read_lock(&path).unwrap()).unwrap();
         let cases: Vec<_> = ordered.iter().map(|e| e.case.as_str()).collect();
         assert_eq!(cases, ["player-leave", "player-join", "block-break"]);
         let saved = fs::read_to_string(&path).unwrap();
@@ -127,10 +163,10 @@ mod tests {
             methods.iter().map(|e| e.case.as_str()).collect::<Vec<_>>(),
             ["player-join", "player-leave", "block-break"]
         );
-        resolve_with_lock(&events, &path).unwrap();
+        resolve_with_lock(&events, &path, read_lock(&path).unwrap()).unwrap();
         events.remove("BlockBreakEvent");
         assert!(
-            resolve_with_lock(&events, &path)
+            resolve_with_lock(&events, &path, read_lock(&path).unwrap())
                 .unwrap_err()
                 .contains("block-break")
         );

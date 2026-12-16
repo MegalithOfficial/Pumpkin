@@ -163,3 +163,20 @@ fn writeback_annotations() {
         );
     }
 }
+
+#[test]
+fn aliased_event_macros_preserve_cancellation() {
+    let file = syn::parse_file(
+        "
+        use pumpkin_macros::{Event as PayloadEvent, cancellable as cancel};
+        #[cancel]
+        #[derive(PayloadEvent, Clone)]
+        #[event(cancel_only)]
+        struct Tick {}
+    ",
+    )
+    .unwrap();
+    let mut events = BTreeMap::new();
+    visit(Path::new("."), "test", &file.items, &mut events).unwrap();
+    assert_eq!(events["Tick"].fields[0].name, "cancelled");
+}

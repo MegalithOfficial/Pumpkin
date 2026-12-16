@@ -345,3 +345,18 @@ fn old_join_handler_preserves_new_fields() {
         .collect();
     assert_eq!(names, ["join_message", "cancelled"]);
 }
+
+#[test]
+fn resource_tuple_fails_before_host_generation() {
+    let mut events = events::collect().unwrap();
+    let transfer = events.get_mut("PlayerTransferEvent").unwrap();
+    transfer.fields[0].ty = Type::Tuple(vec![
+        Type::named("pumpkin_data::item_stack::ItemStack"),
+        Type::named("i32"),
+    ]);
+    let error = resolve_event("PlayerTransferEvent", transfer).unwrap_err();
+    assert!(
+        error.contains("player:") && error.contains("tuple"),
+        "{error}"
+    );
+}
