@@ -3,7 +3,7 @@ use crate::wit::events;
 use wit_encoder::{InterfaceItem, PackageItem, TypeDefKind};
 
 fn resolve(events: &BTreeMap<String, Event>) -> Result<Vec<ResolvedEvent<'_>>, String> {
-    let locked: Vec<String> = serde_json::from_str(include_str!("abi.lock")).unwrap();
+    let locked = order::current_lock().unwrap();
     assert_eq!(
         events.len(),
         locked.len(),
@@ -225,4 +225,68 @@ fn incomplete_projections_and_invalid_defaults_fail() {
     };
     let error = resolve_event("BlockDamageEvent", damage).unwrap_err();
     assert!(error.contains("block: incompatible default"), "{error}");
+}
+
+#[test]
+fn generated_interface_preserves_package_contract() {
+    use std::path::Path;
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(super::super::WIT_OUT_DIR);
+    let mut baseline = wit_parser::Resolve::default();
+    baseline.push_dir(&dir).unwrap();
+    let generated = build().unwrap();
+    let mut sources = wit_parser::SourceMap::new();
+    for file in std::fs::read_dir(&dir).unwrap() {
+        let path = file.unwrap().path();
+        if path.ends_with("event.wit") {
+            sources.push(&path, generated.as_str());
+        } else if path.extension().is_some_and(|ext| ext == "wit") {
+            sources.push_file(&path).unwrap();
+        }
+    }
+    let mut candidate = wit_parser::Resolve::default();
+    candidate
+        .push_group(sources.parse().map_err(|(_, e)| e).unwrap())
+        .unwrap();
+    let event_interface = |parser: &wit_parser::Resolve| {
+        parser
+            .interfaces
+            .iter()
+            .find(|(_, interface)| interface.name.as_deref() == Some("event"))
+            .unwrap()
+            .0
+    };
+    let before = &baseline.interfaces[event_interface(&baseline)];
+    let after = &candidate.interfaces[event_interface(&candidate)];
+    assert_eq!(before.stability, after.stability);
+    // Line wrapping in Rust docs may differ from the published WIT.
+    let words = |docs: &wit_parser::Docs| {
+        docs.contents
+            .as_deref()
+            .unwrap_or_default()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    for (name, id) in &before.types {
+        let old = &baseline.types[*id];
+        let new = &candidate.types[after.types[name]];
+        if old.docs.contents.is_some() {
+            assert_eq!(words(&old.docs), words(&new.docs), "{name}");
+        }
+        if let (wit_parser::TypeDefKind::Record(left), wit_parser::TypeDefKind::Record(right)) =
+            (&old.kind, &new.kind)
+        {
+            for (a, b) in left.fields.iter().zip(&right.fields) {
+                if a.docs.contents.is_some() {
+                    assert_eq!(words(&a.docs), words(&b.docs), "{name}.{}", a.name);
+                }
+            }
+        }
+    }
+    // wit-encoder normalizes declaration order but retains field, case and method order.
+    assert!(
+        wit_encoder::packages_from_parsed(&baseline)
+            == wit_encoder::packages_from_parsed(&candidate),
+        "generated WIT changed the v0.2 contract"
+    );
 }

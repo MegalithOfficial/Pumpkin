@@ -139,10 +139,16 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     let filters: Vec<String> = std::env::args().skip(1).collect();
     if let Some(mode) = filters
         .iter()
-        .find(|f| matches!(f.as_str(), "event-ir" | "event-ir-v0.2"))
+        .find(|f| matches!(f.as_str(), "event-ir" | "event-ir-v0.2" | "event-wit"))
     {
         if filters.len() != 1 {
             return Err(format!("{mode} cannot be combined with other outputs").into());
+        }
+        if mode == "event-wit" {
+            std::io::stdout()
+                .lock()
+                .write_all(wit::v0_2::event::build()?.as_bytes())?;
+            return Ok(());
         }
         let events = wit::events::collect()?;
         let mut out = std::io::stdout().lock();

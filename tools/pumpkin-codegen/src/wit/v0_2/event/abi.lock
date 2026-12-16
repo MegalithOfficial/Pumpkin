@@ -32,7 +32,10 @@
   "block-can-build",
   "block-grow",
   "block-place",
-  "bedrock-form-response",
+  {
+    "case": "bedrock-form-response",
+    "methods_after": "dialog-clear"
+  },
   "dialog-click-action",
   "dialog-show",
   "dialog-clear",

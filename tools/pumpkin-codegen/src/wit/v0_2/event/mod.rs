@@ -1,6 +1,7 @@
 //! Resolve core events against the v0.2 ABI without reading generated WIT or host code.
 //! Inspect with `cargo run --locked -p pumpkin-codegen -- event-ir-v0.2`.
 //! The index of a WIT case in abi.lock is its stable v0.2 discriminant.
+mod emit;
 mod order;
 mod types;
 
@@ -26,12 +27,21 @@ pub struct ResolvedEvent<'a> {
 pub struct WireField<'a> {
     pub name: String,
     pub ty: Wit,
+    pub docs: Option<&'a str>,
     pub conversion: Conversion,
     pub sources: Vec<&'a str>,
     pub writable: bool,
 }
 
 pub use order::resolve_and_update;
+
+pub fn build() -> Result<String, String> {
+    let events = crate::wit::events::collect()?;
+    let lock = order::current_lock()?;
+    let resolved = order::resolve(&events, &lock)?;
+    let methods = order::method_order(&resolved, &lock)?;
+    Ok(emit::render(&resolved, &methods))
+}
 
 fn resolve_event<'a>(name: &str, core: &'a Event) -> Result<ResolvedEvent<'a>, String> {
     let case = match name {
@@ -202,7 +212,25 @@ impl<'a> ResolvedEvent<'a> {
                 .iter()
                 .all(|s| fields.iter().any(|field| field == s)),
         };
+        // A projection such as chunk -> (chunk-x, chunk-z) needs its own description.
+        let docs = match sources.as_slice() {
+            [_] if matches!(
+                conversion,
+                Conversion::ChunkX | Conversion::ChunkZ | Conversion::EntityWorld
+            ) =>
+            {
+                None
+            }
+            [source] => self
+                .core
+                .fields
+                .iter()
+                .find(|f| f.name == *source)
+                .and_then(|f| f.docs.as_deref()),
+            _ => None,
+        };
         self.fields.push(WireField {
+            docs,
             name,
             ty,
             conversion,

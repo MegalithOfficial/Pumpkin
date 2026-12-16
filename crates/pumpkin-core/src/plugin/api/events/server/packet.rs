@@ -38,6 +38,7 @@ pub struct PacketSentEvent {
     #[event(writable)]
     pub payload: Bytes,
     pub packet: Arc<dyn std::any::Any + Send + Sync>,
+    /// Sent right after this packet, even when it is cancelled.
     #[event(writable)]
     pub extra_packets: Vec<(i32, Bytes)>,
 }
