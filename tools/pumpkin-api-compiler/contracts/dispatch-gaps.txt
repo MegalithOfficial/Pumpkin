@@ -1,7 +1,6 @@
 ArrowBodyCountChangeEvent
 AsyncPlayerChatEvent
 BatToggleSleepEvent
-BedrockConnectionPacketSentEvent
 BlockDispenseArmorEvent
 BlockDispenseLootEvent
 BlockFadeEvent
@@ -9,8 +8,6 @@ BlockMultiPlaceEvent
 BlockReceiveGameEvent
 ChunkLoad
 ChunkSave
-DialogClearEvent
-DialogShowEvent
 EnderDragonChangePhaseEvent
 EntityCombustByBlockEvent
 EntityCombustByEntityEvent
@@ -22,9 +19,6 @@ EntityTargetBlockEvent
 EntityTargetLivingEntityEvent
 ExpBottleEvent
 FluidLevelChangeEvent
-FurnaceBurnEvent
-FurnaceSmeltEvent
-FurnaceStartSmeltEvent
 HangingBreakByEntityEvent
 HangingBreakEvent
 HangingPlaceEvent

@@ -1,6 +1,7 @@
 //! Static evidence for event review. A dispatch site does not prove runtime
 //! reachability, cancellation semantics or that a plugin's changes take effect.
 use crate::{CURRENT, events};
+use proc_macro2::{Group, TokenStream, TokenTree};
 use serde::Serialize;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -42,8 +43,18 @@ pub fn report(check: bool) -> Result<String, String> {
             },
         );
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/pumpkin-core/src");
-    scan(&root, Path::new("lib.rs"), false, &mut inventory)?;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates");
+    for krate in ["pumpkin-core", "pumpkin-wasm-host"] {
+        let mut macros = MacroSites::default();
+        scan(
+            &root,
+            &Path::new(krate).join("src/lib.rs"),
+            false,
+            &mut inventory,
+            &mut macros,
+        )?;
+        macros.scan(&mut inventory);
+    }
     // Event-owned helpers such as ChunkSend::filter need both a fire and a caller.
     for entry in inventory.values_mut() {
         for helper in &entry.helpers {
@@ -104,7 +115,13 @@ fn test_only(attrs: &[syn::Attribute]) -> bool {
     })
 }
 
-fn scan(root: &Path, file: &Path, test: bool, inventory: &mut Inventory) -> Result<(), String> {
+fn scan(
+    root: &Path,
+    file: &Path,
+    test: bool,
+    inventory: &mut Inventory,
+    macros: &mut MacroSites,
+) -> Result<(), String> {
     let text =
         fs::read_to_string(root.join(file)).map_err(|e| format!("{}: {e}", file.display()))?;
     let source = syn::parse_file(&text).map_err(|e| format!("{}: {e}", file.display()))?;
@@ -115,12 +132,13 @@ fn scan(root: &Path, file: &Path, test: bool, inventory: &mut Inventory) -> Resu
     };
     let mut scanner = Scanner {
         inventory,
+        macros,
         file: file.to_string_lossy().replace('\\', "/"),
         test,
         scope: Scope::default(),
     };
     scanner.items(&source.items);
-    scan_modules(root, &dir, &source.items, test, inventory)
+    scan_modules(root, &dir, &source.items, test, inventory, macros)
 }
 
 fn scan_modules(
@@ -129,27 +147,101 @@ fn scan_modules(
     items: &[Item],
     test: bool,
     inventory: &mut Inventory,
+    macros: &mut MacroSites,
 ) -> Result<(), String> {
     for item in items {
         let Item::Mod(module) = item else { continue };
         let child = dir.join(module.ident.to_string().trim_start_matches("r#"));
         let test = test || test_only(&module.attrs);
         if let Some((_, items)) = &module.content {
-            scan_modules(root, &child, items, test, inventory)?;
+            scan_modules(root, &child, items, test, inventory, macros)?;
         } else {
             let module_file = if root.join(&child).join("mod.rs").exists() {
                 child.join("mod.rs")
             } else {
                 child.with_extension("rs")
             };
-            scan(root, &module_file, test, inventory)?;
+            scan(root, &module_file, test, inventory, macros)?;
         }
     }
     Ok(())
 }
 
+// A single unconditional rule has the same literal dispatch sites at each
+// invocation. Keep captures opaque and leave repetitions and multi-arm macros
+// as references, since choosing an expansion requires the Rust compiler.
+#[derive(Default)]
+struct MacroSites {
+    definitions: Vec<(String, String, TokenStream)>,
+    calls: BTreeSet<String>,
+}
+
+impl MacroSites {
+    fn scan(&mut self, inventory: &mut Inventory) {
+        for (name, file, tokens) in std::mem::take(&mut self.definitions) {
+            if !self.calls.contains(&name) {
+                continue;
+            }
+            let Ok(body) = syn::parse2::<syn::File>(tokens) else {
+                continue;
+            };
+            Scanner {
+                inventory,
+                macros: self,
+                file: format!("{file}::{name}!"),
+                test: false,
+                scope: Scope::default(),
+            }
+            .items(&body.items);
+        }
+    }
+}
+
+fn literal_body(tokens: TokenStream) -> Option<TokenStream> {
+    let mut body = TokenStream::new();
+    let mut input = tokens.into_iter();
+    while let Some(token) = input.next() {
+        let token = match token {
+            TokenTree::Group(group) => {
+                TokenTree::Group(Group::new(group.delimiter(), literal_body(group.stream())?))
+            }
+            TokenTree::Punct(p) if p.as_char() == '$' => {
+                let TokenTree::Ident(id) = input.next()? else {
+                    return None;
+                };
+                if id == "crate" {
+                    TokenTree::Ident(id)
+                } else {
+                    TokenTree::Ident(quote::format_ident!("__capture_{}", id))
+                }
+            }
+            other => other,
+        };
+        body.extend([token]);
+    }
+    Some(body)
+}
+
+fn tuple_result(sig: &syn::Signature) -> Option<&syn::TypeTuple> {
+    let syn::ReturnType::Type(_, ty) = &sig.output else {
+        return None;
+    };
+    let syn::Type::Path(path) = &**ty else {
+        return None;
+    };
+    let last = path.path.segments.last()?;
+    let syn::PathArguments::AngleBracketed(args) = &last.arguments else {
+        return None;
+    };
+    let syn::GenericArgument::Type(syn::Type::Tuple(tuple)) = args.args.first()? else {
+        return None;
+    };
+    (last.ident == "Option").then_some(tuple)
+}
+
 #[derive(Clone, Default)]
 struct Scope {
+    tuple_events: HashMap<String, Vec<(usize, String)>>,
     aliases: HashMap<String, String>,
     locals: HashMap<String, (String, bool)>,
     function: String,
@@ -175,6 +267,7 @@ impl Scope {
 
 struct Scanner<'a> {
     inventory: &'a mut Inventory,
+    macros: &'a mut MacroSites,
     file: String,
     test: bool,
     scope: Scope,
@@ -268,11 +361,11 @@ impl Scanner<'_> {
         self.test = test;
     }
 
-    fn tokens(&mut self, tokens: proc_macro2::TokenStream) {
+    fn tokens(&mut self, tokens: TokenStream) {
         for token in tokens {
             match token {
-                proc_macro2::TokenTree::Group(g) => self.tokens(g.stream()),
-                proc_macro2::TokenTree::Ident(id) => {
+                TokenTree::Group(g) => self.tokens(g.stream()),
+                TokenTree::Ident(id) => {
                     if let Some(name) = self.name(&id) {
                         self.record(&name, |e| &mut e.macro_references, "macro");
                     }
@@ -302,9 +395,95 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
         {
             self.scope.aliases.insert("Self".into(), name);
         }
+        // Match self.helper() against signatures in this impl only.
+        self.scope.tuple_events.clear();
+        for member in &item.items {
+            if let syn::ImplItem::Fn(method) = member
+                && !test_only(&method.attrs)
+                && let Some(tuple) = tuple_result(&method.sig)
+            {
+                for (index, ty) in tuple.elems.iter().enumerate() {
+                    if let syn::Type::Path(path) = ty
+                        && let Some(last) = path.path.segments.last()
+                        && let Some(name) = self.name(&last.ident)
+                    {
+                        self.scope
+                            .tuple_events
+                            .entry(method.sig.ident.to_string())
+                            .or_default()
+                            .push((index, name));
+                    }
+                }
+            }
+        }
         visit::visit_item_impl(self, item);
         self.test = test;
         self.scope = scope;
+    }
+
+    fn visit_expr_if(&mut self, branch: &'ast syn::ExprIf) {
+        if let Expr::Let(binding) = &*branch.cond
+            && let syn::Pat::TupleStruct(pattern) = &*binding.pat
+            && pattern.path.is_ident("Some")
+            && let Some(syn::Pat::Tuple(tuple)) = pattern.elems.first()
+            && !tuple
+                .elems
+                .iter()
+                .any(|pat| matches!(pat, syn::Pat::Rest(_)))
+            && let Expr::MethodCall(call) = &*binding.expr
+            && matches!(&*call.receiver, Expr::Path(p) if p.path.is_ident("self"))
+            && let Some(events) = self
+                .scope
+                .tuple_events
+                .get(&call.method.to_string())
+                .cloned()
+        {
+            self.visit_expr(&branch.cond);
+            let scope = self.scope.clone();
+            for (index, pattern) in tuple.elems.iter().enumerate() {
+                if let syn::Pat::Ident(field) = pattern {
+                    let value = events
+                        .iter()
+                        .find(|(i, _)| *i == index)
+                        .map(|(_, name)| (name.clone(), false));
+                    self.bind(&field.ident, value);
+                }
+            }
+            self.visit_block(&branch.then_branch);
+            self.scope = scope;
+            if let Some((_, other)) = &branch.else_branch {
+                self.visit_expr(other);
+            }
+        } else {
+            visit::visit_expr_if(self, branch);
+        }
+    }
+
+    fn visit_item_macro(&mut self, item: &'ast syn::ItemMacro) {
+        if !self.test && !test_only(&item.attrs) {
+            if let Some(name) = &item.ident
+                && item.mac.path.is_ident("macro_rules")
+                && item.attrs.iter().any(|a| a.path().is_ident("macro_export"))
+            {
+                let rule = |input: syn::parse::ParseStream<'_>| -> syn::Result<Group> {
+                    input.parse::<Group>()?;
+                    input.parse::<syn::Token![=>]>()?;
+                    let body = input.parse::<Group>()?;
+                    input.parse::<Option<syn::Token![;]>>()?;
+                    Ok(body)
+                };
+                if let Ok(body) = item.mac.parse_body_with(rule)
+                    && let Some(tokens) = literal_body(body.stream())
+                {
+                    self.macros
+                        .definitions
+                        .push((name.to_string(), self.file.clone(), tokens));
+                }
+            } else if let Some(name) = item.mac.path.segments.last() {
+                self.macros.calls.insert(name.ident.to_string());
+            }
+        }
+        visit::visit_item_macro(self, item);
     }
 
     fn visit_item_mod(&mut self, module: &'ast syn::ItemMod) {
@@ -462,6 +641,7 @@ mod tests {
             .collect();
         Scanner {
             inventory: &mut inventory,
+            macros: &mut MacroSites::default(),
             file: "example.rs".to_owned(),
             test: false,
             scope: Scope::default(),
@@ -475,6 +655,55 @@ mod tests {
         assert!(leave.dispatch.is_empty());
         assert!(!leave.test_references.is_empty());
         assert!(!leave.macro_references.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn requires_live_macro_and_tuple_dispatch() -> syn::Result<()> {
+        let source = syn::parse_file(
+            r#"
+            #[macro_export]
+            macro_rules! cooking {
+                ($kind:ty) => {impl $kind {
+                    fn tick(&self) { plugins.fire_blocking(server, $crate::Burn::new()); }
+                }};
+            }
+            cooking!(Oven);
+            #[macro_export]
+            macro_rules! unused {
+                () => {fn tick() { plugins.fire_blocking(server, Idle::new()); }};
+            }
+            #[cfg(test)]
+            unused!();
+            impl Connection {
+                fn prepare(&self) -> Option<(Other, Packet)> { Some((Other::new(), Packet::new())) }
+                fn send(&self) {
+                    let other = Idle::new();
+                    if let Some((other, packet)) = self.prepare() {
+                        plugins.fire(server, other).await;
+                        plugins.fire(server, packet).await;
+                    }
+                }
+            }
+        "#,
+        )?;
+        let mut inventory: Inventory = ["Burn", "Idle", "Packet"]
+            .into_iter()
+            .map(|name| (name.into(), Evidence::default()))
+            .collect();
+        let mut macros = MacroSites::default();
+        Scanner {
+            inventory: &mut inventory,
+            macros: &mut macros,
+            file: "live.rs".into(),
+            test: false,
+            scope: Scope::default(),
+        }
+        .items(&source.items);
+        macros.scan(&mut inventory);
+        assert!(!inventory["Burn"].dispatch.is_empty());
+        assert!(!inventory["Packet"].dispatch.is_empty());
+        assert!(inventory["Idle"].dispatch.is_empty());
         Ok(())
     }
 
