@@ -1,4 +1,4 @@
-//! Generate the v0.2 event interface without using the previous output as input.
+//! Generate the event interface without using the previous output as input.
 use super::ResolvedEvent;
 use std::fmt::Write;
 use wit_encoder::Ident;
@@ -31,9 +31,13 @@ fn record(out: &mut String, event: &ResolvedEvent<'_>) {
     out.push_str("    }\n");
 }
 
-pub(super) fn render(events: &[ResolvedEvent<'_>], methods: &[&ResolvedEvent<'_>]) -> String {
+pub(super) fn render(
+    prelude: &str,
+    events: &[ResolvedEvent<'_>],
+    methods: &[&ResolvedEvent<'_>],
+) -> String {
     // Imports and non-event helper types have no Rust event declaration.
-    let mut out = String::from(include_str!("prelude.wit.in"));
+    let mut out = String::from(prelude);
     for event in events {
         out.push('\n');
         record(&mut out, event);

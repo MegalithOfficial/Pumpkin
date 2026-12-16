@@ -1,15 +1,22 @@
 use super::*;
-use crate::wit::events;
+use crate::CURRENT as CONTRACT;
+use crate::events::{self, Writeback};
 use wit_encoder::{InterfaceItem, PackageItem, TypeDefKind};
 
+fn wit_dir() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../crates/pumpkin-plugin-wit")
+        .join(format!("v{}", CONTRACT.version))
+}
+
 fn resolve(events: &BTreeMap<String, Event>) -> Result<Vec<ResolvedEvent<'_>>, String> {
-    let locked = order::current_lock().unwrap();
+    let locked = CONTRACT.read_lock().unwrap();
     assert_eq!(
         events.len(),
         locked.len(),
-        "run event-ir-v0.2 to update abi.lock"
+        "update abi.lock with the resolved event IR command"
     );
-    order::resolve(events, &locked)
+    CONTRACT.resolve(events)
 }
 
 #[test]
@@ -17,29 +24,9 @@ fn matches_published_event_types_and_records() {
     let events = events::collect().unwrap();
     let resolved = resolve(&events).unwrap();
     let mut parser = wit_parser::Resolve::default();
-    parser
-        .push_dir(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../crates/pumpkin-plugin-wit/v0.2"
-        ))
-        .unwrap();
+    parser.push_dir(wit_dir()).unwrap();
     let packages = wit_encoder::packages_from_parsed(&parser);
-    let interface = packages
-        .iter()
-        .flat_map(|p| p.items())
-        .find_map(|item| match item {
-            PackageItem::Interface(i) if i.name().raw_name() == "event" => Some(i),
-            _ => None,
-        })
-        .unwrap();
-    let definitions: BTreeMap<_, _> = interface
-        .items()
-        .iter()
-        .filter_map(|item| match item {
-            InterfaceItem::TypeDef(def) => Some((def.name().raw_name(), def.kind())),
-            _ => None,
-        })
-        .collect();
+    let definitions = event_definitions(&packages);
     let TypeDefKind::Enum(cases) = definitions["event-type"] else {
         panic!("expected event-type enum")
     };
@@ -229,11 +216,10 @@ fn incomplete_projections_and_invalid_defaults_fail() {
 
 #[test]
 fn generated_interface_preserves_package_contract() {
-    use std::path::Path;
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(super::super::WIT_OUT_DIR);
+    let dir = wit_dir();
     let mut baseline = wit_parser::Resolve::default();
     baseline.push_dir(&dir).unwrap();
-    let generated = build().unwrap();
+    let generated = CONTRACT.render(&events::collect().unwrap()).unwrap();
     let mut sources = wit_parser::SourceMap::new();
     for file in std::fs::read_dir(&dir).unwrap() {
         let path = file.unwrap().path();
@@ -287,6 +273,64 @@ fn generated_interface_preserves_package_contract() {
     assert!(
         wit_encoder::packages_from_parsed(&baseline)
             == wit_encoder::packages_from_parsed(&candidate),
-        "generated WIT changed the v0.2 contract"
+        "generated WIT changed the published contract"
     );
+}
+
+fn event_definitions(packages: &[wit_encoder::Package]) -> BTreeMap<&str, &TypeDefKind> {
+    let interface = packages
+        .iter()
+        .flat_map(|p| p.items())
+        .find_map(|item| match item {
+            PackageItem::Interface(i) if i.name().raw_name() == "event" => Some(i),
+            _ => None,
+        })
+        .unwrap();
+    interface
+        .items()
+        .iter()
+        .filter_map(|item| match item {
+            InterfaceItem::TypeDef(def) => Some((def.name().raw_name(), def.kind())),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn old_join_handler_preserves_new_fields() {
+    let mut parser = wit_parser::Resolve::default();
+    parser.push_dir(wit_dir()).unwrap();
+    let packages = wit_encoder::packages_from_parsed(&parser);
+    let definitions = event_definitions(&packages);
+    let TypeDefKind::Record(previous) = definitions["player-join-event"] else {
+        panic!("missing join record");
+    };
+
+    // Simulate a new development version without modifying the published contract.
+    let mut events = events::collect().unwrap();
+    let join = events.get_mut("PlayerJoinEvent").unwrap();
+    join.fields.push(events::Field {
+        name: "first_join".into(),
+        docs: None,
+        ty: Type::Named {
+            path: "bool".into(),
+            args: vec![],
+        },
+    });
+    let next = resolve_event("PlayerJoinEvent", join).unwrap();
+    assert!(
+        next.fields
+            .iter()
+            .any(|f| f.name == "first-join" && f.writable)
+    );
+    // Even a permissive policy cannot expose a field missing from the older record.
+    let old_permissions = ["join-message", "cancelled", "first-join"]
+        .into_iter()
+        .collect();
+    let assignments = next.additive_writeback(previous, &old_permissions).unwrap();
+    let names: Vec<_> = assignments
+        .iter()
+        .flat_map(|field| field.sources.iter().copied())
+        .collect();
+    assert_eq!(names, ["join_message", "cancelled"]);
 }

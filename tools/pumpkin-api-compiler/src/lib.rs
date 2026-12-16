@@ -1,0 +1,31 @@
+//! Shared Rust frontend and plugin contract generation for Cargo and the codegen CLI.
+pub mod events;
+
+// Only the development contract is projected from today's Rust declarations.
+pub const CURRENT: events::Contract = events::Contract {
+    version: "0.2",
+    lock: concat!(env!("CARGO_MANIFEST_DIR"), "/contracts/v0_2/abi.lock"),
+    prelude: include_str!("../contracts/v0_2/prelude.wit.in"),
+};
+
+/// Extracts doc comment lines from a slice of syn attributes, if any.
+pub fn extract_doc_comments(attrs: &[syn::Attribute]) -> Option<String> {
+    let mut lines = Vec::new();
+    for attr in attrs {
+        if attr.path().is_ident("doc")
+            && let syn::Meta::NameValue(meta) = &attr.meta
+            && let syn::Expr::Lit(syn::ExprLit {
+                lit: syn::Lit::Str(lit),
+                ..
+            }) = &meta.value
+        {
+            let text = lit.value();
+            lines.push(text.strip_prefix(' ').unwrap_or(&text).to_owned());
+        }
+    }
+    if lines.is_empty() {
+        None
+    } else {
+        Some(lines.join("\n"))
+    }
+}

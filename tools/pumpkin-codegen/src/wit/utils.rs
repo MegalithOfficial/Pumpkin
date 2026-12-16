@@ -1,4 +1,5 @@
 use heck::ToKebabCase;
+pub(super) use pumpkin_api_compiler::extract_doc_comments;
 use quote::ToTokens;
 use std::{
     collections::HashSet,
@@ -426,30 +427,5 @@ impl Iterator for RustFilesFinder {
             }
         }
         None
-    }
-}
-
-/// Extracts doc comment lines from a slice of syn attributes, if any.
-pub fn extract_doc_comments(attrs: &[syn::Attribute]) -> Option<String> {
-    let mut lines = Vec::new();
-    for attr in attrs {
-        if attr.path().is_ident("doc") {
-            if let syn::Meta::NameValue(meta) = &attr.meta {
-                if let syn::Expr::Lit(syn::ExprLit {
-                    lit: syn::Lit::Str(lit_str),
-                    ..
-                }) = &meta.value
-                {
-                    let val = lit_str.value();
-                    let line = val.strip_prefix(' ').unwrap_or(&val);
-                    lines.push(line.to_string());
-                }
-            }
-        }
-    }
-    if lines.is_empty() {
-        None
-    } else {
-        Some(lines.join("\n"))
     }
 }

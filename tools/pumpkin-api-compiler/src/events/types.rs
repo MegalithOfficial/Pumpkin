@@ -35,11 +35,17 @@ impl Type {
 
 /// Expand explicit imports and local declarations without guessing through glob re-exports.
 #[derive(Default)]
-pub(super) struct Names(HashMap<String, String>);
+pub(super) struct Names {
+    root: String,
+    imports: HashMap<String, String>,
+}
 
 impl Names {
     pub(super) fn new(module: &str, items: &[Item]) -> Self {
-        let mut names = Self::default();
+        let mut names = Self {
+            root: module.split("::").next().unwrap_or(module).into(),
+            imports: HashMap::new(),
+        };
         for item in items {
             let ident = match item {
                 Item::Use(import) => {
@@ -51,7 +57,7 @@ impl Names {
                 _ => continue,
             };
             names
-                .0
+                .imports
                 .insert(ident.to_string(), format!("{module}::{ident}"));
         }
         names
@@ -62,7 +68,7 @@ impl Names {
             UseTree::Path(p) => {
                 let name = p.ident.to_string();
                 let root = if prefix.is_empty() && name == "crate" {
-                    "pumpkin_core"
+                    &self.root
                 } else {
                     &name
                 };
@@ -76,19 +82,19 @@ impl Names {
             UseTree::Name(n) if n.ident == "self" => {
                 let module = prefix.trim_end_matches("::");
                 if let Some(name) = module.rsplit("::").next() {
-                    self.0.insert(name.into(), module.into());
+                    self.imports.insert(name.into(), module.into());
                 }
             }
             UseTree::Name(n) => {
-                self.0
+                self.imports
                     .insert(n.ident.to_string(), format!("{prefix}{}", n.ident));
             }
             UseTree::Rename(r) if r.ident == "self" => {
-                self.0
+                self.imports
                     .insert(r.rename.to_string(), prefix.trim_end_matches("::").into());
             }
             UseTree::Rename(r) => {
-                self.0
+                self.imports
                     .insert(r.rename.to_string(), format!("{prefix}{}", r.ident));
             }
             UseTree::Glob(_) => {}
@@ -103,9 +109,9 @@ impl Names {
             .ident
             .to_string();
         let mut name = match first.as_str() {
-            "crate" => "pumpkin_core".into(),
+            "crate" => self.root.clone(),
             _ if path.leading_colon.is_some() => first,
-            _ => self.0.get(&first).cloned().unwrap_or(first),
+            _ => self.imports.get(&first).cloned().unwrap_or(first),
         };
         for segment in segments {
             name.push_str("::");

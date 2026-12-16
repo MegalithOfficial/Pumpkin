@@ -1,14 +1,12 @@
-use super::{Event, ResolvedEvent, resolve_event};
+use super::{Event, ResolvedEvent, projection::resolve_event};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, path::Path};
-
-const LOCK: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/wit/v0_2/event/abi.lock");
 
 // The enum index is the discriminant. Only store a method placement when the
 // published resource differs from enum order, so new cases need just one entry.
 #[derive(Deserialize, Serialize)]
 #[serde(untagged, deny_unknown_fields)]
-pub(super) enum Entry {
+pub(crate) enum Entry {
     Case(String),
     Placed { case: String, methods_after: String },
 }
@@ -35,35 +33,24 @@ pub(super) fn method_order<'a, 'core>(
             let from = methods
                 .iter()
                 .position(|e| &e.case == case)
-                .ok_or_else(|| format!("unknown v0.2 method {case}"))?;
+                .ok_or_else(|| format!("unknown method {case}"))?;
             let event = methods.remove(from);
             let after = methods
                 .iter()
                 .position(|e| &e.case == methods_after)
-                .ok_or_else(|| format!("invalid v0.2 method anchor {methods_after} for {case}"))?;
+                .ok_or_else(|| format!("invalid method anchor {methods_after} for {case}"))?;
             methods.insert(after + 1, event);
         }
     }
     Ok(methods)
 }
 
-/// Preserve existing discriminants and append new cases in deterministic order.
-pub fn resolve_and_update(
-    events: &BTreeMap<String, Event>,
-) -> Result<Vec<ResolvedEvent<'_>>, String> {
-    resolve_with_lock(events, Path::new(LOCK))
-}
-
-pub(super) fn current_lock() -> Result<Vec<Entry>, String> {
-    read_lock(Path::new(LOCK))
-}
-
-fn read_lock(path: &Path) -> Result<Vec<Entry>, String> {
+pub(super) fn read_lock(path: &Path) -> Result<Vec<Entry>, String> {
     let source = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     serde_json::from_str(&source).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-fn resolve_with_lock<'a>(
+pub(super) fn resolve_with_lock<'a>(
     events: &'a BTreeMap<String, Event>,
     path: &Path,
 ) -> Result<Vec<ResolvedEvent<'a>>, String> {
@@ -90,13 +77,13 @@ pub(super) fn resolve<'a>(
     locked: &[Entry],
 ) -> Result<Vec<ResolvedEvent<'a>>, String> {
     if locked.is_empty() {
-        return Err("empty v0.2 ABI lock would renumber all events".into());
+        return Err("empty ABI lock would renumber all events".into());
     }
     let mut pending = BTreeMap::new();
     for (name, core) in events {
         let event = resolve_event(name, core).map_err(|e| format!("{name}: {e}"))?;
         if pending.insert(event.case.clone(), event).is_some() {
-            return Err(format!("duplicate v0.2 event case for {name}"));
+            return Err(format!("duplicate event case for {name}"));
         }
     }
     let mut ordered = Vec::with_capacity(events.len());
@@ -105,7 +92,7 @@ pub(super) fn resolve<'a>(
         ordered.push(
             pending
                 .remove(case)
-                .ok_or_else(|| format!("missing or duplicate locked v0.2 event {case}"))?,
+                .ok_or_else(|| format!("missing or duplicate locked event {case}"))?,
         );
     }
     ordered.extend(pending.into_values());
@@ -115,7 +102,7 @@ pub(super) fn resolve<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wit::events;
+    use crate::events;
 
     #[test]
     fn new_discriminants_are_append_only() {
@@ -157,7 +144,7 @@ mod tests {
                 &[
                     Entry::Case("player-join".into()),
                     Entry::Case("player-join".into())
-                ]
+                ],
             )
             .is_err()
         );

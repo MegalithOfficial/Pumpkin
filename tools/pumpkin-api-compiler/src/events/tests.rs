@@ -81,15 +81,15 @@ fn grouped_imports_and_aliases() {
         "use crate::{entity::player::{self as players, Player as P}, world::{self, World}};",
     )
     .unwrap();
-    let names = Names::new("test", &file.items);
+    let names = Names::new("example::host", &file.items);
     let ty = syn::parse_quote!(Option<Vec<(P, World, players::Player, world::World)>>);
     let expected = syn::parse_quote!(
         Option<
             Vec<(
-                pumpkin_core::entity::player::Player,
-                pumpkin_core::world::World,
-                pumpkin_core::entity::player::Player,
-                pumpkin_core::world::World
+                example::entity::player::Player,
+                example::world::World,
+                example::entity::player::Player,
+                example::world::World
             )>,
         >
     );

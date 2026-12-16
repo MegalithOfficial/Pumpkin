@@ -2,9 +2,16 @@
 //! Run `cargo run --locked -p pumpkin-codegen -- event-ir` to inspect the IR as JSON.
 //! Fields retain declaration order. Event names sort independently of the WIT ABI.
 
+mod emit;
+mod migration;
+mod model;
+mod order;
+mod projection;
 mod types;
 
-use super::utils::extract_doc_comments;
+pub use model::{Conversion, ResolvedEvent, WireField};
+
+use crate::extract_doc_comments;
 use serde::Serialize;
 use std::{collections::BTreeMap, fs, path::Path};
 use syn::{Attribute, Fields, Item, ItemStruct, Token, punctuated::Punctuated};
@@ -32,6 +39,42 @@ pub struct Field {
     pub name: String,
     pub docs: Option<String>,
     pub ty: Type,
+}
+
+/// Inputs for a development contract. Frozen packages keep their published WIT.
+pub struct Contract {
+    pub version: &'static str,
+    pub(crate) lock: &'static str,
+    pub(crate) prelude: &'static str,
+}
+
+impl Contract {
+    pub(crate) fn read_lock(&self) -> Result<Vec<order::Entry>, String> {
+        order::read_lock(Path::new(self.lock))
+    }
+
+    pub fn resolve<'a>(
+        &self,
+        events: &'a BTreeMap<String, Event>,
+    ) -> Result<Vec<ResolvedEvent<'a>>, String> {
+        order::resolve(events, &self.read_lock()?).map_err(|e| format!("v{}: {e}", self.version))
+    }
+
+    pub fn resolve_and_update<'a>(
+        &self,
+        events: &'a BTreeMap<String, Event>,
+    ) -> Result<Vec<ResolvedEvent<'a>>, String> {
+        order::resolve_with_lock(events, Path::new(self.lock))
+            .map_err(|e| format!("v{}: {e}", self.version))
+    }
+
+    pub fn render(&self, events: &BTreeMap<String, Event>) -> Result<String, String> {
+        let lock = self.read_lock()?;
+        let resolved =
+            order::resolve(events, &lock).map_err(|e| format!("v{}: {e}", self.version))?;
+        let methods = order::method_order(&resolved, &lock)?;
+        Ok(emit::render(self.prelude, &resolved, &methods))
+    }
 }
 
 /// The dispatcher keys payloads by their unqualified Rust names.

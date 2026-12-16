@@ -3060,6 +3060,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "pumpkin-api-compiler"
+version = "0.3.0+26.4-26.70"
+dependencies = [
+ "heck",
+ "quote",
+ "serde",
+ "serde_json",
+ "syn 3.0.10",
+ "wit-encoder",
+ "wit-parser 0.264.0",
+]
+
+[[package]]
 name = "pumpkin-api-macros"
 version = "0.3.0+26.4-26.70"
 dependencies = [
@@ -3107,6 +3120,7 @@ dependencies = [
  "indexmap",
  "md5",
  "proc-macro2",
+ "pumpkin-api-compiler",
  "pumpkin-nbt",
  "pumpkin-util",
  "quote",
@@ -3118,7 +3132,6 @@ dependencies = [
  "syn 3.0.10",
  "uuid",
  "wit-encoder",
- "wit-parser 0.264.0",
 ]
 
 [[package]]

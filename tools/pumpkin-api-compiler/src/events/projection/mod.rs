@@ -1,49 +1,12 @@
-//! Resolve core events against the v0.2 ABI without reading generated WIT or host code.
-//! Inspect with `cargo run --locked -p pumpkin-codegen -- event-ir-v0.2`.
-//! The index of a WIT case in abi.lock is its stable v0.2 discriminant.
-mod emit;
-mod order;
+//! Project the current Rust API into wire fields. Historical migrations live separately.
 mod types;
-
-use crate::wit::events::{Event, Type, Writeback};
+use crate::events::{Conversion, Event, ResolvedEvent, Type};
 use heck::ToKebabCase;
-use serde::Serialize;
-use std::collections::{BTreeMap, HashSet};
-pub use types::Conversion;
+use std::collections::BTreeMap;
 use types::named;
 use wit_encoder::Type as Wit;
 
-#[derive(Debug, Serialize)]
-pub struct ResolvedEvent<'a> {
-    pub core: &'a Event,
-    pub case: String,
-    pub record: String,
-    pub fields: Vec<WireField<'a>>,
-    // The existing host reconstructs some fields from constants, even on a full replace.
-    pub defaults: BTreeMap<&'a str, &'static str>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct WireField<'a> {
-    pub name: String,
-    pub ty: Wit,
-    pub docs: Option<&'a str>,
-    pub conversion: Conversion,
-    pub sources: Vec<&'a str>,
-    pub writable: bool,
-}
-
-pub use order::resolve_and_update;
-
-pub fn build() -> Result<String, String> {
-    let events = crate::wit::events::collect()?;
-    let lock = order::current_lock()?;
-    let resolved = order::resolve(&events, &lock)?;
-    let methods = order::method_order(&resolved, &lock)?;
-    Ok(emit::render(&resolved, &methods))
-}
-
-fn resolve_event<'a>(name: &str, core: &'a Event) -> Result<ResolvedEvent<'a>, String> {
+pub(super) fn resolve_event<'a>(name: &str, core: &'a Event) -> Result<ResolvedEvent<'a>, String> {
     let case = match name {
         "PlayerSwapHandItemsEvent" => "player-swap-hands".into(),
         _ => name.strip_suffix("Event").unwrap_or(name).to_kebab_case(),
@@ -170,76 +133,6 @@ fn resolve_event<'a>(name: &str, core: &'a Event) -> Result<ResolvedEvent<'a>, S
     Ok(event)
 }
 
-impl<'a> ResolvedEvent<'a> {
-    fn validate(&self) -> Result<(), String> {
-        let mut seen = HashSet::new();
-        for field in &self.fields {
-            if !seen.insert(&field.name) {
-                return Err(format!("duplicate WIT field {}", field.name));
-            }
-            for source in &field.sources {
-                if !self.core.fields.iter().any(|f| f.name == *source) {
-                    return Err(format!("missing source {source} for {}", field.name));
-                }
-            }
-        }
-        for field in &self.core.fields {
-            let source = field.name.as_str();
-            if !self.defaults.contains_key(source)
-                && !self.fields.iter().any(|f| f.sources.contains(&source))
-            {
-                return Err(format!("unmapped core field {source}"));
-            }
-        }
-        if let Writeback::Only(fields) = &self.core.writeback {
-            for field in fields {
-                if !self
-                    .fields
-                    .iter()
-                    .any(|f| f.writable && f.sources.contains(&field.as_str()))
-                {
-                    return Err(format!("invalid writeback field {field}"));
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn push(&mut self, name: String, ty: Wit, conversion: Conversion, sources: Vec<&'a str>) {
-        let writable = match &self.core.writeback {
-            Writeback::Replace => sources.iter().all(|s| !self.defaults.contains_key(s)),
-            Writeback::Only(fields) => sources
-                .iter()
-                .all(|s| fields.iter().any(|field| field == s)),
-        };
-        // A projection such as chunk -> (chunk-x, chunk-z) needs its own description.
-        let docs = match sources.as_slice() {
-            [_] if matches!(
-                conversion,
-                Conversion::ChunkX | Conversion::ChunkZ | Conversion::EntityWorld
-            ) =>
-            {
-                None
-            }
-            [source] => self
-                .core
-                .fields
-                .iter()
-                .find(|f| f.name == *source)
-                .and_then(|f| f.docs.as_deref()),
-            _ => None,
-        };
-        self.fields.push(WireField {
-            docs,
-            name,
-            ty,
-            conversion,
-            sources,
-            writable,
-        });
-    }
-}
-
 fn check_chunk(name: &str, ty: &Type) -> Result<(), String> {
     let Type::Named { path, args } = ty else {
         return Err("expected chunk type".into());
@@ -261,7 +154,7 @@ fn check_chunk(name: &str, ty: &Type) -> Result<(), String> {
     }
 }
 
-// A few v0.2 fields are returned by getters but ignored when reconstructing core events.
+// Some fields are returned by getters but ignored when reconstructing core events.
 fn default_value(event: &str, field: &str) -> Option<(&'static str, Wit, bool)> {
     Some(match (event, field) {
         ("BlockDamageEvent", "block") => ("Block::AIR", Wit::String, false),

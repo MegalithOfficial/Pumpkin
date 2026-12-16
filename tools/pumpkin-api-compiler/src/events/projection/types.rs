@@ -1,36 +1,7 @@
-//! Conversions for v0.2 event fields. Packet fields have different wire types.
-use crate::wit::events::Type;
+//! Conversions for event fields. Packet fields have different wire types.
+use crate::events::{Conversion, Type};
 use heck::ToKebabCase;
-use serde::Serialize;
 use wit_encoder::Type as Wit;
-
-#[derive(Debug, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Conversion {
-    Direct,
-    OwnedResource,
-    Enum,
-    Record,
-    Position,
-    // The dialog adapter owns the nested text and item handles.
-    Dialog,
-    Text,
-    Bytes,
-    NarrowU32,
-    BlockStateId,
-    EntityId,
-    EntityWorld,
-    EnchantmentValue,
-    RawPacket,
-    ChunkX,
-    ChunkZ,
-    EnchantmentOffers,
-    ServerboundPacket,
-    ClientboundPacket,
-    Option(Box<Self>),
-    List(Box<Self>),
-    Tuple(Vec<Self>),
-}
 
 pub(super) fn named(ty: &Type, expected: &str) -> bool {
     matches!(ty, Type::Named { path, args } if path == expected && args.is_empty())
@@ -167,6 +138,6 @@ fn scalar(path: &str) -> Result<(Wit, Conversion), String> {
         | "pumpkin_core::plugin::api::events::world::structure_grow::TreeType" => {
             (Wit::String, C::Text)
         }
-        _ => return Err(format!("no v0.2 event mapping for {path}")),
+        _ => return Err(format!("no event mapping for {path}")),
     })
 }
