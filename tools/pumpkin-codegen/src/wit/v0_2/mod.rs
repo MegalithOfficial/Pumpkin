@@ -1,5 +1,4 @@
 pub mod attribute;
-pub mod bedrock_packet;
 pub mod biome;
 pub mod damage_type;
 pub mod data_component;
@@ -8,16 +7,18 @@ pub mod entity_status;
 pub mod entity_type;
 pub mod game_event;
 pub mod game_rules;
-pub mod java_packet;
-pub mod packet_mapping;
+mod packet_mapping;
+mod packets;
 pub mod particle;
 pub mod potion;
 pub mod screen;
 pub mod sound;
 pub mod statistic;
 
+use pumpkin_api_compiler::CURRENT;
 use semver::Version;
 use std::{
+    collections::BTreeMap,
     fs,
     io::Write,
     path::Path,
@@ -42,16 +43,26 @@ fn render_interface(interface: Interface) -> String {
         .replacen("\ninterface ", "\n@since(version = 0.1.0)\ninterface ", 1)
 }
 
-pub fn main() {
-    fs::create_dir_all(WIT_OUT_DIR).expect("Failed to create WIT output directory");
+pub fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // An incomplete local datapack would renumber both public biome enums.
+    let mappings: BTreeMap<String, serde_json::Value> =
+        serde_json::from_slice(&fs::read("../../assets/bedrock/biomes.json")?)?;
+    let biomes = Path::new("../../assets/datapack/data/minecraft/worldgen/biome");
+    for name in mappings
+        .keys()
+        .filter_map(|key| key.strip_prefix("minecraft:"))
+    {
+        if !biomes.join(format!("{name}.json")).is_file() {
+            return Err(format!("Incomplete vanilla datapack: missing biome {name}").into());
+        }
+    }
+    let mut generated = BTreeMap::<std::path::PathBuf, String>::new();
 
     type BuildFn = fn() -> String;
     let build_functions: Vec<(BuildFn, &str)> = vec![
         (particle::build, "particles.wit"),
         (sound::build, "sounds.wit"),
         (entity_type::build, "entity-types.wit"),
-        (java_packet::build, "java-packets.wit"),
-        (bedrock_packet::build, "bedrock-packets.wit"),
         (data_component::build, "data-components.wit"),
         (enchantment::build, "enchantments.wit"),
         (biome::build, "biomes.wit"),
@@ -67,39 +78,52 @@ pub fn main() {
 
     for (build_fn, file) in build_functions {
         println!("Generating WIT for {}", file);
-        let wit_code = build_fn();
-        write_generated_wit(&wit_code, file);
+        generated.insert(file.into(), build_fn());
     }
 
     println!("Generating Java and Bedrock packet mapping");
-    let mut mapping = packet_mapping::build_java_mapping();
-    mapping.push_str(&packet_mapping::build_bedrock_mapping());
+    let java = packets::Packets::java();
+    let bedrock = packets::Packets::bedrock();
+    generated.insert("java-packets.wit".into(), java.render("java-packets"));
+    generated.insert(
+        "bedrock-packets.wit".into(),
+        bedrock.render("bedrock-packets"),
+    );
+    let mapping = packet_mapping::build_java_mapping(&java)
+        + &packet_mapping::build_bedrock_mapping(&bedrock);
+    let mapping =
+        format_code(&mapping).map_err(|_| "rustfmt failed for generated packet mapping")?;
+    let worldgen = biome::build_worldgen_api();
+    syn::parse_file(&mapping)?;
+    syn::parse_file(&worldgen)?;
 
-    mapping = format_code(&mapping).unwrap_or(mapping);
-
-    let mapping_path = Path::new(MAPPING_OUT_DIR).join("generated_packets.rs");
-    fs::write(&mapping_path, mapping).expect("Failed to write packet mapping");
-
-    println!("Generating worldgen SDK biomes");
-    fs::write(WORLDGEN_API_BIOMES, biome::build_worldgen_api())
-        .expect("Failed to write worldgen SDK biomes");
+    // Keep published packet docs intact for changes to protocol comments alone.
+    let wit = Path::new(WIT_OUT_DIR);
+    for file in ["java-packets.wit", "bedrock-packets.wit"] {
+        let key = Path::new(file);
+        if let Ok(existing) = fs::read_to_string(wit.join(key))
+            && without_docs(&existing).eq(without_docs(&generated[key]))
+        {
+            generated.insert(key.to_owned(), existing);
+        }
+    }
+    let outputs = BTreeMap::from([
+        (
+            Path::new(MAPPING_OUT_DIR).join("generated_packets.rs"),
+            mapping,
+        ),
+        (WORLDGEN_API_BIOMES.into(), worldgen),
+    ]);
+    CURRENT.sync_package(false, generated, outputs)
 }
 
-fn write_generated_wit(new_code: &str, out_file: &str) {
-    let path = Path::new(WIT_OUT_DIR).join(out_file);
-
-    if path.exists()
-        && let Ok(existing_code) = fs::read_to_string(&path)
-        && existing_code == new_code
-    {
-        return;
-    }
-
-    fs::write(&path, new_code)
-        .unwrap_or_else(|_| panic!("Failed to write to file: {}", path.display()));
+fn without_docs(wit: &str) -> impl Iterator<Item = &str> {
+    wit.lines()
+        .filter(|line| !line.trim_start().starts_with("///"))
 }
 
 /// Error returned when `rustfmt` is unavailable or fails to format code.
+#[derive(Debug)]
 pub struct RustFmtError;
 
 /// Formats a Rust source string by piping it through `rustfmt`.
@@ -134,4 +158,25 @@ pub fn format_code(unformatted_code: &str) -> Result<String, RustFmtError> {
         }
         _ => Err(RustFmtError),
     }
+}
+
+#[test]
+fn packet_contract_matches_published_bindings() {
+    let java = packets::Packets::java();
+    let bedrock = packets::Packets::bedrock();
+    for (packets, name) in [(&java, "java-packets"), (&bedrock, "bedrock-packets")] {
+        let published =
+            fs::read_to_string(Path::new(WIT_OUT_DIR).join(format!("{name}.wit"))).unwrap();
+        assert_eq!(
+            without_docs(&packets.render(name)).collect::<Vec<_>>(),
+            without_docs(&published).collect::<Vec<_>>()
+        );
+    }
+    let generated = packet_mapping::build_java_mapping(&java)
+        + &packet_mapping::build_bedrock_mapping(&bedrock);
+    let host = fs::read_to_string(Path::new(MAPPING_OUT_DIR).join("generated_packets.rs")).unwrap();
+    assert_eq!(
+        format_code(&generated).unwrap(),
+        format_code(&host).unwrap()
+    );
 }
