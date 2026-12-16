@@ -3379,6 +3379,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "pumpkin-plugin-host"
+version = "0.3.0+26.4-26.70"
+dependencies = [
+ "pumpkin-core",
+ "pumpkin-macros",
+ "uuid",
+]
+
+[[package]]
 name = "pumpkin-plugin-runtime"
 version = "0.3.0+26.4-26.70"
 dependencies = [
@@ -3480,6 +3489,7 @@ dependencies = [
  "pumpkin-macros",
  "pumpkin-native-wit",
  "pumpkin-nbt",
+ "pumpkin-plugin-host",
  "pumpkin-plugin-runtime",
  "pumpkin-protocol",
  "pumpkin-util",

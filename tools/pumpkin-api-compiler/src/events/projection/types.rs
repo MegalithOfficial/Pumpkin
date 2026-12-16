@@ -1,11 +1,8 @@
 //! Conversions for event fields. Packet fields have different wire types.
 use crate::events::{Conversion, Type};
+use crate::named;
 use heck::ToKebabCase;
 use wit_encoder::Type as Wit;
-
-pub(super) fn named(ty: &Type, expected: &str) -> bool {
-    matches!(ty, Type::Named { path, args } if path == expected && args.is_empty())
-}
 
 pub(super) fn arc_dyn(ty: &Type, expected: &[&str]) -> bool {
     let Type::Named { path, args } = ty else {
@@ -110,19 +107,11 @@ fn wit_name(path: &str) -> Wit {
 
 fn scalar(path: &str) -> Result<(Wit, Conversion), String> {
     use Conversion as C;
+    if let Some(ty) = crate::primitive(path) {
+        return Ok((ty, C::Direct));
+    }
     Ok(match path {
-        "bool" => (Wit::Bool, C::Direct),
-        "String" => (Wit::String, C::Direct),
-        "u8" => (Wit::U8, C::Direct),
-        "u16" => (Wit::U16, C::Direct),
         "pumpkin_data::BlockStateId" => (Wit::U16, C::BlockStateId),
-        "u32" => (Wit::U32, C::Direct),
-        "u64" => (Wit::U64, C::Direct),
-        "i16" => (Wit::S16, C::Direct),
-        "i32" => (Wit::S32, C::Direct),
-        "i64" => (Wit::S64, C::Direct),
-        "f32" => (Wit::F32, C::Direct),
-        "f64" => (Wit::F64, C::Direct),
         "usize" => (Wit::U32, C::NarrowU32),
         "bytes::Bytes" => (Wit::list(Wit::U8), C::Bytes),
         "pumpkin_util::text::TextComponent" => (wit_name(path), C::OwnedResource),

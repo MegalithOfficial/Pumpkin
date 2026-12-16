@@ -7,16 +7,16 @@ macro_rules! define_bindings {
         imports: { $($imports:tt)* },
     ) => {
         plugin_bindgen!(wasmtime::component::bindgen {
-            world: "plugin",
             imports: { $($imports)* },
+            world: "plugin",
             exports: { default: async | store | trappable },
         });
 
         pub mod native {
             plugin_bindgen!(pumpkin_native_wit::bindgen {
+                imports: { $($imports)* },
                 world: "plugin",
                 store_data: crate::state::PluginHostState,
-                imports: { $($imports)* },
             });
         }
     };
@@ -27,10 +27,6 @@ define_bindings! {
         "pumpkin:plugin/command@0.2.1.[method]command-sender.has-permission": async | store | trappable,
         "pumpkin:plugin/context@0.2.1.[method]context.register-command": async | store | trappable,
         "pumpkin:plugin/context@0.2.1.[method]context.reload-commands-for-everyone": async | store | trappable,
-        "pumpkin:plugin/datapack@0.2.1.[method]datapack-manager.disable-pack": async | store | trappable,
-        "pumpkin:plugin/datapack@0.2.1.[method]datapack-manager.enable-pack": async | store | trappable,
-        "pumpkin:plugin/datapack@0.2.1.[method]datapack-manager.execute-function": async | store | trappable,
-        "pumpkin:plugin/datapack@0.2.1.[method]datapack-manager.reload": async | store | trappable,
         "pumpkin:plugin/ipc@0.2.1.send-ipc-message": async | store | trappable,
         "pumpkin:plugin/player@0.2.1.[method]player.add-effect": async | store | trappable,
         "pumpkin:plugin/player@0.2.1.[method]player.add-experience-levels": async | store | trappable,

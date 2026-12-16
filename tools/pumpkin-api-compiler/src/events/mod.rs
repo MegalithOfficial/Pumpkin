@@ -9,7 +9,7 @@ mod migration;
 mod model;
 mod order;
 mod projection;
-mod types;
+pub(crate) mod types;
 
 pub use model::{Conversion, FieldDefault, ResolvedEvent, WireField};
 

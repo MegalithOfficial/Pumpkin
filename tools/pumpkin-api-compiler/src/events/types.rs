@@ -35,13 +35,13 @@ impl Type {
 
 /// Expand explicit imports and local declarations without guessing through glob re-exports.
 #[derive(Default)]
-pub(super) struct Names {
+pub(crate) struct Names {
     root: String,
     imports: HashMap<String, String>,
 }
 
 impl Names {
-    pub(super) fn new(module: &str, items: &[Item]) -> Self {
+    pub(crate) fn new(module: &str, items: &[Item]) -> Self {
         let mut names = Self {
             root: module.split("::").next().unwrap_or(module).into(),
             imports: HashMap::new(),
@@ -101,7 +101,7 @@ impl Names {
         }
     }
 
-    pub(super) fn macro_is(&self, path: &syn::Path, name: &str) -> bool {
+    pub(crate) fn macro_is(&self, path: &syn::Path, name: &str) -> bool {
         self.path(path)
             .is_ok_and(|resolved| resolved.rsplit("::").next() == Some(name))
     }
@@ -134,7 +134,7 @@ impl Names {
         Ok(name)
     }
 
-    pub(super) fn lower(&self, ty: &syn::Type) -> Result<Type, String> {
+    pub(crate) fn lower(&self, ty: &syn::Type) -> Result<Type, String> {
         let unsupported = || format!("unsupported event type {}", ty.to_token_stream());
         match ty {
             syn::Type::Path(p) if p.qself.is_none() => {

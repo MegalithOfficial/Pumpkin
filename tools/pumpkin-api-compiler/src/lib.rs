@@ -1,6 +1,8 @@
 //! Shared Rust frontend and plugin contract generation for Cargo and the codegen CLI.
+pub mod api;
 pub mod coverage;
 pub mod events;
+mod operations;
 mod output;
 pub use output::{BindingTarget, prepare_bindings};
 
@@ -32,4 +34,26 @@ pub fn extract_doc_comments(attrs: &[syn::Attribute]) -> Option<String> {
     } else {
         Some(lines.join("\n"))
     }
+}
+
+fn named(ty: &events::Type, expected: &str) -> bool {
+    matches!(ty, events::Type::Named { path, args } if path == expected && args.is_empty())
+}
+
+fn primitive(path: &str) -> Option<wit_encoder::Type> {
+    use wit_encoder::Type as Wit;
+    Some(match path {
+        "bool" => Wit::Bool,
+        "String" => Wit::String,
+        "u8" => Wit::U8,
+        "u16" => Wit::U16,
+        "u32" => Wit::U32,
+        "u64" => Wit::U64,
+        "i16" => Wit::S16,
+        "i32" => Wit::S32,
+        "i64" => Wit::S64,
+        "f32" => Wit::F32,
+        "f64" => Wit::F64,
+        _ => return None,
+    })
 }

@@ -1150,3 +1150,9 @@ pub fn translate_java(input: TokenStream) -> TokenStream {
 
     expanded.into()
 }
+
+/// Marks a host operation for the plugin API compiler, which reads the source with syn.
+#[proc_macro_attribute]
+pub fn api(_args: TokenStream, item: TokenStream) -> TokenStream {
+    item
+}

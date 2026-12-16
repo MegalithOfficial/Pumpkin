@@ -1,9 +1,9 @@
 //! Project the current Rust API into wire fields. Historical migrations live separately.
 mod types;
 use crate::events::{Conversion, Event, FieldDefault, ResolvedEvent, Type};
+use crate::named;
 use heck::ToKebabCase;
 use std::collections::BTreeMap;
-use types::named;
 use wit_encoder::Type as Wit;
 
 pub(super) fn resolve_event<'a>(name: &str, core: &'a Event) -> Result<ResolvedEvent<'a>, String> {
