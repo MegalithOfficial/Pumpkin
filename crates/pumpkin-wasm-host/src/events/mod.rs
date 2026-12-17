@@ -4,7 +4,7 @@ use pumpkin_data::{Block, entity::EntityType};
 use pumpkin_inventory::screen_handler::ClickType;
 use pumpkin_protocol::java::server::play::ActionType;
 use pumpkin_util::{
-    GameMode, Hand,
+    Hand,
     math::{position::BlockPos, vector3::Vector3},
 };
 use wasmtime::component::Resource;
@@ -323,24 +323,6 @@ pub(super) const fn from_wasm_entity_interaction_action(
         pumpkin::plugin::event::EntityInteractionAction::Interact => ActionType::Interact,
         pumpkin::plugin::event::EntityInteractionAction::Attack => ActionType::Attack,
         pumpkin::plugin::event::EntityInteractionAction::InteractAt => ActionType::InteractAt,
-    }
-}
-
-pub(super) const fn to_wasm_game_mode(game_mode: GameMode) -> pumpkin::plugin::common::GameMode {
-    match game_mode {
-        GameMode::Survival => pumpkin::plugin::common::GameMode::Survival,
-        GameMode::Creative => pumpkin::plugin::common::GameMode::Creative,
-        GameMode::Adventure => pumpkin::plugin::common::GameMode::Adventure,
-        GameMode::Spectator => pumpkin::plugin::common::GameMode::Spectator,
-    }
-}
-
-pub(super) const fn from_wasm_game_mode(game_mode: pumpkin::plugin::common::GameMode) -> GameMode {
-    match game_mode {
-        pumpkin::plugin::common::GameMode::Survival => GameMode::Survival,
-        pumpkin::plugin::common::GameMode::Creative => GameMode::Creative,
-        pumpkin::plugin::common::GameMode::Adventure => GameMode::Adventure,
-        pumpkin::plugin::common::GameMode::Spectator => GameMode::Spectator,
     }
 }
 

@@ -12,7 +12,7 @@ use crate::pumpkin::plugin::forms::Form;
 use crate::pumpkin::plugin::java_dialogs::Dialog;
 use crate::state::PluginHostState;
 use crate::{
-    events::{from_wasm_game_mode, from_wasm_position, to_wasm_game_mode, to_wasm_position},
+    events::{from_wasm_position, to_wasm_position},
     living_entity::from_wit_damage_type,
     pumpkin::{
         self,
@@ -1204,7 +1204,7 @@ impl pumpkin::plugin::player::HostPlayer for PluginHostState {
         player: Resource<Player>,
     ) -> wasmtime::Result<pumpkin::plugin::common::GameMode> {
         let player = self.get(&player)?;
-        Ok(to_wasm_game_mode(player.gamemode.load()))
+        Ok(player.gamemode.load().into())
     }
 
     fn get_locale(&mut self, player: Resource<Player>) -> wasmtime::Result<String> {
@@ -3452,7 +3452,7 @@ impl pumpkin::plugin::player::HostPlayerWithStore<PluginHostState> for HasSelf<P
         mode: pumpkin::plugin::common::GameMode,
     ) -> wasmtime::Result<bool> {
         let player = accessor.get_res(&player)?;
-        let mode = from_wasm_game_mode(mode);
+        let mode = mode.into();
 
         run_blocking(accessor, move || player.set_gamemode(mode)).await
     }

@@ -103,18 +103,8 @@ impl pumpkin::plugin::command::HostConsumedArgs for PluginHostState {
             OwnedArg::Pos3D(v) => Arg::Pos3d((v.x, v.y, v.z)),
             OwnedArg::Pos2D(v) => Arg::Pos2d((v.x, v.y)),
             OwnedArg::Rotation(a, b, c, d) => Arg::Rotation((a, b, c, d)),
-            OwnedArg::GameMode(g) => Arg::Gamemode(match g {
-                pumpkin_util::GameMode::Survival => pumpkin::plugin::common::GameMode::Survival,
-                pumpkin_util::GameMode::Creative => pumpkin::plugin::common::GameMode::Creative,
-                pumpkin_util::GameMode::Adventure => pumpkin::plugin::common::GameMode::Adventure,
-                pumpkin_util::GameMode::Spectator => pumpkin::plugin::common::GameMode::Spectator,
-            }),
-            OwnedArg::Difficulty(d) => Arg::Difficulty(match d {
-                pumpkin_util::Difficulty::Peaceful => pumpkin::plugin::server::Difficulty::Peaceful,
-                pumpkin_util::Difficulty::Easy => pumpkin::plugin::server::Difficulty::Easy,
-                pumpkin_util::Difficulty::Normal => pumpkin::plugin::server::Difficulty::Normal,
-                pumpkin_util::Difficulty::Hard => pumpkin::plugin::server::Difficulty::Hard,
-            }),
+            OwnedArg::GameMode(g) => Arg::Gamemode(g.into()),
+            OwnedArg::Difficulty(d) => Arg::Difficulty(d.into()),
             OwnedArg::Players(players) => {
                 let mut resources = Vec::new();
                 for p in players {

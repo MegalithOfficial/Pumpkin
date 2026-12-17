@@ -1,5 +1,8 @@
 // Generated from pumpkin-plugin-host by pumpkin-api-compiler.
 interface server-status {
+    use common.{game-mode};
+    use server.{difficulty};
+
     /// Host system details visible to the calling plugin. A missing field can mean
     /// the plugin lacks permission or the operating system did not supply a value.
     record sys-info {
@@ -118,4 +121,10 @@ interface server-status {
 
     /// Lists the identifiers of the built-in advancements.
     get-all-advancement-ids: func() -> list<string>;
+
+    /// Returns the server difficulty. Individual worlds can have a different difficulty.
+    get-difficulty: func() -> difficulty;
+
+    /// Returns the game mode used for players without a saved game mode.
+    get-default-game-mode: func() -> game-mode;
 }

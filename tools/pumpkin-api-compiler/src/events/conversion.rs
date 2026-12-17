@@ -86,7 +86,7 @@ fn enum_conversion(
         other => {
             let (to, from) = match other {
                 "hand" => (quote!(to_wasm_hand), quote!(from_wasm_hand)),
-                "game-mode" => (quote!(to_wasm_game_mode), quote!(from_wasm_game_mode)),
+                "game-mode" => (quote!(Into::into), quote!(Into::into)),
                 "click-type" => (quote!(to_wasm_click_type), quote!(from_wasm_click_type)),
                 "entity-interaction-action" => (
                     quote!(to_wasm_entity_interaction_action),

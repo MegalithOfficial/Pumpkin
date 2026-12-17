@@ -271,3 +271,26 @@ pub fn get_all_advancement_ids() -> Vec<String> {
         .map(ToString::to_string)
         .collect()
 }
+
+#[api(import = "server")]
+pub type Difficulty = pumpkin_util::Difficulty;
+
+#[api(import = "common")]
+pub type GameMode = pumpkin_util::GameMode;
+
+/// Returns the server difficulty. Individual worlds can have a different difficulty.
+#[api]
+pub fn get_difficulty(ctx: &HostContext<'_>) -> HostResult<Difficulty> {
+    Ok(ctx.require_server()?.get_difficulty())
+}
+
+/// Returns the game mode used for players without a saved game mode.
+#[api]
+pub fn get_default_game_mode(ctx: &HostContext<'_>) -> HostResult<GameMode> {
+    Ok(ctx
+        .require_server()?
+        .defaultgamemode
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .gamemode)
+}

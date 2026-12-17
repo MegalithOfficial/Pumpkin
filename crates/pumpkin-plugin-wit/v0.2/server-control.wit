@@ -1,5 +1,8 @@
 // Generated from pumpkin-plugin-host by pumpkin-api-compiler.
 interface server-control {
+    use server-status.{difficulty};
+    use server-status.{game-mode};
+
     /// Sets the player idle timeout in minutes. Zero disables the timeout.
     set-idle-timeout: func(minutes: s32);
 
@@ -21,4 +24,11 @@ interface server-control {
     /// the server saves first. A missing permission or failed save returns an error
     /// and leaves the server running.
     shutdown: async func(save: bool) -> result<_, string>;
+
+    /// Changes the server difficulty even when it is locked and notifies connected players.
+    /// Hardcore servers always use hard difficulty.
+    set-difficulty: async func(difficulty: difficulty);
+
+    /// Sets the default game mode for new players. Connected players keep their current mode.
+    set-default-game-mode: func(mode: game-mode);
 }

@@ -1,4 +1,7 @@
-use crate::{HostContext, HostResult};
+use crate::{
+    HostContext, HostResult,
+    server_status::{Difficulty, GameMode},
+};
 use pumpkin_core::plugin::permissions::SERVER_SHUTDOWN;
 use pumpkin_macros::api;
 
@@ -58,4 +61,23 @@ pub async fn shutdown(ctx: &HostContext<'_>, save: bool) -> HostResult<Result<()
     }
     server.stop();
     Ok(Ok(()))
+}
+
+/// Changes the server difficulty even when it is locked and notifies connected players.
+/// Hardcore servers always use hard difficulty.
+#[api(blocking)]
+pub fn set_difficulty(ctx: &HostContext<'_>, difficulty: Difficulty) -> HostResult<()> {
+    ctx.require_server()?.set_difficulty(difficulty, true);
+    Ok(())
+}
+
+/// Sets the default game mode for new players. Connected players keep their current mode.
+#[api]
+pub fn set_default_game_mode(ctx: &HostContext<'_>, mode: GameMode) -> HostResult<()> {
+    ctx.require_server()?
+        .defaultgamemode
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .gamemode = mode;
+    Ok(())
 }

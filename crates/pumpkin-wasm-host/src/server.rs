@@ -1,5 +1,4 @@
 use super::{AccessorExt, in_active_context, run_blocking};
-use crate::LockIgnorePoison;
 use crate::RequireServer;
 
 use wasmtime::component::{Accessor, HasSelf, Resource};
@@ -13,7 +12,7 @@ use crate::{
         self,
         plugin::{
             player::Player,
-            server::{Difficulty, Dimension, Server},
+            server::{Dimension, Server},
             uuid::Uuid as WitUuid,
         },
     },
@@ -23,17 +22,6 @@ use crate::{
 impl pumpkin::plugin::server::Host for PluginHostState {}
 
 impl pumpkin::plugin::server::HostServer for PluginHostState {
-    fn get_difficulty(&mut self, _res: Resource<Server>) -> wasmtime::Result<Difficulty> {
-        let server = self.require_server()?;
-
-        Ok(match server.get_difficulty() {
-            pumpkin_util::Difficulty::Peaceful => Difficulty::Peaceful,
-            pumpkin_util::Difficulty::Easy => Difficulty::Easy,
-            pumpkin_util::Difficulty::Normal => Difficulty::Normal,
-            pumpkin_util::Difficulty::Hard => Difficulty::Hard,
-        })
-    }
-
     fn get_all_players(
         &mut self,
         _res: Resource<Server>,
@@ -163,15 +151,6 @@ impl pumpkin::plugin::server::HostServer for PluginHostState {
         Ok(())
     }
 
-    fn get_default_gamemode(
-        &mut self,
-        _rep: Resource<Server>,
-    ) -> wasmtime::Result<pumpkin::plugin::common::GameMode> {
-        let server = self.require_server()?;
-        let gm = server.defaultgamemode.lock_ignore_poison().gamemode;
-        Ok(super::events::to_wasm_game_mode(gm))
-    }
-
     fn get_advancement(
         &mut self,
         _rep: Resource<Server>,
@@ -201,41 +180,12 @@ impl pumpkin::plugin::server::HostServer for PluginHostState {
         Ok(())
     }
 
-    fn set_default_gamemode(
-        &mut self,
-        _rep: Resource<Server>,
-        mode: pumpkin::plugin::common::GameMode,
-    ) -> wasmtime::Result<()> {
-        let server = self.require_server()?;
-        server.defaultgamemode.lock_ignore_poison().gamemode =
-            super::events::from_wasm_game_mode(mode);
-        Ok(())
-    }
-
     fn drop(&mut self, rep: Resource<Server>) -> wasmtime::Result<()> {
         self.drop(rep)
     }
 }
 
 impl pumpkin::plugin::server::HostServerWithStore<PluginHostState> for HasSelf<PluginHostState> {
-    async fn set_difficulty(
-        accessor: &Accessor<PluginHostState, Self>,
-        _rep: Resource<Server>,
-        difficulty: Difficulty,
-    ) -> wasmtime::Result<()> {
-        let server = accessor.server()?;
-        let internal_diff = match difficulty {
-            Difficulty::Peaceful => pumpkin_util::Difficulty::Peaceful,
-            Difficulty::Easy => pumpkin_util::Difficulty::Easy,
-            Difficulty::Normal => pumpkin_util::Difficulty::Normal,
-            Difficulty::Hard => pumpkin_util::Difficulty::Hard,
-        };
-        run_blocking(accessor, move || {
-            server.set_difficulty(internal_diff, true);
-        })
-        .await
-    }
-
     async fn create_world(
         accessor: &Accessor<PluginHostState, Self>,
         rep: Resource<Server>,

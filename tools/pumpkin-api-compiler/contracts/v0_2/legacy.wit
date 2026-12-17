@@ -147,7 +147,17 @@ interface player {
     }
 }
 
+interface common {
+    enum game-mode {
+        survival,
+        creative,
+        adventure,
+        spectator,
+    }
+}
+
 interface server {
+    use common.{game-mode};
     use recipe.{recipe-manager};
     use enchantments.{enchantment-manager, custom-enchantment};
     use player.{ban-player-options, ban-ip-options};
@@ -274,7 +284,26 @@ interface server {
         name: string,
     }
 
+    enum difficulty {
+        /// Hostile mobs do not spawn. Players regain health automatically.
+        peaceful,
+        /// Hostile mobs deal less damage.
+        easy,
+        /// Standard Minecraft difficulty.
+        normal,
+        /// Hostile mobs deal more damage.
+        hard,
+    }
+
     resource server {
+        /// Returns the current difficulty level of the server.
+        get-difficulty: func() -> difficulty;
+        /// Sets the difficulty level of the server and broadcasts the change to all worlds.
+        set-difficulty: async func(difficulty: difficulty);
+        /// Returns the server's default gamemode.
+        get-default-gamemode: func() -> game-mode;
+        /// Sets the server's default gamemode.
+        set-default-gamemode: func(mode: game-mode);
         is-difficulty-locked: func() -> bool;
         get-player-count: func() -> u32;
         get-mspt: func() -> f64;

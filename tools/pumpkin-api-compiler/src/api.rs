@@ -233,13 +233,14 @@ pub fn collect(root: &Path) -> Result<Vec<Interface>, String> {
         for (source, ty) in &interface.imports {
             let exported = interfaces.iter().any(|other| {
                 other.name == *source
-                    && other.types.iter().any(|d| {
-                        d.name == *ty
-                            && !d
-                                .fields
-                                .iter()
-                                .any(|f| matches!(f.ty, Value::OwnedField { .. }))
-                    })
+                    && (other.imported_enums.contains_key(ty)
+                        || other.types.iter().any(|d| {
+                            d.name == *ty
+                                && !d
+                                    .fields
+                                    .iter()
+                                    .any(|f| matches!(f.ty, Value::OwnedField { .. }))
+                        }))
             });
             if !exported && interface.imported_enums.get(ty) != Some(source) {
                 return Err(format!(
@@ -989,7 +990,12 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
             _ => {}
         }
     }
-    let mut imports = BTreeSet::new();
+    // Another API may use a public enum alias through this interface.
+    let mut imports = resolver
+        .imported_enums
+        .iter()
+        .map(|(ty, source)| (source.clone(), ty.clone()))
+        .collect::<BTreeSet<_>>();
     for operation in &operations {
         operation.result.imports(&mut imports);
         for p in &operation.params {

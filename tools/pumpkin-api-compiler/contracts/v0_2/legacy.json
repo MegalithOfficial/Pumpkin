@@ -51,7 +51,10 @@
       "pumpkin:plugin/server/[method]server.get-all-enchantment-ids": "pumpkin:plugin/enchantments/get-all-enchantment-ids",
       "pumpkin:plugin/server/[method]server.get-all-permissions": "pumpkin:plugin/permission/get-all-permissions",
       "pumpkin:plugin/server/[method]server.get-op-permission-level": "pumpkin:plugin/permission/get-op-permission-level",
-      "pumpkin:plugin/ipc/send-ipc-message": "pumpkin:plugin/ipc/send"
+      "pumpkin:plugin/ipc/send-ipc-message": "pumpkin:plugin/ipc/send",
+      "pumpkin:plugin/server/[method]server.set-difficulty": "pumpkin:plugin/server-control/set-difficulty",
+      "pumpkin:plugin/server/[method]server.get-default-gamemode": "pumpkin:plugin/server-status/get-default-game-mode",
+      "pumpkin:plugin/server/[method]server.set-default-gamemode": "pumpkin:plugin/server-control/set-default-game-mode"
     }
   }
 }

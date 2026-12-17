@@ -1,7 +1,6 @@
 @since(version = 0.1.0)
 interface server {
     use player.{player, server-link, known-server-link, server-link-label};
-    use common.{game-mode};
     use %world.{%world, generator-phases};
     use text.{text-component};
     use uuid.{uuid};
@@ -33,12 +32,6 @@ interface server {
 
     /// Represents the global server instance.
     resource server {
-        /// Returns the current difficulty level of the server.
-        get-difficulty: func() -> difficulty;
-
-        /// Sets the difficulty level of the server and broadcasts the change to all worlds.
-        set-difficulty: async func(difficulty: difficulty);
-
         /// Returns a list of all online players across all worlds.
         get-all-players: func() -> list<player>;
 
@@ -99,16 +92,10 @@ interface server {
         /// Broadcasts a tab list header and footer to all players.
         broadcast-tab-list-header-footer: func(header: text-component, footer: text-component);
 
-        /// Returns the server's default gamemode.
-        get-default-gamemode: func() -> game-mode;
-
         /// Returns detailed information about an advancement by its ID (e.g., "minecraft:story/mine_stone" or "story/mine_stone").
         get-advancement: func(id: string) -> option<advancement-info>;
 
         /// Broadcasts custom server links to all connected players (displayed in the client Esc pause menu in 1.21+).
         set-server-links: func(links: list<server-link>);
-
-        /// Sets the server's default gamemode.
-        set-default-gamemode: func(mode: game-mode);
     }
 }
