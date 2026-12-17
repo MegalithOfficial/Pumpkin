@@ -53,6 +53,7 @@ pub(super) struct Schema {
     pub operations: BTreeMap<String, Signature>,
     pub declarations: BTreeMap<String, String>,
     pub records: BTreeMap<String, Vec<(String, String)>>,
+    pub shapes: HashMap<String, super::types::Shape>,
     pub enums: HashMap<String, Vec<String>>,
 }
 
@@ -140,6 +141,20 @@ impl Graph<'_> {
                 key.clone(),
                 e.cases.iter().map(|case| case.name.clone()).collect(),
             );
+        }
+        use super::types::Shape;
+        if def.external_id.is_none() {
+            let path = || format!("{}/type:{}", parts[0], parts[1]);
+            let shape = match &def.kind {
+                Kind::Enum(_) => Some(Shape::Enum(path())),
+                Kind::Record(_) => Some(Shape::Record(path())),
+                Kind::List(inner) if def.name.is_none() => Some(Shape::List(self.ty(*inner)?)),
+                Kind::Option(inner) if def.name.is_none() => Some(Shape::Option(self.ty(*inner)?)),
+                _ => None,
+            };
+            if let Some(shape) = shape {
+                self.schema.shapes.insert(key.clone(), shape);
+            }
         }
         self.types.insert(id, key.clone());
         Ok(key)

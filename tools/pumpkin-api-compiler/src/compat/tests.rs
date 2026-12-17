@@ -132,11 +132,8 @@ fn world_removal_and_callback_changes_require_explicit_handling() -> Result<(), 
         "fixture:api/world:plugin/export/on-enable".into(),
         "enable_legacy".into(),
     );
-    let routes = plan(&[&a, &c], &[rules])?;
     assert!(
-        routes
-            .iter()
-            .any(|r| r.callback && r.adapter.as_deref() == Some("enable_legacy"))
+        plan(&[&a, &c], &[rules]).is_err_and(|e| e.contains("callback") && e.contains("on-enable"))
     );
     Ok(())
 }
@@ -190,8 +187,17 @@ fn service_migration_preserves_the_original_receiver_across_a_rename() -> Result
         #[api(blocking)] pub fn reset(n:u32)->Result<(),String>{Ok(())}
     "#,
     )?];
-    let generate =
-        || legacy::emit(&old, &current, &current, &modules, &routes).map(|v| v.to_string());
+    let generate = || {
+        legacy::emit(
+            &old,
+            &current,
+            &current,
+            &modules,
+            &routes,
+            &RustBindings::default(),
+        )
+        .map(|v| v.to_string())
+    };
     let output = generate()?;
     assert_eq!(output, generate()?);
     syn::parse_str::<syn::Block>(&format!("{{{output}}}")).map_err(|e| e.to_string())?;
@@ -434,7 +440,13 @@ fn frozen_world_needs_an_explicit_rename_and_compatible_callbacks() -> Result<()
         .insert(format!("{source}/urgent"), json!(false));
     let emit = |target: &Resolve| {
         let routes = plan(&[&old, target], std::slice::from_ref(&rules))?;
-        tracks::imports(&old, target, &routes, &RustBindings::default())
+        tracks::imports(
+            &old,
+            target,
+            &routes,
+            &RustBindings::default(),
+            &mut BTreeMap::new(),
+        )
     };
     let body = emit(&new)?;
     syn::parse2::<syn::Block>(quote::quote!({ #body })).map_err(|e| e.to_string())?;
@@ -530,5 +542,79 @@ fn rename_alone_cannot_remove_a_borrowed_receiver() -> Result<(), String> {
         Some("fixture:api/hub/type:settings")
     );
     assert!(route.args.is_empty());
+    Ok(())
+}
+
+#[test]
+fn nested_enum_requires_only_the_directions_used_by_the_guest() -> Result<(), String> {
+    let fixture = |version, case, output: &str| {
+        let mut world = Resolve::default();
+        world
+            .push_str(
+                "probe.wit",
+                &format!(
+                    "package pumpkin:plugin@0.{version}.0;
+          interface probe {{
+            enum action {{ {case}, skip }}
+            record entry {{ id: u32, action: action }}
+            send: func(entries: list<option<entry>>) {output};
+          }}
+          world plugin {{ import probe; }}"
+                ),
+            )
+            .map_err(|e| e.to_string())?;
+        Ok::<_, String>(world)
+    };
+    let source = "pumpkin:plugin/probe/type:action";
+    let mut rules = Rules::default();
+    rules.type_adapters.insert(
+        source.into(),
+        TypeAdapter {
+            to_current: Some("upgrade".into()),
+            to_legacy: None,
+        },
+    );
+    let pair = [fixture(2, "read", "")?, fixture(3, "inspect", "")?];
+    let plan_for = |pair: &[Resolve; 2], rules: &Rules| {
+        plan(&[&pair[0], &pair[1]], std::slice::from_ref(rules))
+    };
+    plan_for(&pair, &rules)?;
+    let output = "-> list<option<entry>>";
+    let both = [fixture(2, "read", output)?, fixture(3, "inspect", output)?];
+    assert!(plan_for(&both, &rules).unwrap_err().contains("to_legacy"));
+    rules.type_adapters.get_mut(source).unwrap().to_legacy = Some("downgrade".into());
+    assert!(plan_for(&pair, &rules).unwrap_err().contains("unused"));
+    let routes = plan_for(&both, &rules)?;
+    let mut bindings = RustBindings::default();
+    let generate = |bindings: &RustBindings| {
+        let mut defs = BTreeMap::new();
+        let body = tracks::imports(&both[0], &both[1], &routes, bindings, &mut defs)?;
+        let types = types::declarations(defs);
+        Ok::<_, String>(quote::quote!(#types fn register(){#body}))
+    };
+    assert!(generate(&bindings).unwrap_err().contains("missing adapter"));
+    bindings
+        .adapters
+        .insert("upgrade".into(), syn::parse_quote!(host::upgrade));
+    bindings
+        .adapters
+        .insert("downgrade".into(), syn::parse_quote!(host::downgrade));
+    let code = generate(&bindings)?;
+    assert_eq!(code.to_string(), generate(&bindings)?.to_string());
+    syn::parse2::<syn::File>(code).map_err(|e| e.to_string())?;
+    // Both predecessors should pass the exact same historical Rust types
+    // to the single pair of conversion functions.
+    let first = fixture(1, "read", output)?;
+    let composed = plan(
+        &[&first, &both[0], &both[1]],
+        &[Rules::default(), rules.clone()],
+    )?;
+    let mut defs = BTreeMap::new();
+    tracks::imports(&first, &both[1], &composed, &bindings, &mut defs)?;
+    let earlier = types::declarations(defs.clone());
+    tracks::imports(&both[0], &both[1], &routes, &bindings, &mut defs)?;
+    assert_eq!(earlier.to_string(), types::declarations(defs).to_string());
+    rules.type_adapters.get_mut(source).unwrap().to_current = None;
+    assert!(plan_for(&both, &rules).unwrap_err().contains("to_current"));
     Ok(())
 }

@@ -7,8 +7,6 @@ use crate::{
 use std::sync::Arc;
 use wasmtime::component::{HasSelf, Linker, LinkerInstance, Resource, ResourceType};
 
-mod migrations;
-
 include!(concat!(env!("OUT_DIR"), "/legacy_managers.rs"));
 
 fn validate<T: FromResource<Internal = Arc<pumpkin_core::server::Server>>>(

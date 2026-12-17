@@ -16,6 +16,7 @@ use pumpkin_plugin_runtime::RuntimeSpawner;
 
 #[cfg(legacy_managers)]
 mod legacy_managers;
+mod migrations;
 pub mod tracks;
 include!(concat!(env!("OUT_DIR"), "/runtime_tracks.rs"));
 

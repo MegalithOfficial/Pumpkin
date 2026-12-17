@@ -38,7 +38,7 @@ fn layout() -> Layout {
 
 pub(crate) const MIGRATIONS: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../crates/pumpkin-wasm-host/src/runtime/legacy_managers/migrations.rs"
+    "/../../crates/pumpkin-wasm-host/src/runtime/migrations.rs"
 );
 
 fn host_bindings() -> Result<compat::RustBindings> {
@@ -49,9 +49,10 @@ fn host_bindings() -> Result<compat::RustBindings> {
             && !matches!(f.vis, syn::Visibility::Inherited)
         {
             let name = f.sig.ident;
-            bindings
-                .adapters
-                .insert(name.to_string(), syn::parse_quote!(migrations::#name));
+            bindings.adapters.insert(
+                name.to_string(),
+                syn::parse_quote!(crate::runtime::migrations::#name),
+            );
         }
     }
     Ok(bindings)
@@ -66,8 +67,9 @@ pub(crate) fn legacy_bindings(
     current: &Resolve,
     modules: &[crate::api::Interface],
 ) -> std::result::Result<proc_macro2::TokenStream, String> {
-    let (old, routes) = legacy_plan(inputs, current)?;
-    compat::legacy::emit(&old, current, current, modules, &routes)
+    let bindings = host_bindings().map_err(|e| e.to_string())?;
+    let (old, routes) = legacy_plan(inputs, current, &bindings)?;
+    compat::legacy::emit(&old, current, current, modules, &routes, &bindings)
 }
 
 // Only frozen predecessors reachable from the active contract can be loaded.
@@ -80,14 +82,17 @@ pub(crate) struct Track {
 }
 
 pub(crate) fn runtime_inputs() -> Result<Vec<Track>> {
-    let layout = layout();
+    tracks_for(&layout(), CURRENT.version)
+}
+
+fn tracks_for(layout: &Layout, selected: &str) -> Result<Vec<Track>> {
     layout
-        .chain(CURRENT.version)?
+        .chain(selected)?
         .into_iter()
         .map(|label| {
             let legacy = layout.legacy_inputs(&label)?;
             let migration = layout.migration(&label)?;
-            let frozen_hash = if label == CURRENT.version {
+            let frozen_hash = if label == selected {
                 None
             } else {
                 let frozen: Frozen = serde_json::from_slice(&fs::read(
@@ -110,9 +115,19 @@ pub(crate) fn runtime_bindings(
     current: &Resolve,
     modules: &[crate::api::Interface],
 ) -> Result<(proc_macro2::TokenStream, proc_macro2::TokenStream)> {
+    let mut layout = layout();
+    layout.bindings = host_bindings()?;
+    generate(&layout, tracks, current, modules)
+}
+
+fn generate(
+    layout: &Layout,
+    tracks: &[Track],
+    current: &Resolve,
+    modules: &[crate::api::Interface],
+) -> Result<(proc_macro2::TokenStream, proc_macro2::TokenStream)> {
     use quote::quote;
-    let layout = layout();
-    let bindings = compat::RustBindings::default();
+    let bindings = &layout.bindings;
     let (active, previous) = tracks.split_last().ok_or("missing active world")?;
     let history = previous
         .iter()
@@ -135,6 +150,7 @@ pub(crate) fn runtime_bindings(
         layout.check_event_policies(step, &layout.policies(label)?)?;
         steps.push(&step.rules);
     }
+    let mut defs = BTreeMap::new();
     let mut imports = proc_macro2::TokenStream::new();
     let mut managers = proc_macro2::TokenStream::new();
     let mut register = proc_macro2::TokenStream::new();
@@ -158,27 +174,37 @@ pub(crate) fn runtime_bindings(
         let mut services = Vec::new();
         if i < previous.len() {
             let routes = compat::plan(&worlds[i..], &rules)?;
-            imports.extend(compat::tracks::imports(world, current, &routes, &bindings)?);
+            imports.extend(compat::tracks::imports(
+                world, current, &routes, bindings, &mut defs,
+            )?);
             services.extend(routes.into_iter().filter(|r| r.receiver.is_some()));
         }
         if let Some(inputs) = legacy {
-            let (old, mut routes) = legacy_plan(inputs, world)?;
+            let (old, mut routes) = legacy_plan(inputs, world, bindings)?;
             if !rules.is_empty() {
                 let migration: Migration = serde_json::from_str(&inputs.1)?;
                 rules.insert(0, migration.rules);
                 let chain = std::iter::once(&old)
                     .chain(worlds[i..].iter().copied())
                     .collect::<Vec<_>>();
+                // Imports already present on this track use its registration,
+                // even if a later step renamed them or changed their arguments.
+                let inherited = routes
+                    .iter()
+                    .filter(|r| compat::tracks::unchanged(r))
+                    .map(|r| r.source.clone())
+                    .collect::<BTreeSet<_>>();
                 routes = compat::plan(&chain, &rules)?;
+                routes.retain(|r| !inherited.contains(&r.source));
             }
-            let body = compat::legacy::emit(&old, current, world, modules, &routes)?;
+            let body = compat::legacy::emit(&old, current, world, modules, &routes, bindings)?;
             add_managers(
                 quote::format_ident!("patch_{}", track.label.replace('.', "_")),
                 body,
             );
         }
         if !services.is_empty() {
-            let body = compat::legacy::emit(world, current, world, modules, &services)?;
+            let body = compat::legacy::emit(world, current, world, modules, &services, bindings)?;
             add_managers(
                 quote::format_ident!("world_{}", track.label.replace('.', "_")),
                 body,
@@ -197,7 +223,9 @@ pub(crate) fn runtime_bindings(
     if !version.starts_with(&format!("{label}.")) {
         return Err("active WIT package version mismatch".into());
     }
+    let definitions = compat::types::declarations(defs);
     let runtime = quote! {
+        #definitions
         const CURRENT_TRACK:&str=#label;
         const CURRENT_VERSION:&str=#version;
         const SUPPORTED_TRACKS:&[&str]=&[#(#labels),*];
@@ -221,6 +249,7 @@ pub(crate) fn runtime_bindings(
 fn legacy_plan(
     (history, metadata): &(String, String),
     current: &Resolve,
+    bindings: &compat::RustBindings,
 ) -> std::result::Result<(Resolve, Vec<compat::Route>), String> {
     let mut old = Resolve::default();
     let package = old
@@ -244,7 +273,6 @@ fn legacy_plan(
     {
         return Err("incompatible Wasmtime version track requires a separate world adapter".into());
     }
-    let bindings = host_bindings().map_err(|e| e.to_string())?;
     let routes = compat::plan(&[&old, current], &[migration.rules])?;
     let missing = routes
         .iter()
@@ -487,10 +515,20 @@ impl Layout {
     fn draft(&self, label: &str) -> Result<String> {
         let chain = self.chain(label)?;
         if let Some(inputs) = self.legacy_inputs(label)? {
-            legacy_plan(&inputs, &self.resolve(label)?)?;
+            legacy_plan(&inputs, &self.resolve(label)?, &self.bindings)?;
         }
         let mut issues = BTreeSet::new();
         self.analyze(&chain, true, &mut issues)?;
+        if issues.is_empty() {
+            let tracks = tracks_for(self, label)?;
+            let current = self.resolve(label)?;
+            if tracks.len() > 1 || tracks.iter().any(|track| track.legacy.is_some()) {
+                let modules = crate::api::collect(Path::new(crate::api::SOURCE))?;
+                if let Err(error) = generate(self, &tracks, &current, &modules) {
+                    issues.insert(error.to_string());
+                }
+            }
+        }
         Ok(issues.into_iter().collect::<Vec<_>>().join("\n"))
     }
 
@@ -735,21 +773,12 @@ pub fn run(args: &[String]) -> Result<()> {
     let mut layout = layout();
     layout.bindings = host_bindings()?;
     layout.verify()?;
-    let check_runtime = || -> Result<()> {
-        let tracks = runtime_inputs()?;
-        if tracks.len() > 1 {
-            let modules = crate::api::collect(Path::new(crate::api::SOURCE))?;
-            runtime_bindings(&tracks, &layout.resolve(CURRENT.version)?, &modules)?;
-        }
-        Ok(())
-    };
     match args {
         [] => println!("{USAGE}"),
         [cmd] if cmd == "help" || cmd == "--help" => println!("{USAGE}"),
         [cmd] if cmd == "check" => {
             CURRENT.sync_events(true)?;
             layout.check(CURRENT.version)?;
-            check_runtime()?;
         }
         [cmd, label] if cmd == "draft" || cmd == "check" => {
             if label == CURRENT.version {
@@ -762,21 +791,18 @@ pub fn run(args: &[String]) -> Result<()> {
                 }
             } else {
                 layout.check(label)?;
-                if label == CURRENT.version {
-                    check_runtime()?;
-                }
             }
         }
         [cmd, label] if cmd == "freeze" && label == CURRENT.version => {
             ensure_development()?;
             CURRENT.sync_events(true)?;
-            check_runtime()?;
             layout.freeze(label, event_policy()?)?;
         }
         [cmd, to] if cmd == "new" => layout.stage(CURRENT.version, to)?,
         [cmd, from, to] if cmd == "diff" => println!("{}", layout.diff(from, to)?),
         [cmd, labels @ ..] if cmd == "plan" && labels.len() >= 2 => {
             let plan = layout.plan(labels)?;
+            layout.check(labels.last().ok_or("missing destination")?)?;
             println!("{}", serde_json::to_string_pretty(&plan)?);
         }
         _ => return Err(USAGE.into()),
@@ -803,50 +829,59 @@ mod tests {
                 .adapters
                 .insert(adapter.into(), syn::parse_quote!(host::convert));
         }
-        for (label, kind) in [("1.0", "string"), ("1.1", "u32"), ("1.2", "bool")] {
+        for (label, kind) in [("0.5", "string"), ("0.6", "u32"), ("0.7", "bool")] {
             fs::create_dir_all(scratch.package(label))?;
             fs::create_dir_all(scratch.contract(label))?;
             fs::write(
                 scratch.package(label).join("plugin.wit"),
                 format!(
-                    "package pumpkin:plugin@{label}.0; interface chat {{ send: func(value:{kind}); }}"
+                    "package pumpkin:plugin@{label}.0; interface chat {{ send: func(value:{kind}); }} world plugin {{ import chat; }}"
                 ),
             )?;
             for file in ["abi.lock", "abi.prefix"].into_iter().chain(TEMPLATES) {
                 fs::write(scratch.contract(label).join(file), "")?;
             }
         }
-        scratch.freeze("1.0", serde_json::json!({}))?;
-        let first = scratch.contract("1.1").join("migration.json");
+        scratch.freeze("0.5", serde_json::json!({}))?;
+        let first = scratch.contract("0.6").join("migration.json");
         let previous =
-            serde_json::json!({"from":"1.0","rules":{"adapters":{(path):"from_text"}}}).to_string();
+            serde_json::json!({"from":"0.5","rules":{"adapters":{(path):"from_text"}}}).to_string();
         fs::write(&first, &previous)?;
-        scratch.freeze("1.1", serde_json::json!({}))?;
-        let current = scratch.contract("1.2").join("migration.json");
+        scratch.freeze("0.6", serde_json::json!({}))?;
+        let current = scratch.contract("0.7").join("migration.json");
         let mut metadata =
-            serde_json::json!({"from":"1.1","rules":{"adapters":{(path):"from_number"}}});
+            serde_json::json!({"from":"0.6","rules":{"adapters":{(path):"from_number"}}});
         fs::write(&current, metadata.to_string())?;
-        let draft = scratch.draft("1.2")?;
+        let draft = scratch.draft("0.7")?;
         assert!(draft.contains("rules.direct"));
-        assert_eq!(draft, scratch.draft("1.2")?);
+        assert_eq!(draft, scratch.draft("0.7")?);
         assert_eq!(fs::read_to_string(&current)?, metadata.to_string());
         scratch.bindings.adapters.remove("from_number");
-        let incomplete = scratch.draft("1.2")?;
+        let incomplete = scratch.draft("0.7")?;
         assert!(incomplete.contains("missing adapter from_number"));
         assert!(incomplete.contains("rules.direct"));
         scratch
             .bindings
             .adapters
             .insert("from_number".into(), syn::parse_quote!(host::convert));
-        metadata["rules"]["direct"] = serde_json::json!({"1.0":{(path):"direct_text"}});
+        metadata["rules"]["direct"] = serde_json::json!({"0.5":{(path):"direct_text"}});
         fs::write(&current, metadata.to_string())?;
-        scratch.check("1.2")?;
-        let routes = scratch.plan(&["1.1".into(), "1.2".into()])?;
+        let staged = scratch.package("0.7").join("plugin.wit");
+        let original = fs::read_to_string(&staged)?;
+        fs::write(
+            &staged,
+            original.replace("import chat;", "import chat; export start: func();"),
+        )?;
+        assert!(scratch.draft("0.7")?.contains("callback"));
+        assert!(scratch.check("0.7").is_err());
+        fs::write(&staged, original)?;
+        scratch.check("0.7")?;
+        let routes = scratch.plan(&["0.6".into(), "0.7".into()])?;
         assert_eq!(routes[0].adapter.as_deref(), Some("from_number"));
         assert_eq!(fs::read_to_string(first)?, previous);
         scratch.verify()?;
         fs::write(&current, "{")?;
-        assert!(scratch.draft("1.2").is_err());
+        assert!(scratch.draft("0.7").is_err());
         Ok(())
     }
 

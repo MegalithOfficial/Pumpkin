@@ -1,6 +1,7 @@
 """Run with python3 and the wasm32-wasip3 target installed. Builds in a private workspace."""
 
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -37,7 +38,31 @@ def run(work):
     plugins.mkdir(parents=True)
     sdk = work / "crates/pumpkin-plugin-api"
 
+    logging = work / "crates/pumpkin-plugin-host/src/logging.rs"
+    with logging.open("a") as code:
+        code.write("""
+#[api]
+pub enum Action { Read, Skip }
+#[api]
+pub struct Entry { pub id: u32, pub action: Action }
+#[api]
+pub fn round_trip(entries: Vec<Option<Entry>>) -> Vec<Option<Entry>> {
+    entries.into_iter().map(|e| e.map(|mut entry| {
+        entry.id += 1;
+        entry
+    })).collect()
+}
+""")
+    codegen("event-wit-sync")
+
     def guest(name, method):
+        check = """        let value = logging::round_trip(&[None, Some(logging::Entry {
+            id: 41, action: logging::Action::ACTION,
+        })]);
+        assert!(matches!(value.as_slice(), [None, Some(logging::Entry {
+            id: 42, action: logging::Action::ACTION,
+        })]));
+""" if name != "forbiddenprobe" else ""
         (sdk / "tests/fixture/component.rs").write_text("""
 use pumpkin_plugin_api::{Context, Plugin, PluginMetadata, Result, register_plugin, host::logging};
 struct Probe;
@@ -50,13 +75,13 @@ impl Plugin for Probe {
         }
     }
     async fn on_load(&self, _context: Context) -> Result<()> {
-        let limit = pumpkin_plugin_api::server_status::get_max_players();
+CHECK        let limit = pumpkin_plugin_api::server_status::get_max_players();
         logging::METHOD(logging::Level::Info, &format!("NAME limit={limit}"));
         Ok(())
     }
 }
 register_plugin!(Probe);
-""".replace("NAME", name).replace("METHOD", method))
+""".replace("CHECK", check).replace("NAME", name).replace("METHOD", method).replace("ACTION", "Read" if method == "log" else "Inspect"))
         cargo("build", "-p", "pumpkin-plugin-api", "--target", TARGET, "--example", "component_fixture")
         shutil.copy(work / "target" / TARGET / "debug/examples/component_fixture.wasm",
                     plugins / (name + ".wasm"))
@@ -71,6 +96,19 @@ register_plugin!(Probe);
     replace(sdk / "src/lib.rs", "@0.2.1", "@0.3.0")
     replace(sdk / "src/logging.rs", "LogLevel, log}", "LogLevel, write as log}")
     replace(work / "crates/pumpkin-plugin-host/src/logging.rs", "pub fn log(", "pub fn write(")
+    replace(logging, "Action { Read, Skip }", "Action { Skip, Inspect }")
+    adapters = work / "crates/pumpkin-wasm-host/src/runtime/migrations.rs"
+    with adapters.open("a") as code:
+        code.write("""
+use super::v0_2_logging::Action as Old;
+use crate::pumpkin::plugin::logging::Action;
+pub(super) fn upgrade(value: Old) -> Action {
+    match value { Old::Read => Action::Inspect, Old::Skip => Action::Skip }
+}
+pub(super) fn downgrade(value: Action) -> Old {
+    match value { Action::Inspect => Old::Read, Action::Skip => Old::Skip }
+}
+""")
     path = compiler / "contracts/v0_3/migration.json"
     codegen("event-wit-sync")
     draft = subprocess.check_output(
@@ -80,9 +118,22 @@ register_plugin!(Probe);
     assert "pumpkin:plugin/logging/log" in draft, draft
     migration = json.loads(path.read_text())
     migration["rules"]["renames"]["pumpkin:plugin/logging/log"] = "pumpkin:plugin/logging/write"
+    assert "to_current" in draft and "to_legacy" in draft, draft
+    migration["rules"]["type_adapters"] = {
+        "pumpkin:plugin/logging/type:action": {
+            "to_current": "upgrade", "to_legacy": "downgrade",
+        },
+    }
     path.write_text(json.dumps(migration))
     codegen("api", "check")
     guest("newprobe", "write")
+    # All imports and exports must claim the same old version. Otherwise
+    # the mixed-version guard would reject the guest before linking.
+    guest("forbiddenprobe", "write")
+    probe = plugins / "forbiddenprobe.wasm"
+    data = probe.read_bytes()
+    assert b"pumpkin:plugin/logging@0.3.0" in data
+    probe.write_bytes(re.sub(rb"(pumpkin:plugin/[a-z0-9-]+)@0\.3\.0", rb"\1@0.2.1", data))
     cargo("build", "-p", "pumpkin")
     (server / "pumpkin.toml").write_text(
         '[networking.java]\naddress="127.0.0.1:0"\n[networking.bedrock]\nenabled=false\n'
@@ -104,6 +155,8 @@ register_plugin!(Probe);
                 child.kill()
     text = log.read_text()
     assert child.returncode == 0 and "Plugins (2)" in text, text
+    assert "forbiddenprobe limit=" not in text and "forbiddenprobe" in text, text
+    assert "mixed plugin versions" not in text and "pumpkin:plugin/logging@0.2.1" in text, text
     assert "oldprobe limit=" in text and "newprobe limit=" in text, text
 
 

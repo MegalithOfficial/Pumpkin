@@ -21,7 +21,7 @@ impl RustBindings {
             .ok_or_else(|| format!("missing Rust binding for {target}"))
     }
 
-    fn adapter(&self, source: &str, name: &str) -> Result<&syn::Path, String> {
+    pub(super) fn adapter(&self, source: &str, name: &str) -> Result<&syn::Path, String> {
         self.adapters
             .get(name)
             .ok_or_else(|| format!("{source}: missing adapter {name}"))
@@ -35,6 +35,9 @@ impl RustBindings {
     }
 
     pub(crate) fn check_migration(&self, route: &Route) -> Result<(), String> {
+        for conversion in route.inputs.values().chain(&route.output) {
+            conversion.validate(self)?;
+        }
         if let Some(name) = &route.adapter {
             self.adapter(&route.source, name)?;
             if route.args.last() == Some(&Argument::Target) {
@@ -53,6 +56,9 @@ impl RustBindings {
     /// Generate a call with each original argument consumed once. The caller
     /// owns the surrounding async context and host resource handling.
     pub fn call(&self, route: &Route, inputs: &[TokenStream]) -> Result<TokenStream, String> {
+        if !route.inputs.is_empty() || route.output.is_some() {
+            return Err("type adapters require historical wire bindings".into());
+        }
         if route.receiver.is_some() {
             return Err("resource migration requires a validated host receiver".into());
         }

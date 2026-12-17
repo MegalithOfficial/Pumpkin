@@ -32,10 +32,12 @@ pub(crate) fn emit(
     namespace: &Resolve,
     modules: &[Interface],
     routes: &[Route],
+    bindings: &super::RustBindings,
 ) -> Result<TokenStream, String> {
     let mut markers = TokenStream::new();
     let mut groups = BTreeMap::<_, TokenStream>::new();
     for route in routes {
+        bindings.check_migration(route)?;
         let Some(receiver) = &route.receiver else {
             continue;
         };
@@ -93,13 +95,12 @@ pub(crate) fn emit(
         )?);
     }
     let groups = groups.into_values();
-    let wrappers = super::tracks::wrappers(
-        old,
-        current,
-        Some(namespace),
-        routes,
-        &super::RustBindings::default(),
-    )?;
+    let mut defs = BTreeMap::new();
+    let wrappers =
+        super::tracks::wrappers(old, current, Some(namespace), routes, bindings, &mut defs)?;
+    if !defs.is_empty() {
+        return Err("changed wire types require a separate version track".into());
+    }
     Ok(quote! { #markers #(#groups)* #wrappers })
 }
 
@@ -118,7 +119,7 @@ fn method(
             old,
             interface_fn(old, owner, legacy)?,
             handle,
-            quote!(migrations::#adapter),
+            quote!(super::migrations::#adapter),
             legacy,
             true,
         );
@@ -267,14 +268,18 @@ pub(super) fn wire_type(resolve: &Resolve, ty: Type) -> Result<TokenStream, Stri
     }
 }
 
-fn result_type(resolve: &Resolve, ty: Option<Type>) -> Result<TokenStream, String> {
+pub(super) fn result_type(resolve: &Resolve, ty: Option<Type>) -> Result<TokenStream, String> {
     ty.map(|t| wire_type(resolve, t))
         .unwrap_or_else(|| Ok(quote!(())))
 }
 
 // A rejected receiver still transfers all owned guest inputs. Never delete
 // borrowed handles, and fail closed for containers with no cleanup strategy.
-fn discard(resolve: &Resolve, ty: Type, value: TokenStream) -> Result<TokenStream, String> {
+pub(super) fn discard(
+    resolve: &Resolve,
+    ty: Type,
+    value: TokenStream,
+) -> Result<TokenStream, String> {
     let Type::Id(id) = ty else {
         return Ok(TokenStream::new());
     };

@@ -1,21 +1,42 @@
-//! Reuse current Wasmtime host traits under frozen import names. Only changed
-//! operations need their own typed registration.
+//! Register only the imports declared by each historical world. Unchanged
+//! interfaces can delegate their entire registration to current bindgen.
 use super::{
     Argument, Route, RustBindings, legacy::wire_type, schema::schema, services::interface_fn,
 };
-use heck::ToSnakeCase;
+use heck::{ToSnakeCase, ToUpperCamelCase};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
-use wit_parser::{Resolve, WorldItem};
+use wit_parser::{Resolve, TypeDefKind, WorldItem};
 
 pub(crate) fn imports(
     old: &Resolve,
     current: &Resolve,
     routes: &[Route],
     bindings: &RustBindings,
+    defs: &mut super::types::Definitions,
 ) -> Result<TokenStream, String> {
     let before = schema(old)?;
     let after = schema(current)?;
+    for route in routes {
+        bindings.check_migration(route)?;
+        if route.callback && !unchanged(route) {
+            return Err(format!(
+                "{}: callback adapters are not supported",
+                route.source
+            ));
+        }
+        if route.receiver.is_none() && route.adapter.is_some() && !route.callback {
+            let (owner, name) = route
+                .source
+                .rsplit_once('/')
+                .ok_or("invalid adapter source")?;
+            let f = interface_fn(old, owner, name)?;
+            for ty in f.params.iter().map(|p| p.ty).chain(f.result) {
+                super::services::retained(old, ty, &before, &after)
+                    .map_err(|e| format!("{}: {e}", route.source))?;
+            }
+        }
+    }
     for (path, signature) in &after.operations {
         if signature.callback
             && before
@@ -49,54 +70,98 @@ pub(crate) fn imports(
         let Some(owner) = name.strip_prefix("pumpkin:plugin/") else {
             continue;
         };
-        let module = format_ident!(
-            "{}",
-            owner
-                .split('@')
-                .next()
-                .ok_or("missing interface name")?
-                .to_snake_case()
-        );
+        let short = owner.split('@').next().ok_or("missing interface name")?;
+        let owner = format!("pumpkin:plugin/{short}");
+        let module = format_ident!("{}", short.to_snake_case());
         let iface = &old.interfaces[*id];
-        if iface.functions.is_empty()
-            && !iface
-                .types
-                .values()
-                .any(|id| matches!(old.types[*id].kind, wit_parser::TypeDefKind::Resource))
+        let next = super::services::interface(current, &owner)?;
+        let prefix = format!("{owner}/");
+        let members = routes
+            .iter()
+            .filter(|route| route.source.starts_with(&prefix));
+        // Reuse bindgen only when it cannot expose a newer member or bypass
+        // a migration. Otherwise register exactly the historical surface.
+        if iface.functions.keys().eq(next.functions.keys())
+            && iface.types.keys().eq(next.types.keys())
+            && members.clone().all(unchanged)
+            && members.clone().count() == iface.functions.len()
         {
+            if !iface.functions.is_empty()
+                || iface
+                    .types
+                    .values()
+                    .any(|id| matches!(old.types[*id].kind, TypeDefKind::Resource))
+            {
+                code.extend(quote!{
+                    crate::pumpkin::plugin::#module::add_to_linker_instance::<_,wasmtime::component::HasSelf<_>>(
+                        &mut linker.instance(#name)?, |state| state
+                    )?;
+                });
+            }
             continue;
         }
-        code.extend(quote!{
-            crate::pumpkin::plugin::#module::add_to_linker_instance::<_,wasmtime::component::HasSelf<_>>(
-                &mut linker.instance(#name)?, |state| state
-            )?;
-        });
+        for (resource, id) in &iface.types {
+            if !matches!(old.types[*id].kind, TypeDefKind::Resource) {
+                continue;
+            }
+            let path = format!("{owner}/type:{resource}");
+            if members.clone().any(|r| {
+                r.receiver
+                    .as_ref()
+                    .is_some_and(|v| v.resource == path && v.getter.is_some())
+            }) {
+                continue;
+            }
+            if !next
+                .types
+                .get(resource)
+                .is_some_and(|id| matches!(current.types[*id].kind, TypeDefKind::Resource))
+            {
+                return Err(format!("{path}: missing retained resource"));
+            }
+            let marker = format_ident!("{}", resource.to_upper_camel_case());
+            let host = format_ident!("Host{}", marker);
+            code.extend(quote!{
+                linker.instance(#name)?.resource(#resource,
+                    wasmtime::component::ResourceType::host::<crate::pumpkin::plugin::#module::#marker>(),
+                    |mut caller,rep| crate::pumpkin::plugin::#module::#host::drop(
+                        caller.data_mut(),wasmtime::component::Resource::new_own(rep)
+                    ))?;
+            });
+        }
+        code.extend(wrappers(old, current, None, members, bindings, defs)?);
     }
-    code.extend(wrappers(old, current, None, routes, bindings)?);
     Ok(code)
 }
 
-pub(super) fn wrappers(
+pub(crate) fn unchanged(route: &Route) -> bool {
+    route.source == route.target
+        && route.receiver.is_none()
+        && route.inputs.is_empty()
+        && route.output.is_none()
+        && route.adapter.is_none()
+        && route.args.iter().all(|a| matches!(a, Argument::Input(_)))
+}
+
+pub(super) fn wrappers<'a>(
     old: &Resolve,
     current: &Resolve,
     patch: Option<&Resolve>,
-    routes: &[Route],
+    routes: impl IntoIterator<Item = &'a Route>,
     bindings: &RustBindings,
+    defs: &mut super::types::Definitions,
 ) -> Result<TokenStream, String> {
     let mut code = TokenStream::new();
     for route in routes {
         if route.receiver.is_some() {
             continue;
         }
-        if route.source == route.target
-            && route.adapter.is_none()
-            && route.args.iter().all(|a| matches!(a, Argument::Input(_)))
-        {
+        if patch.is_some() && unchanged(route) {
             continue;
         }
-        if route.callback || route.adapter.is_some() {
+        if route.callback {
             return Err(format!(
-                "{}: unsupported cross-version callback or custom binding",
+                "{}: unsupported cross-version callback",
                 route.source
             ));
         }
@@ -118,23 +183,27 @@ pub(super) fn wrappers(
                 .ok_or("missing target module")?
                 .to_snake_case()
         );
-        let target_fn = interface_fn(current, target, method)?;
-        let method = if matches!(target_fn.kind, wit_parser::FunctionKind::Constructor(_)) {
-            format_ident!("new")
-        } else {
-            format_ident!("{}", target_fn.item_name().to_snake_case())
-        };
         let params = (0..f.params.len())
             .map(|i| format_ident!("arg_{i}"))
             .collect::<Vec<_>>();
-        let types = f
-            .params
-            .iter()
-            .map(|p| wire_type(old, p.ty))
-            .collect::<Result<Vec<_>, _>>()?;
-        let inputs = params.iter().map(|p| quote!(#p)).collect::<Vec<_>>();
+        let mut types = Vec::new();
+        let mut inputs = Vec::new();
+        for (index, (p, arg)) in f.params.iter().zip(&params).enumerate() {
+            let (ty, input) = if let Some(conv) = route.inputs.get(&index) {
+                conv.emit(old, true, quote!(#arg), bindings, defs)?
+            } else {
+                (wire_type(old, p.ty)?, quote!(#arg))
+            };
+            types.push(ty);
+            inputs.push(input);
+        }
         let args = bindings.arguments(route, &inputs)?;
-        let map = f.result.is_some().then(|| quote!(.map(|value|(value,))));
+        let map = if let Some(conv) = &route.output {
+            let (_, output) = conv.emit(old, false, quote!(value), bindings, defs)?;
+            Some(quote!(.map(|value|(#output,))))
+        } else {
+            f.result.is_some().then(|| quote!(.map(|value|(value,))))
+        };
         let resource = f
             .kind
             .resource()
@@ -148,21 +217,59 @@ pub(super) fn wrappers(
         );
         let host = quote!(crate::pumpkin::plugin::#module::#host);
         let tuple = quote!((#(#params,)*):(#(#types,)*));
-        let registration = if f.kind.is_async() {
-            quote!(func_wrap_concurrent(#name,|accessor,#tuple|Box::pin(async move {
-                <wasmtime::component::HasSelf<PluginHostState> as #host<PluginHostState>>::#method(accessor,#(#args,)*).await #map
-            })))
+        let call = if let Some(adapter) = &route.adapter {
+            let path = bindings.adapter(&route.source, adapter)?;
+            let ret = super::legacy::result_type(old, f.result)?;
+            let mut validate = TokenStream::new();
+            if matches!(
+                f.kind,
+                wit_parser::FunctionKind::Method(_) | wit_parser::FunctionKind::AsyncMethod(_)
+            ) {
+                let mut cleanup = TokenStream::new();
+                for (p, arg) in f.params.iter().zip(&params).skip(1) {
+                    cleanup.extend(super::legacy::discard(old, p.ty, quote!(#arg))?);
+                }
+                let check = if f.kind.is_async() {
+                    if !cleanup.is_empty() {
+                        cleanup =
+                            quote!(accessor.with(|mut host|{let state=host.get(); #cleanup}););
+                    }
+                    quote!(accessor.with(|mut host| host.get().get(&arg_0).map(|_| ())))
+                } else {
+                    if !cleanup.is_empty() {
+                        cleanup = quote!(let state=caller.data_mut(); #cleanup);
+                    }
+                    quote!(caller.data().get(&arg_0))
+                };
+                validate = quote!(if let Err(error)=#check { #cleanup return Err(error); });
+            }
+            let call = if f.kind.is_async() {
+                quote!(#path(accessor,#(#args,)*).await)
+            } else {
+                quote!(#path(caller.data_mut(),#(#args,)*))
+            };
+            quote!({#validate let result:wasmtime::Result<#ret>=#call; result})
         } else {
-            quote!(func_wrap(#name,|mut caller,#tuple|#host::#method(caller.data_mut(),#(#args,)*) #map))
+            super::legacy::binding(current, target)?;
+            let target_fn = interface_fn(current, target, method)?;
+            let method = if matches!(target_fn.kind, wit_parser::FunctionKind::Constructor(_)) {
+                format_ident!("new")
+            } else {
+                format_ident!("{}", target_fn.item_name().to_snake_case())
+            };
+
+            if f.kind.is_async() {
+                quote!(<wasmtime::component::HasSelf<PluginHostState> as #host<PluginHostState>>::#method(accessor,#(#args,)*).await)
+            } else {
+                quote!(#host::#method(caller.data_mut(),#(#args,)*))
+            }
         };
-        if interface_fn(current, owner, name).is_ok() {
-            code.extend(quote! {
-                linker.allow_shadowing(true).instance(#instance)?.#registration?;
-                linker.allow_shadowing(false);
-            });
+        let registration = if f.kind.is_async() {
+            quote!(func_wrap_concurrent(#name,|accessor,#tuple|Box::pin(async move { #call #map })))
         } else {
-            code.extend(quote!(linker.instance(#instance)?.#registration?;));
-        }
+            quote!(func_wrap(#name,|mut caller,#tuple| #call #map))
+        };
+        code.extend(quote!(linker.instance(#instance)?.#registration?;));
     }
     Ok(code)
 }

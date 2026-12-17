@@ -3,6 +3,8 @@
 mod emit;
 pub(crate) mod legacy;
 mod schema;
+pub(crate) mod types;
+pub use types::TypeAdapter;
 pub(crate) mod services;
 pub(crate) mod tracks;
 pub use emit::{RustBindings, assignments};
@@ -21,6 +23,8 @@ pub struct Rules {
     /// Original version and operation path to a typed historical-to-current adapter.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub direct: BTreeMap<String, BTreeMap<String, String>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub type_adapters: BTreeMap<String, TypeAdapter>,
     pub renames: BTreeMap<String, String>,
     pub defaults: BTreeMap<String, Value>,
     pub adapters: BTreeMap<String, String>,
@@ -48,6 +52,10 @@ pub struct Route {
     pub receiver: Option<Receiver>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     enum_params: BTreeMap<usize, String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    inputs: BTreeMap<usize, types::Conversion>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    output: Option<types::Conversion>,
 }
 
 /// Return the changed declarations and all operations affected indirectly.
@@ -282,6 +290,28 @@ fn compose(
     hop: &Route,
     direct: &mut BTreeMap<&String, &String>,
 ) -> Result<(), String> {
+    if !hop.inputs.is_empty() || hop.output.is_some() {
+        if route.adapter.is_some()
+            || route.receiver.is_some()
+            || route.output.is_some()
+            || !route.inputs.is_empty()
+            || route.args.iter().any(|a| !matches!(a, Argument::Input(_)))
+        {
+            return Err(format!(
+                "{}: cannot compose type adapters across incompatible changes",
+                route.source
+            ));
+        }
+        route.inputs.clone_from(&hop.inputs);
+        route.output.clone_from(&hop.output);
+    } else if (!route.inputs.is_empty() || route.output.is_some())
+        && (hop.adapter.is_some() || hop.receiver.is_some())
+    {
+        return Err(format!(
+            "{}: cannot compose type and operation adapters",
+            route.source
+        ));
+    }
     let additions = hop
         .args
         .iter()
@@ -349,6 +379,13 @@ fn adjacent(
             issues.insert(format!("unknown migration source {key}"));
         }
     }
+    let mut conversions = types::Planner {
+        resolve,
+        old,
+        new,
+        rules: &rules.type_adapters,
+        used: BTreeSet::new(),
+    };
     let mut targets = BTreeSet::new();
     let mut defaults = BTreeSet::new();
     let mut routes = Vec::new();
@@ -376,8 +413,22 @@ fn adjacent(
             callback: sig.callback,
             receiver: None,
             enum_params: BTreeMap::new(),
+            inputs: BTreeMap::new(),
+            output: None,
         };
         let current = new.operations.get(target);
+        // The runtime can relabel an export, but it cannot rewrite a guest
+        // callback ABI. A host-side Rust function cannot supply that export.
+        if sig.callback
+            && (target != path
+                || route.adapter.is_some()
+                || current.is_none_or(|c| sig.change(c).is_some()))
+        {
+            issues.insert(format!(
+                "{path}: callback signature changes are unsupported"
+            ));
+            continue;
+        }
         if let Some(adapter) = &route.adapter
             && syn::parse_str::<syn::Ident>(adapter).is_err()
         {
@@ -415,12 +466,36 @@ fn adjacent(
                         "{path} -> {target} requires an adapter to validate the borrowed receiver"
                     ));
                 } else if sig.callback
-                    || !c.params.starts_with(&sig.params)
-                    || sig.result != c.result
+                    || c.params.len() < sig.params.len()
+                    || sig.params.iter().zip(&c.params).any(|(a, b)| a.0 != b.0)
+                    || sig.result.is_some() != c.result.is_some()
                     || !sig.same_kind(c)
                 {
                     issues.insert(format!("{path} requires an adapter: {reason}"));
                 } else {
+                    for (i, ((name, a), (_, b))) in sig.params.iter().zip(&c.params).enumerate() {
+                        if a != b {
+                            match conversions.convert(a, b, true) {
+                                Ok(conv) => {
+                                    route.inputs.insert(i, conv);
+                                }
+                                Err(e) => {
+                                    issues
+                                        .insert(format!("{path}/{name} requires an adapter: {e}"));
+                                }
+                            }
+                        }
+                    }
+                    if let (Some(a), Some(b)) = (&sig.result, &c.result)
+                        && a != b
+                    {
+                        match conversions.convert(a, b, false) {
+                            Ok(conv) => route.output = Some(conv),
+                            Err(e) => {
+                                issues.insert(format!("{path} requires an adapter: {e}"));
+                            }
+                        }
+                    }
                     for (name, ty) in &c.params[sig.params.len()..] {
                         let key = format!("{path}/{name}");
                         defaults.insert(key.clone());
@@ -443,6 +518,18 @@ fn adjacent(
             issues.insert(format!("{path} was removed without an adapter"));
         }
         routes.push(route);
+    }
+    for (path, rule) in &rules.type_adapters {
+        if rule.to_current.is_none() && rule.to_legacy.is_none() {
+            issues.insert(format!("{path}: empty type adapter"));
+        }
+        for (input, name) in [(true, &rule.to_current), (false, &rule.to_legacy)] {
+            if let Some(name) = name
+                && !conversions.used.contains(&(path.clone(), input))
+            {
+                issues.insert(format!("{path}: unused type adapter {name}"));
+            }
+        }
     }
     for unused in rules.defaults.keys().filter(|key| !defaults.contains(*key)) {
         issues.insert(format!("unused migration default {unused}"));
