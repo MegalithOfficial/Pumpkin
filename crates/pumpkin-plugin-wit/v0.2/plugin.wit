@@ -27,8 +27,6 @@ world plugin {
     import command;
     /// Provides the plugin execution context.
     import context;
-    /// Provides task scheduling for delayed or repeating logic.
-    import scheduler;
     /// Provides world information and block manipulation.
     import %world;
     /// Provides entity types and manipulation.
@@ -60,6 +58,7 @@ world plugin {
     import operators;
     import permission;
     import recipe;
+    import scheduler;
     import server-control;
     import server-status;
     import uuid;

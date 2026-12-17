@@ -1,4 +1,10 @@
 (component
+  (import "pumpkin:plugin/scheduler@0.2.0" (instance
+    (export "schedule-delayed-task"
+      (func (param "handler-id" u32) (param "delay-ticks" u64) (result u32)))
+    (export "schedule-repeating-task"
+      (func (param "handler-id" u32) (param "delay-ticks" u64) (param "period-ticks" u64) (result u32)))
+    (export "cancel-task" (func (param "task-id" u32)))))
   (import "pumpkin:plugin/ipc@0.2.0" (instance
     (export "send-ipc-message"
       (func async (param "recipient" string) (param "message" (list u8))

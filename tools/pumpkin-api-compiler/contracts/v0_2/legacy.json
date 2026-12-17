@@ -54,7 +54,10 @@
       "pumpkin:plugin/ipc/send-ipc-message": "pumpkin:plugin/ipc/send",
       "pumpkin:plugin/server/[method]server.set-difficulty": "pumpkin:plugin/server-control/set-difficulty",
       "pumpkin:plugin/server/[method]server.get-default-gamemode": "pumpkin:plugin/server-status/get-default-game-mode",
-      "pumpkin:plugin/server/[method]server.set-default-gamemode": "pumpkin:plugin/server-control/set-default-game-mode"
+      "pumpkin:plugin/server/[method]server.set-default-gamemode": "pumpkin:plugin/server-control/set-default-game-mode",
+      "pumpkin:plugin/scheduler/schedule-delayed-task": "pumpkin:plugin/scheduler/after",
+      "pumpkin:plugin/scheduler/schedule-repeating-task": "pumpkin:plugin/scheduler/every",
+      "pumpkin:plugin/scheduler/cancel-task": "pumpkin:plugin/scheduler/cancel"
     }
   }
 }

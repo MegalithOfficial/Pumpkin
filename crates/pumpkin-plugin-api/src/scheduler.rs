@@ -116,7 +116,7 @@ where
 {
     let handler: DelayedHandler = Box::new(move |server| Box::pin(handler(server)));
     let id = TASK_HANDLERS.register(Arc::new(TaskHandler::Delayed(Mutex::new(Some(handler)))));
-    let task_id = scheduler::schedule_delayed_task(id, delay_ticks);
+    let task_id = scheduler::after(id, delay_ticks);
     TASK_IDS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -150,7 +150,7 @@ where
 {
     let handler: RepeatingHandler = Box::new(move |server| Box::pin(handler(server)));
     let id = TASK_HANDLERS.register(Arc::new(TaskHandler::Repeating(handler)));
-    let task_id = scheduler::schedule_repeating_task(id, delay_ticks, period_ticks);
+    let task_id = scheduler::every(id, delay_ticks, period_ticks);
     TASK_IDS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -163,7 +163,7 @@ where
 /// This stops future runs only; a run that is already suspended keeps going until it finishes or
 /// the host cancels it
 pub fn cancel_task(task_id: u32) {
-    scheduler::cancel_task(task_id);
+    scheduler::cancel(task_id);
     let handler_id = TASK_IDS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)

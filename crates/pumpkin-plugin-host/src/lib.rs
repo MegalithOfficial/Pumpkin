@@ -11,6 +11,7 @@ pub mod logging;
 pub mod operators;
 pub mod permission;
 pub mod recipe;
+pub mod scheduler;
 pub mod server_control;
 pub mod server_status;
 pub mod uuid;
@@ -22,6 +23,7 @@ pub type HostResult<T> = Result<T, &'static str>;
 pub struct HostContext<'a> {
     pub server: Option<&'a Arc<Server>>,
     pub name: Option<&'a str>,
+    pub task_owner: Option<std::sync::Weak<dyn scheduler::TaskOwner>>,
     pub permissions: &'a [String],
 }
 

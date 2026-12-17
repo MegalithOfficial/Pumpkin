@@ -173,8 +173,8 @@ fn component_declares_the_mixed_v0_2_world() {
     assert!(is_async(&ipc, "send"), "send should be an async import");
     let scheduler = instance_funcs(&engine, &component, SCHEDULER_INSTANCE, true);
     assert!(
-        !is_async(&scheduler, "cancel-task"),
-        "cancel-task should be a synchronous import"
+        !is_async(&scheduler, "cancel"),
+        "cancel should be a synchronous import"
     );
 }
 
@@ -204,11 +204,11 @@ async fn instantiate(
     linker
         .instance(SCHEDULER_INSTANCE)
         .expect("failed to define the scheduler import instance")
-        .func_wrap("cancel-task", |store, (_task,): (u32,)| {
+        .func_wrap("cancel", |store, (_task,): (u32,)| {
             store.data().cancelled_tasks.fetch_add(1, Ordering::SeqCst);
             Ok(())
         })
-        .expect("failed to define cancel-task");
+        .expect("failed to define cancel");
 
     // The reply is produced only after the test releases the host side, so the guest has to
     // suspend at its await and resume when the host completes the import
@@ -459,26 +459,23 @@ fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
         .expect("command permission");
     let mut scheduler = linker.instance(SCHEDULER_INSTANCE).expect("scheduler");
     scheduler
-        .func_wrap("schedule-delayed-task", |store, (id, delay): (u32, u64)| {
+        .func_wrap("after", |store, (id, delay): (u32, u64)| {
             assert_eq!(delay, 20);
             store.data().ids.lock().expect("ids").insert("task", id);
             Ok((400 + id,))
         })
         .expect("schedule task");
     scheduler
-        .func_wrap(
-            "schedule-repeating-task",
-            |store, (id, delay, period): (u32, u64, u64)| {
-                assert_eq!((delay, period), (20, 40));
-                store
-                    .data()
-                    .ids
-                    .lock()
-                    .expect("ids")
-                    .insert("repeating", id);
-                Ok((400 + id,))
-            },
-        )
+        .func_wrap("every", |store, (id, delay, period): (u32, u64, u64)| {
+            assert_eq!((delay, period), (20, 40));
+            store
+                .data()
+                .ids
+                .lock()
+                .expect("ids")
+                .insert("repeating", id);
+            Ok((400 + id,))
+        })
         .expect("schedule repeating task");
     let mut server = interface!("server", "server" => ServerResource);
     server

@@ -1,3 +1,4 @@
+use pumpkin_plugin_host::scheduler::TaskOwner;
 use std::{
     future::Future,
     sync::{Arc, Weak},
@@ -143,6 +144,7 @@ pub struct PluginHostState {
 
 /// Only owned values can cross the blocking task boundary.
 pub(crate) struct ApiSnapshot {
+    task_owner: Option<Weak<dyn TaskOwner>>,
     server: Option<Arc<Server>>,
     name: Option<String>,
     permissions: Arc<[String]>,
@@ -151,6 +153,7 @@ pub(crate) struct ApiSnapshot {
 impl ApiSnapshot {
     pub(crate) fn context(&self) -> HostContext<'_> {
         HostContext {
+            task_owner: self.task_owner.clone(),
             server: self.server.as_ref(),
             name: self.name.as_deref(),
             permissions: &self.permissions,
@@ -165,8 +168,15 @@ impl Default for PluginHostState {
 }
 
 impl PluginHostState {
+    fn task_owner(&self) -> Option<Weak<dyn TaskOwner>> {
+        self.plugin
+            .clone()
+            .map(|plugin| plugin as Weak<dyn TaskOwner>)
+    }
+
     pub(crate) fn api_context(&self) -> HostContext<'_> {
         HostContext {
+            task_owner: self.task_owner(),
             server: self.server.as_ref(),
             name: self.name.as_deref(),
             permissions: &self.permissions,
@@ -175,6 +185,7 @@ impl PluginHostState {
 
     pub(crate) fn api_snapshot(&self) -> ApiSnapshot {
         ApiSnapshot {
+            task_owner: self.task_owner(),
             server: self.server.clone(),
             name: self.name.clone(),
             permissions: self.permissions.clone(),

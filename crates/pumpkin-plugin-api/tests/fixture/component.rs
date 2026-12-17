@@ -84,13 +84,13 @@ impl AiGoal for NotDisplay {
     }
 
     async fn start(&self, _server: Server, _entity: Entity) {
-        scheduler::cancel_task(101);
+        scheduler::cancel(101);
     }
     async fn tick(&self, _server: Server, _entity: Entity) {
-        scheduler::cancel_task(102);
+        scheduler::cancel(102);
     }
     async fn stop(&self, _server: Server, _entity: Entity) {
-        scheduler::cancel_task(103);
+        scheduler::cancel(103);
     }
 }
 
@@ -184,7 +184,7 @@ impl Plugin for Fixture {
     }
 
     async fn on_unload(&self, _context: Context) -> Result<()> {
-        scheduler::cancel_task(77);
+        scheduler::cancel(77);
         Ok(())
     }
 
@@ -263,8 +263,8 @@ impl Plugin for Fixture {
             check_cancelled_tasks()?;
             return Ok(b"helpers passed".to_vec());
         }
-        // cancel_task is a synchronous import; the send is an async one and has to be awaited
-        scheduler::cancel_task(0);
+        // The cancellation import is synchronous. Sending a message can suspend.
+        scheduler::cancel(0);
         ipc::send(sender, message)
             .await
             .map_err(|()| "ipc send failed".to_string())?

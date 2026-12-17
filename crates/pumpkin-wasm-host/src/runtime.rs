@@ -572,7 +572,8 @@ pub async fn on_unload(
         .await?;
 
     if let Some(plugin) = loaded_plugin {
-        plugin.task_scheduler.disable_plugin(&plugin);
+        let owner = Arc::downgrade(&plugin);
+        plugin.task_scheduler.disable_plugin(owner);
     }
 
     let plugin_instance = wasm_plugin.plugin_instance.clone();

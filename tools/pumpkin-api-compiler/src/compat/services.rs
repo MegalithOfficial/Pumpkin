@@ -271,10 +271,12 @@ fn released_services_match_the_development_package() -> Result<(), Box<dyn std::
     new.push_dir(crate::CURRENT.wit_dir().with_file_name("v0.2"))?;
     let migration: crate::versions::Migration = serde_json::from_str(&rules)?;
     let routes = super::plan(&[&old, &new], &[migration.rules])?;
-    let mut functions = routes.iter().filter(|r| r.receiver.is_none());
-    let send = functions.next().ok_or("missing released IPC import")?;
-    assert_eq!(send.source, "pumpkin:plugin/ipc/send-ipc-message");
-    assert_eq!(send.target, "pumpkin:plugin/ipc/send");
-    assert!(functions.next().is_none());
+    assert!(
+        routes
+            .iter()
+            .any(|r| r.source == "pumpkin:plugin/ipc/send-ipc-message"
+                && r.target == "pumpkin:plugin/ipc/send"
+                && r.receiver.is_none())
+    );
     Ok(())
 }

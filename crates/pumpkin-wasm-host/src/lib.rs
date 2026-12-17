@@ -125,7 +125,7 @@ impl WasmPluginLoader {
         Self {
             verify_signatures,
             legacy_sync_reentry: LegacySyncReentry::new(),
-            task_scheduler: Arc::new(TaskScheduler::new()),
+            task_scheduler: Arc::new(TaskScheduler::default()),
         }
     }
 
@@ -134,7 +134,7 @@ impl WasmPluginLoader {
     pub fn native_wit_loader(&self) -> NativeWitPluginLoader {
         NativeWitPluginLoader {
             legacy_sync_reentry: self.legacy_sync_reentry.clone(),
-            task_scheduler: Arc::new(TaskScheduler::new()),
+            task_scheduler: Arc::new(TaskScheduler::default()),
         }
     }
 }
@@ -225,7 +225,7 @@ impl PluginLoader for NativeWitPluginLoader {
     }
 
     fn on_tick(&self, server: &Arc<Server>) {
-        scheduler::tick(&self.task_scheduler, server);
+        self.task_scheduler.tick(server);
     }
 
     fn binding_language(&self, data: &(dyn Any + Send + Sync)) -> Option<String> {
@@ -291,7 +291,7 @@ impl PluginLoader for WasmPluginLoader {
     }
 
     fn on_tick(&self, server: &Arc<Server>) {
-        scheduler::tick(&self.task_scheduler, server);
+        self.task_scheduler.tick(server);
     }
 
     fn binding_language(&self, data: &(dyn Any + Send + Sync)) -> Option<String> {
