@@ -572,6 +572,7 @@ fn nested_enum_requires_only_the_directions_used_by_the_guest() -> Result<(), St
         TypeAdapter {
             to_current: Some("upgrade".into()),
             to_legacy: None,
+            ..Default::default()
         },
     );
     let pair = [fixture(2, "read", "")?, fixture(3, "inspect", "")?];
@@ -638,5 +639,119 @@ fn moved_function_keeps_the_identity_of_an_imported_alias() -> Result<(), String
     );
     let routes = plan(&[&old, &new], &[rules])?;
     assert_eq!(routes[0].args, [Argument::Input(0)]);
+    Ok(())
+}
+
+#[test]
+fn creates_may_default_but_updates_must_preserve_hidden_fields() -> Result<(), String> {
+    let fixture = |version, extra: &str| {
+        contract(
+            version,
+            &format!(
+                "interface data {{
+        record entry {{ id: u32, {extra} }}
+        read: func() -> entry;
+        insert: func(value: entry);
+        update: func(value: option<entry>);
+    }}"
+            ),
+        )
+    };
+    let old = fixture(2, "")?;
+    let new = fixture(3, "revision: u8")?;
+    let versions = [&old, &new];
+    let mut rules = Rules::default();
+    let op = "fixture:api/data/update";
+    let field = "fixture:api/data/type:entry/revision";
+    let run = |rules: &Rules| plan(&versions, std::slice::from_ref(rules));
+    rules.creates.insert("fixture:api/data/insert".into());
+    rules.defaults.insert(field.into(), json!(256));
+    let error = run(&rules).unwrap_err();
+    assert!(error.contains("valid explicit default") && error.contains("update adapter"));
+    rules.defaults.insert(field.into(), json!(1));
+    assert!(run(&rules).unwrap_err().contains(op));
+    rules.adapters.insert(op.into(), "merge_existing".into());
+    let routes = run(&rules)?;
+    assert_eq!(routes.len(), 3);
+    rules.adapters.clear();
+    rules.type_adapters.insert(
+        "fixture:api/data/type:entry".into(),
+        TypeAdapter {
+            to_current: Some("new_entry".into()),
+            ..Default::default()
+        },
+    );
+    rules.defaults.clear();
+    assert!(run(&rules).unwrap_err().contains("update adapter"));
+    Ok(())
+}
+
+#[test]
+fn reject_lossy_or_ambiguous_fields_and_stale_rules() -> Result<(), String> {
+    let old = contract(
+        2,
+        "interface data { record entry { id: u32, label: u32 } put: func(value: entry); }",
+    )?;
+    let new = contract(
+        3,
+        "interface data { record entry { label: u32 } put: func(value: entry); }",
+    )?;
+    for (fields, diagnostic) in [
+        (json!({"id":{"rename":"label"}}), "duplicate destination"),
+        (
+            json!({"id":{"remove":true,"to_current":"drop_id"}}),
+            "conflicting",
+        ),
+        (
+            json!({"id":{"remove":true},"gone":{"remove":true}}),
+            "unused field",
+        ),
+        (
+            json!({"label":{"rename":"name"}}),
+            "declare rename or remove",
+        ),
+    ] {
+        let rule = serde_json::from_value(
+            json!({"type_adapters":{"fixture:api/data/type:entry":{"fields":fields}}}),
+        )
+        .map_err(|e| e.to_string())?;
+        let error = plan(&[&old, &new], &[rule]).unwrap_err();
+        assert!(error.contains(diagnostic), "{error}");
+    }
+    Ok(())
+}
+
+#[test]
+fn opaque_converters_cannot_hide_updates_through_aliases() -> Result<(), String> {
+    let fixture = |version, extra: &str| {
+        contract(
+            version,
+            &format!(
+                "interface data {{
+        record entry {{ id: u32, {extra} }}
+        type entries = list<entry>;
+        type batch = option<entries>;
+        record envelope {{ items: batch }}
+        update: func(value: envelope);
+    }}"
+            ),
+        )
+    };
+    let old = fixture(2, "")?;
+    let new = fixture(3, "revision: u8")?;
+    for migration in [
+        json!({"to_current":"replace"}),
+        json!({"fields":{"items":{"to_current":"replace_items"}}}),
+    ] {
+        let rules = serde_json::from_value(
+            json!({"type_adapters":{"fixture:api/data/type:envelope":migration}}),
+        )
+        .map_err(|e| e.to_string())?;
+        let error = plan(&[&old, &new], &[rules]).unwrap_err();
+        assert!(
+            error.contains("revision") && error.contains("update adapter"),
+            "{error}"
+        );
+    }
     Ok(())
 }

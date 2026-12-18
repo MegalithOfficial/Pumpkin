@@ -1,8 +1,6 @@
 //! Register only the imports declared by each historical world. Unchanged
 //! interfaces can delegate their entire registration to current bindgen.
-use super::{
-    Argument, Route, RustBindings, legacy::wire_type, schema::schema, services::interface_fn,
-};
+use super::{Argument, Route, RustBindings, schema::schema, services::interface_fn};
 use heck::{ToSnakeCase, ToUpperCamelCase};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
@@ -19,22 +17,31 @@ pub(crate) fn imports(
     let after = schema(current)?;
     for route in routes {
         bindings.check_migration(route)?;
-        if route.callback && !unchanged(route) {
-            return Err(format!(
-                "{}: callback adapters are not supported",
-                route.source
-            ));
-        }
-        if route.receiver.is_none() && route.adapter.is_some() && !route.callback {
+        if route.adapter.is_some() && route.receiver.is_none() {
+            let sig = &before.operations[&route.source];
             let (owner, name) = route
                 .source
                 .rsplit_once('/')
                 .ok_or("invalid adapter source")?;
             let f = interface_fn(old, owner, name)?;
-            for ty in f.params.iter().map(|p| p.ty).chain(f.result) {
-                super::services::retained(old, ty, &before, &after)
-                    .map_err(|e| format!("{}: {e}", route.source))?;
+            for (ty, key) in f
+                .params
+                .iter()
+                .map(|p| p.ty)
+                .chain(f.result)
+                .zip(sig.params.iter().map(|p| &p.1).chain(&sig.result))
+            {
+                if before.handles.contains(key) {
+                    super::services::retained(old, ty, &before, &after)
+                        .map_err(|e| format!("{}: {e}", route.source))?;
+                }
             }
+        }
+        if route.callback && !unchanged(route) {
+            return Err(format!(
+                "{}: callback adapters are not supported",
+                route.source
+            ));
         }
     }
     for (path, signature) in &after.operations {
@@ -189,18 +196,24 @@ pub(super) fn wrappers<'a>(
         let mut types = Vec::new();
         let mut inputs = Vec::new();
         for (index, (p, arg)) in f.params.iter().zip(&params).enumerate() {
-            let (ty, input) = if let Some(conv) = route.inputs.get(&index) {
-                conv.emit(old, true, quote!(#arg), bindings, defs)?
+            let ty = super::types::wire(old, p.ty, &route.layout, defs)?;
+            let input = if let Some(c) = route.inputs.get(&index) {
+                c.emit(quote!(#arg), bindings)?
             } else {
-                (wire_type(old, p.ty)?, quote!(#arg))
+                quote!(#arg)
             };
             types.push(ty);
             inputs.push(input);
         }
         let args = bindings.arguments(route, &inputs)?;
+        let ret = f
+            .result
+            .map(|t| super::types::wire(old, t, &route.layout, defs))
+            .transpose()?;
         let map = if let Some(conv) = &route.output {
-            let (_, output) = conv.emit(old, false, quote!(value), bindings, defs)?;
-            Some(quote!(.map(|value|(#output,))))
+            let output = conv.emit(quote!(value), bindings)?;
+            let ty = ret.as_ref().ok_or("missing historical return type")?;
+            Some(quote!(.map(|value|{let result:#ty=#output;(result,)})))
         } else {
             f.result.is_some().then(|| quote!(.map(|value|(value,))))
         };
@@ -219,7 +232,7 @@ pub(super) fn wrappers<'a>(
         let tuple = quote!((#(#params,)*):(#(#types,)*));
         let call = if let Some(adapter) = &route.adapter {
             let path = bindings.adapter(&route.source, adapter)?;
-            let ret = super::legacy::result_type(old, f.result)?;
+            let ret = ret.unwrap_or_else(|| quote!(()));
             let mut validate = TokenStream::new();
             if matches!(
                 f.kind,

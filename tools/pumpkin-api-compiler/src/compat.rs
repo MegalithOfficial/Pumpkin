@@ -4,7 +4,7 @@ mod emit;
 pub(crate) mod legacy;
 mod schema;
 pub(crate) mod types;
-pub use types::TypeAdapter;
+pub use types::{FieldRule, TypeAdapter};
 pub(crate) mod services;
 pub(crate) mod tracks;
 pub use emit::{RustBindings, assignments};
@@ -25,6 +25,9 @@ pub struct Rules {
     pub direct: BTreeMap<String, BTreeMap<String, String>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub type_adapters: BTreeMap<String, TypeAdapter>,
+    /// Historical operations allowed to synthesize newly required record fields.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub creates: BTreeSet<String>,
     pub renames: BTreeMap<String, String>,
     pub defaults: BTreeMap<String, Value>,
     pub adapters: BTreeMap<String, String>,
@@ -43,6 +46,8 @@ pub enum Argument {
 
 #[derive(Debug, Serialize)]
 pub struct Route {
+    #[serde(skip)]
+    layout: types::Layout,
     pub source: String,
     pub target: String,
     pub args: Vec<Argument>,
@@ -169,16 +174,39 @@ pub fn plan(versions: &[&Resolve], rules: &[Rules]) -> Result<Vec<Route>, String
     if versions.len() < 2 || rules.len() + 1 != versions.len() {
         return Err("expected one rule set per adjacent pair of contracts".into());
     }
-    let first = schema(versions[0])?;
-    let mut old = &first;
-    let mut previous;
+    let schemas = versions
+        .iter()
+        .map(|v| schema(v))
+        .collect::<Result<Vec<_>, _>>()?;
+    let first = &schemas[0];
+    let mut old = first;
+    let mut layouts = vec![types::Layout::default(); versions.len()];
+    for i in (0..rules.len()).rev() {
+        let mut layout = layouts[i + 1].clone();
+        for (path, key) in &schemas[i].declarations {
+            if path.contains("/type:")
+                && schemas[i + 1].declarations.get(path) != Some(key)
+                && let Some(version) = version_of(versions[i], path)
+            {
+                std::sync::Arc::make_mut(&mut layout).insert(path.clone(), version);
+            }
+        }
+        layouts[i] = layout;
+    }
     let mut routes: BTreeMap<String, Vec<Route>> = BTreeMap::new();
     let mut detached = Vec::new();
     let mut issues = BTreeSet::new();
     let mut history = BTreeSet::new();
     for (index, step) in rules.iter().enumerate() {
-        let new = schema(versions[index + 1])?;
-        let adjacent = adjacent(versions[index], old, &new, step, &mut issues)?;
+        let new = &schemas[index + 1];
+        let adjacent = adjacent(
+            versions[index],
+            old,
+            new,
+            [&layouts[index], &layouts[index + 1]],
+            step,
+            &mut issues,
+        )?;
         let mut next: BTreeMap<String, Vec<Route>> = BTreeMap::new();
         let mut direct = BTreeMap::new();
         for (version, entries) in &step.direct {
@@ -233,8 +261,7 @@ pub fn plan(versions: &[&Resolve], rules: &[Rules]) -> Result<Vec<Route>, String
             }
         }
         routes = next;
-        previous = new;
-        old = &previous;
+        old = new;
     }
     for route in routes.values().flatten().chain(&detached) {
         let Some(receiver) = &route.receiver else {
@@ -248,7 +275,7 @@ pub fn plan(versions: &[&Resolve], rules: &[Rules]) -> Result<Vec<Route>, String
             .kind
             .resource()
             .ok_or("missing receiver")?;
-        if let Err(e) = services::retained(versions[0], wit_parser::Type::Id(handle), &first, old) {
+        if let Err(e) = services::retained(versions[0], wit_parser::Type::Id(handle), first, old) {
             issues.insert(format!("{provider}: invalid legacy receiver: {e}"));
         }
         if route.adapter.is_none() {
@@ -257,7 +284,7 @@ pub fn plan(versions: &[&Resolve], rules: &[Rules]) -> Result<Vec<Route>, String
         let (owner, name) = route.source.rsplit_once('/').ok_or("missing method")?;
         let f = services::interface_fn(versions[0], owner, name)?;
         for ty in f.params.iter().skip(1).map(|p| p.ty).chain(f.result) {
-            if let Err(e) = services::retained(versions[0], ty, &first, old) {
+            if let Err(e) = services::retained(versions[0], ty, first, old) {
                 issues.insert(format!(
                     "{}: legacy converter input or result {e}",
                     route.source
@@ -290,27 +317,50 @@ fn compose(
     hop: &Route,
     direct: &mut BTreeMap<&String, &String>,
 ) -> Result<(), String> {
-    if !hop.inputs.is_empty() || hop.output.is_some() {
-        if route.adapter.is_some()
-            || route.receiver.is_some()
-            || route.output.is_some()
-            || !route.inputs.is_empty()
-            || route.args.iter().any(|a| !matches!(a, Argument::Input(_)))
-        {
-            return Err(format!(
-                "{}: cannot compose type adapters across incompatible changes",
-                route.source
-            ));
-        }
-        route.inputs.clone_from(&hop.inputs);
-        route.output.clone_from(&hop.output);
-    } else if (!route.inputs.is_empty() || route.output.is_some())
-        && (hop.adapter.is_some() || hop.receiver.is_some())
-    {
+    let incoming = !route.inputs.is_empty() || route.output.is_some();
+    let outgoing = !hop.inputs.is_empty() || hop.output.is_some();
+    if incoming && hop.receiver.is_some() || outgoing && route.receiver.is_some() {
         return Err(format!(
-            "{}: cannot compose type and operation adapters",
+            "{}: cannot compose a resource receiver migration with changed value types",
             route.source
         ));
+    }
+    if (incoming || outgoing) && direct.contains_key(&route.source) {
+        route.adapter = direct.remove(&route.source).cloned();
+        route.inputs.clear();
+        route.output = None;
+        route.args.retain(|a| matches!(a, Argument::Input(_)));
+        route.enum_params.clear();
+        route.target.clone_from(&hop.target);
+        return Ok(());
+    }
+    if outgoing
+        && (route.adapter.is_some()
+            || hop
+                .inputs
+                .keys()
+                .any(|i| !matches!(route.args.get(*i), Some(Argument::Input(_)))))
+        || incoming && hop.adapter.is_some()
+    {
+        return Err(format!(
+            "{}: cannot compose type and operation adapters through {}. Supply rules.direct for the original version and operation",
+            route.source, hop.source
+        ));
+    }
+    for (&i, next) in &hop.inputs {
+        let conv = if let Some(first) = route.inputs.remove(&i) {
+            first.then(next.clone())
+        } else {
+            next.clone()
+        };
+        route.inputs.insert(i, conv);
+    }
+    if let Some(next) = &hop.output {
+        route.output = Some(if let Some(first) = route.output.take() {
+            next.clone().then(first)
+        } else {
+            next.clone()
+        });
     }
     let additions = hop
         .args
@@ -356,6 +406,7 @@ fn adjacent(
     resolve: &Resolve,
     old: &Schema,
     new: &Schema,
+    layouts: [&types::Layout; 2],
     rules: &Rules,
     issues: &mut BTreeSet<String>,
 ) -> Result<Vec<Route>, String> {
@@ -380,11 +431,13 @@ fn adjacent(
         }
     }
     let mut conversions = types::Planner {
-        resolve,
+        layouts,
         old,
         new,
-        rules: &rules.type_adapters,
+        rules,
         used: BTreeSet::new(),
+        defaults: BTreeSet::new(),
+        adapters: BTreeSet::new(),
     };
     let mut targets = BTreeSet::new();
     let mut defaults = BTreeSet::new();
@@ -406,6 +459,7 @@ fn adjacent(
             issues.insert(format!("ambiguous migration to {target}"));
         }
         let mut route = Route {
+            layout: layouts[0].clone(),
             source: path.clone(),
             target: target.clone(),
             args: (0..sig.params.len()).map(Argument::Input).collect(),
@@ -475,7 +529,7 @@ fn adjacent(
                 } else {
                     for (i, ((name, a), (_, b))) in sig.params.iter().zip(&c.params).enumerate() {
                         if a != b {
-                            match conversions.convert(a, b, true) {
+                            match conversions.input(a, b, path) {
                                 Ok(conv) => {
                                     route.inputs.insert(i, conv);
                                 }
@@ -519,18 +573,8 @@ fn adjacent(
         }
         routes.push(route);
     }
-    for (path, rule) in &rules.type_adapters {
-        if rule.to_current.is_none() && rule.to_legacy.is_none() {
-            issues.insert(format!("{path}: empty type adapter"));
-        }
-        for (input, name) in [(true, &rule.to_current), (false, &rule.to_legacy)] {
-            if let Some(name) = name
-                && !conversions.used.contains(&(path.clone(), input))
-            {
-                issues.insert(format!("{path}: unused type adapter {name}"));
-            }
-        }
-    }
+    conversions.unused(issues);
+    defaults.extend(conversions.defaults);
     for unused in rules.defaults.keys().filter(|key| !defaults.contains(*key)) {
         issues.insert(format!("unused migration default {unused}"));
     }

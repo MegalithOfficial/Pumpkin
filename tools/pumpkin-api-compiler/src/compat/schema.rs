@@ -53,6 +53,7 @@ pub(super) struct Schema {
     pub operations: BTreeMap<String, Signature>,
     pub declarations: BTreeMap<String, String>,
     pub records: BTreeMap<String, Vec<(String, String)>>,
+    pub handles: std::collections::HashSet<String>,
     pub shapes: HashMap<String, super::types::Shape>,
     pub enums: HashMap<String, Vec<String>>,
 }
@@ -143,14 +144,39 @@ impl Graph<'_> {
                 e.cases.iter().map(|case| case.name.clone()).collect(),
             );
         }
+        if matches!(def.kind, Kind::Handle(_) | Kind::Resource)
+            || parts[4..]
+                .iter()
+                .any(|part| self.schema.handles.contains(part))
+        {
+            self.schema.handles.insert(key.clone());
+        }
         use super::types::Shape;
         if def.external_id.is_none() {
             let path = || format!("{}/type:{}", parts[0], parts[1]);
             let shape = match &def.kind {
                 Kind::Enum(_) => Some(Shape::Enum(path())),
                 Kind::Record(_) => Some(Shape::Record(path())),
-                Kind::List(inner) if def.name.is_none() => Some(Shape::List(self.ty(*inner)?)),
-                Kind::Option(inner) if def.name.is_none() => Some(Shape::Option(self.ty(*inner)?)),
+                Kind::Variant(_) => Some(Shape::Variant(
+                    path(),
+                    parts[4..]
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|p| (p[0].clone(), p[1].clone()))
+                        .collect(),
+                )),
+                Kind::Tuple(_) => Some(Shape::Tuple(parts[4..].to_vec())),
+                Kind::Result(_) => Some(Shape::Result(parts[4].clone(), parts[5].clone())),
+                Kind::List(_) => Some(Shape::List(
+                    def.name.as_ref().map(|_| path()),
+                    parts[4].clone(),
+                )),
+                Kind::Option(_) => Some(Shape::Option(
+                    def.name.as_ref().map(|_| path()),
+                    parts[4].clone(),
+                )),
+                Kind::Type(_) => Some(Shape::Alias(path(), parts[4].clone())),
                 _ => None,
             };
             if let Some(shape) = shape {

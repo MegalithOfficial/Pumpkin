@@ -76,6 +76,10 @@ pub fn round_trip(entries: Vec<Option<Entry>>) -> Vec<Option<Entry>> {
         assert!(stack.set_raw_custom_data(invalid).await.is_err());
         drop(stack);
 """ if name != "forbiddenprobe" else ""
+        if name == "midprobe":
+            check = check.replace("id:", "stamp: 7, serial:")
+        elif name == "newprobe":
+            check = check.replace("id:", "stamp: 7, number:")
         (sdk / "tests/fixture/component.rs").write_text("""
 use pumpkin_plugin_api::{Context, Plugin, PluginMetadata, Result, register_plugin, host::logging};
 struct Probe;
@@ -110,9 +114,15 @@ register_plugin!(Probe);
     replace(sdk / "src/logging.rs", "LogLevel, log}", "LogLevel, write as log}")
     replace(work / "crates/pumpkin-plugin-host/src/logging.rs", "pub fn log(", "pub fn write(")
     replace(logging, "Action { Read, Skip }", "Action { Skip, Inspect }")
+    replace(logging, "pub id: u32, pub action: Action", "pub action: Action, pub serial: u64, pub stamp: u8")
+    replace(logging, "entry.id += 1;", "assert_eq!(entry.stamp, 7); entry.serial += 1;")
     adapters = work / "crates/pumpkin-wasm-host/src/runtime/migrations.rs"
     with adapters.open("a") as code:
         code.write("""
+pub(super) fn widen(value: u32) -> u64 { value.into() }
+pub(super) fn narrow(value: u64) -> u32 { value.try_into().unwrap() }
+pub(super) fn widen_stamp(value: u8) -> u16 { value.into() }
+pub(super) fn narrow_stamp(value: u16) -> u8 { value.try_into().unwrap() }
 use super::v0_2_logging::Action as Old;
 use crate::pumpkin::plugin::logging::Action;
 pub(super) fn upgrade(value: Old) -> Action {
@@ -131,13 +141,36 @@ pub(super) fn downgrade(value: Action) -> Old {
     assert "pumpkin:plugin/logging/log" in draft, draft
     migration = json.loads(path.read_text())
     migration["rules"]["renames"]["pumpkin:plugin/logging/log"] = "pumpkin:plugin/logging/write"
-    assert "to_current" in draft and "to_legacy" in draft, draft
+    assert "type:entry/id" in draft and "round-trip" in draft, draft
+    entry = "pumpkin:plugin/logging/type:entry"
+    migration["rules"]["creates"] = ["pumpkin:plugin/logging/round-trip"]
+    migration["rules"]["defaults"][entry + "/stamp"] = 7
     migration["rules"]["type_adapters"] = {
+        entry: {"fields": {"id": {"rename": "serial", "to_current": "widen", "to_legacy": "narrow"}}},
         "pumpkin:plugin/logging/type:action": {
             "to_current": "upgrade", "to_legacy": "downgrade",
         },
     }
     path.write_text(json.dumps(migration))
+    codegen("api", "check")
+    guest("midprobe", "write")
+    codegen("api", "freeze", "0.3")
+    codegen("api", "new", "0.4")
+    for file in ("lib.rs", "output.rs"):
+        replace(compiler / "src" / file, "v0_3", "v0_4")
+    replace(compiler / "src/lib.rs", 'version: "0.3"', 'version: "0.4"')
+    replace(sdk / "src/lib.rs", "@0.3.0", "@0.4.0")
+    replace(logging, "pub action: Action, pub serial: u64, pub stamp: u8",
+            "pub number: u64, pub stamp: u16, pub action: Action")
+    replace(logging, "entry.serial", "entry.number")
+    path = compiler / "contracts/v0_4/migration.json"
+    migration = json.loads(path.read_text())
+    migration["rules"]["type_adapters"] = {entry: {"fields": {
+        "serial": {"rename": "number"},
+        "stamp": {"to_current": "widen_stamp", "to_legacy": "narrow_stamp"},
+    }}}
+    path.write_text(json.dumps(migration))
+    codegen("event-wit-sync")
     codegen("api", "check")
     guest("newprobe", "write")
     # All imports and exports must claim the same old version. Otherwise
@@ -145,8 +178,8 @@ pub(super) fn downgrade(value: Action) -> Old {
     guest("forbiddenprobe", "write")
     probe = plugins / "forbiddenprobe.wasm"
     data = probe.read_bytes()
-    assert b"pumpkin:plugin/logging@0.3.0" in data
-    probe.write_bytes(re.sub(rb"(pumpkin:plugin/[a-z0-9-]+)@0\.3\.0", rb"\1@0.2.1", data))
+    assert b"pumpkin:plugin/logging@0.4.0" in data
+    probe.write_bytes(re.sub(rb"(pumpkin:plugin/[a-z0-9-]+)@0\.4\.0", rb"\1@0.2.1", data))
     cargo("build", "-p", "pumpkin")
     (server / "pumpkin.toml").write_text(
         '[networking.java]\naddress="127.0.0.1:0"\n[networking.bedrock]\nenabled=false\n'
@@ -167,10 +200,10 @@ pub(super) fn downgrade(value: Action) -> Old {
             if child.poll() is None:
                 child.kill()
     text = log.read_text()
-    assert child.returncode == 0 and "Plugins (2)" in text, text
+    assert child.returncode == 0 and "Plugins (3)" in text, text
     assert "forbiddenprobe limit=" not in text and "forbiddenprobe" in text, text
     assert "mixed plugin versions" not in text and "pumpkin:plugin/logging@0.2.1" in text, text
-    assert "oldprobe limit=" in text and "newprobe limit=" in text, text
+    assert "midprobe limit=" in text and "oldprobe limit=" in text and "newprobe limit=" in text, text
 
 
 if __name__ == "__main__":

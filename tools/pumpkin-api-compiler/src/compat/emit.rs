@@ -14,6 +14,22 @@ pub struct RustBindings {
     pub cases: BTreeMap<(String, String, String), syn::Path>,
 }
 
+pub(super) fn literal(value: &Value) -> Result<TokenStream, String> {
+    Ok(match value {
+        Value::String(s) => quote!(::std::string::String::from(#s)),
+        Value::Bool(b) => quote!(#b),
+        Value::Number(n) => {
+            let n = if let Some(u) = n.as_u64() {
+                Literal::u64_unsuffixed(u)
+            } else {
+                Literal::i64_unsuffixed(n.as_i64().ok_or("expected integer default")?)
+            };
+            quote!(#n)
+        }
+        _ => return Err("unsupported default".into()),
+    })
+}
+
 impl RustBindings {
     fn operation(&self, target: &str) -> Result<&syn::Path, String> {
         self.operations
@@ -87,25 +103,13 @@ impl RustBindings {
                     consumed += 1;
                     inputs[*i].clone()
                 }
-                Argument::Default(Value::String(value)) => {
-                    if let Some(name) = route.enum_params.get(&index) {
-                        let case = self.enum_case(route, name, value)?;
-                        quote!(#case)
-                    } else {
-                        quote!(::std::string::String::from(#value))
-                    }
+                Argument::Default(Value::String(value))
+                    if route.enum_params.contains_key(&index) =>
+                {
+                    let case = self.enum_case(route, &route.enum_params[&index], value)?;
+                    quote!(#case)
                 }
-                Argument::Default(Value::Bool(value)) => quote!(#value),
-                Argument::Default(Value::Number(value)) => {
-                    let literal = if let Some(n) = value.as_u64() {
-                        Literal::u64_unsuffixed(n)
-                    } else if let Some(n) = value.as_i64() {
-                        Literal::i64_unsuffixed(n)
-                    } else {
-                        return Err(format!("{}: expected integer default", route.source));
-                    };
-                    quote!(#literal)
-                }
+                Argument::Default(value) => literal(value)?,
                 _ => return Err(format!("{}: invalid argument {index}", route.source)),
             };
             args.push(expr);
@@ -282,6 +286,89 @@ mod tests {
                 drop(manager);
             }
         })
+    }
+
+    #[test]
+    fn nested_fields_follow_adjacent_rules_in_both_directions()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let fixture = |minor, fields: &str| {
+            let mut r = Resolve::default();
+            r.push_str(
+                "fixture.wit",
+                &format!(
+                    "package fixture:api@0.{minor}.0;
+                interface probe {{
+                    record entry {{ {fields} }}
+                    variant message {{ empty, payload(tuple<entry, u32>) }}
+                    record envelope {{ batch: list<option<result<message, entry>>> }}
+                    submit: func(data: envelope) -> envelope;
+                }}"
+                ),
+            )?;
+            Ok::<_, Box<dyn std::error::Error>>(r)
+        };
+        let old = fixture(2, "id: u32, obsolete: bool")?;
+        let mid = fixture(3, "stamp: u8, key: u32")?;
+        let new = fixture(4, "number: u64, stamp: u8")?;
+        let mut rules: Vec<Rules> = serde_json::from_value(serde_json::json!([
+            {"creates":["fixture:api/probe/submit"],
+             "type_adapters":{"fixture:api/probe/type:entry":{"fields":{
+                 "id":{"rename":"key"}, "obsolete":{"remove":true}
+             }}},
+             "defaults":{"fixture:api/probe/type:entry/stamp":7,"fixture:api/probe/type:entry/obsolete":false}},
+            {"type_adapters":{"fixture:api/probe/type:entry":{"fields":{
+                 "key":{"rename":"number","to_current":"up","to_legacy":"down"}
+             }}}}
+        ]))?;
+        let versions = [&old, &mid, &new];
+        let routes = plan(&versions, &rules)?;
+        let mut bindings = RustBindings::default();
+        bindings.adapters.insert("up".into(), syn::parse_quote!(up));
+        bindings
+            .adapters
+            .insert("down".into(), syn::parse_quote!(down));
+        let input = routes[0].inputs[&0].emit(quote!(original), &bindings)?;
+        let output = routes[0]
+            .output
+            .as_ref()
+            .ok_or("missing output")?
+            .emit(quote!(changed), &bindings)?;
+        compile_and_run(quote! {
+            macro_rules! types {
+                ($name:ident,$($field:ident:$ty:ty),*)=>{
+                    pub mod $name{
+                        pub struct Entry{ $(pub $field:$ty,)* }
+                        pub enum Message{Empty,Payload((Entry,u32))}
+                        pub struct Envelope{pub batch:Vec<Option<Result<Message,Entry>>>}
+                    }
+                }
+            }
+            mod runtime{
+                types!(v0_2_probe,id:u32,obsolete:bool);
+                types!(v0_3_probe,stamp:u8,key:u32);
+            }
+            mod pumpkin{pub mod plugin{types!(probe,number:u64,stamp:u8);}}
+            fn up(id:u32)->u64{u64::from(id)+10}
+            fn down(n:u64)->u32{(n-10) as u32}
+            fn main(){
+                use runtime::v0_2_probe as old;
+                use pumpkin::plugin::probe as new;
+                let entry=||old::Entry{id:42,obsolete:true};
+                let original=old::Envelope{batch:vec![None,Some(Ok(old::Message::Payload((entry(),9)))),Some(Err(entry()))]};
+                let changed:new::Envelope=#input;
+                assert!(matches!(changed.batch.as_slice(),[None,Some(Ok(new::Message::Payload((new::Entry{number:52,stamp:7},9)))),Some(Err(new::Entry{number:52,stamp:7}))]));
+                let result:old::Envelope=#output;
+                assert!(matches!(result.batch.as_slice(),[None,Some(Ok(old::Message::Payload((old::Entry{id:42,obsolete:false},9)))),Some(Err(old::Entry{id:42,obsolete:false}))]));
+            }
+        })?;
+        rules[1].direct.insert(
+            "0.2".into(),
+            BTreeMap::from([("fixture:api/probe/submit".into(), "manual".into())]),
+        );
+        let direct = plan(&versions, &rules)?;
+        assert_eq!(direct[0].adapter.as_deref(), Some("manual"));
+        assert!(direct[0].inputs.is_empty() && direct[0].output.is_none());
+        Ok(())
     }
 
     fn compile_and_run(source: TokenStream) -> Result<(), Box<dyn std::error::Error>> {
