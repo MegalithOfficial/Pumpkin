@@ -207,16 +207,6 @@ pub(crate) fn to_wit_block_state(
     let dummy_pos = BlockPos::new(0, 0, 0);
     let internal_pos = pos.unwrap_or(&dummy_pos);
     let block = pumpkin_data::Block::from_state_id(state.id);
-    let properties = block
-        .properties(state.id)
-        .map(|p| {
-            p.to_props()
-                .into_iter()
-                .map(|prop| (prop.key_str().to_string(), prop.value_str().to_string()))
-                .collect()
-        })
-        .unwrap_or_default();
-
     WitBlockState {
         id: state.id.as_u16(),
         block_id: block.id.as_u16(),
@@ -260,7 +250,7 @@ pub(crate) fn to_wit_block_state(
         down_center_solid: state.is_center_solid(InternalBlockDirection::Down),
         up_center_solid: state.is_center_solid(InternalBlockDirection::Up),
         map_color: block.map_color,
-        properties,
+        properties: pumpkin_plugin_host::blocks::properties(state.id.as_u16()),
     }
 }
 
@@ -290,172 +280,29 @@ impl WorldHostStateExt for PluginHostState {
     }
 }
 
-impl pumpkin::plugin::world::Host for PluginHostState {
-    fn resolve_block_state(
-        &mut self,
-        name: String,
-        properties: Vec<(String, String)>,
-    ) -> wasmtime::Result<Option<u16>> {
-        let Some(block) = pumpkin_data::Block::from_name(&name) else {
-            return Ok(None);
-        };
+impl pumpkin::plugin::world::Host for PluginHostState {}
 
-        if properties.is_empty() {
-            return Ok(Some(block.default_state.id.as_u16()));
-        }
-
-        let props: Vec<pumpkin_data::Property> = properties
-            .iter()
-            .filter_map(|(k, v)| pumpkin_data::Property::from_str_pair(k, v))
-            .collect();
-        // from_properties/from_value panics on unknown property values,
-        // so catch panics to avoid crashing on schematics from other MC versions.
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let block_props = block.from_properties(&props);
-            block_props.to_state_id(block).as_u16()
-        }));
-        Ok(result.ok())
-    }
-
-    fn block_state_to_info(
-        &mut self,
-        state_id: u16,
-    ) -> wasmtime::Result<Option<WitBlockStateInfo>> {
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let bsid = BlockStateId::new_or_air(state_id);
-            let block = pumpkin_data::Block::from_state_id(bsid);
-            let name = format!("minecraft:{}", block.name);
-            let properties = block
-                .properties(bsid)
-                .map(|p| {
-                    p.to_props()
-                        .into_iter()
-                        .map(|prop| (prop.key_str().to_string(), prop.value_str().to_string()))
-                        .collect()
-                })
-                .unwrap_or_default();
-            WitBlockStateInfo { name, properties }
-        }));
-        Ok(result.ok())
-    }
-
-    fn get_block_by_id(&mut self, id: u16) -> wasmtime::Result<Option<WitBlock>> {
-        let block_id = BlockId::new(id);
-        Ok(block_id.map(|id| to_wit_block(pumpkin_data::Block::from_id(id))))
-    }
-
-    fn get_block_by_name(&mut self, name: String) -> wasmtime::Result<Option<WitBlock>> {
-        Ok(pumpkin_data::Block::from_name(&name).map(to_wit_block))
-    }
-
-    fn get_all_blocks(&mut self) -> wasmtime::Result<Vec<WitBlock>> {
-        let mut blocks = Vec::with_capacity(BlockId::COUNT as usize);
-        for raw_id in 0..BlockId::COUNT {
-            if let Some(id) = BlockId::new(raw_id) {
-                blocks.push(to_wit_block(pumpkin_data::Block::from_id(id)));
-            }
-        }
-        Ok(blocks)
-    }
-
-    fn get_all_block_names(&mut self) -> wasmtime::Result<Vec<String>> {
-        let mut names = Vec::with_capacity(BlockId::COUNT as usize);
-        for raw_id in 0..BlockId::COUNT {
-            if let Some(id) = BlockId::new(raw_id) {
-                names.push(pumpkin_data::Block::from_id(id).name.to_string());
-            }
-        }
-        Ok(names)
-    }
-
-    fn get_block_count(&mut self) -> wasmtime::Result<u32> {
-        Ok(BlockId::COUNT as u32)
-    }
-
-    fn get_block_state_count(&mut self) -> wasmtime::Result<u32> {
-        Ok(BlockStateId::COUNT as u32)
-    }
-
-    fn get_states_for_block(&mut self, block: WitBlock) -> wasmtime::Result<Vec<WitBlockState>> {
-        let block_id = BlockId::new_or_air(block.id);
-        let block_ref = pumpkin_data::Block::from_id(block_id);
-        Ok(block_ref
-            .states
-            .iter()
-            .map(|s| to_wit_block_state(s, None))
-            .collect())
-    }
-
-    fn get_states_for_block_id(&mut self, block_id: u16) -> wasmtime::Result<Vec<WitBlockState>> {
-        let Some(id) = BlockId::new(block_id) else {
-            return Ok(Vec::new());
-        };
-        let block_ref = pumpkin_data::Block::from_id(id);
-        Ok(block_ref
-            .states
-            .iter()
-            .map(|s| to_wit_block_state(s, None))
-            .collect())
-    }
-
-    fn get_state_ids_for_block_id(&mut self, block_id: u16) -> wasmtime::Result<Vec<u16>> {
-        let Some(id) = BlockId::new(block_id) else {
-            return Ok(Vec::new());
-        };
-        let block_ref = pumpkin_data::Block::from_id(id);
-        Ok(block_ref.states.iter().map(|s| s.id.as_u16()).collect())
-    }
-
-    fn get_block_properties(&mut self, state_id: u16) -> wasmtime::Result<Vec<(String, String)>> {
-        let bsid = BlockStateId::new_or_air(state_id);
-        let block = pumpkin_data::Block::from_state_id(bsid);
-        let props = block
-            .properties(bsid)
-            .map(|p| {
-                p.to_props()
-                    .into_iter()
-                    .map(|prop| (prop.key_str().to_string(), prop.value_str().to_string()))
-                    .collect()
-            })
-            .unwrap_or_default();
-        Ok(props)
-    }
-
-    fn get_block_from_state_id(&mut self, state_id: u16) -> wasmtime::Result<Option<WitBlock>> {
-        let bsid = BlockStateId::new(state_id);
-        Ok(bsid.map(|id| to_wit_block(pumpkin_data::Block::from_state_id(id))))
-    }
-
-    fn get_block_from_state(&mut self, state: WitBlockState) -> wasmtime::Result<WitBlock> {
-        let bsid = BlockStateId::new_or_air(state.id);
-        Ok(to_wit_block(pumpkin_data::Block::from_state_id(bsid)))
-    }
-
-    fn get_default_state_from_block(&mut self, block: WitBlock) -> wasmtime::Result<WitBlockState> {
-        let block_id = BlockId::new_or_air(block.id);
-        let block_ref = pumpkin_data::Block::from_id(block_id);
-        Ok(to_wit_block_state(block_ref.default_state, None))
-    }
-
-    fn get_default_state_from_block_id(
-        &mut self,
-        block_id: u16,
-    ) -> wasmtime::Result<Option<WitBlockState>> {
-        let block_id = BlockId::new(block_id);
-        Ok(block_id.map(|id| {
-            let block = pumpkin_data::Block::from_id(id);
-            to_wit_block_state(block.default_state, None)
-        }))
-    }
-
-    fn get_block_state_by_id(&mut self, state_id: u16) -> wasmtime::Result<Option<WitBlockState>> {
-        let bsid = BlockStateId::new(state_id);
-        Ok(bsid.map(|id| {
-            let state = pumpkin_data::BlockState::from_id(id);
-            to_wit_block_state(state, None)
-        }))
+impl From<pumpkin_plugin_host::blocks::Block> for WitBlock {
+    fn from(block: pumpkin_plugin_host::blocks::Block) -> Self {
+        to_wit_block(block)
     }
 }
+
+impl From<pumpkin_plugin_host::blocks::BlockState> for WitBlockState {
+    fn from(state: pumpkin_plugin_host::blocks::BlockState) -> Self {
+        to_wit_block_state(state, None)
+    }
+}
+
+impl From<pumpkin_plugin_host::blocks::BlockStateInfo> for WitBlockStateInfo {
+    fn from(info: pumpkin_plugin_host::blocks::BlockStateInfo) -> Self {
+        Self {
+            name: info.name,
+            properties: info.properties,
+        }
+    }
+}
+
 impl pumpkin::plugin::particles::Host for PluginHostState {}
 impl pumpkin::plugin::sounds::Host for PluginHostState {}
 

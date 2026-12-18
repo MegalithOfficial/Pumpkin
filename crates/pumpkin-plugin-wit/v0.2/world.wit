@@ -1324,63 +1324,9 @@ interface %world {
         fill-biome: func(biome: biome);
     }
 
-    /// Resolves a block name and optional properties to a block state ID.
-    /// Returns none if the block name is unknown.
-    resolve-block-state: func(name: string, properties: list<tuple<string, string>>) -> option<u16>;
-
     /// A block's registry name and its property key-value pairs for a state ID.
     record block-state-info {
         name: string,
         properties: list<tuple<string, string>>,
     }
-
-    /// Resolves a block state ID back to its block name and properties.
-    /// Returns none if the state ID is unknown.
-    block-state-to-info: func(state-id: u16) -> option<block-state-info>;
-
-    /// Gets a block type by its numerical block ID.
-    get-block-by-id: func(id: u16) -> option<block>;
-
-    /// Gets a block type by its namespaced name (e.g., "minecraft:stone" or "stone").
-    get-block-by-name: func(name: string) -> option<block>;
-
-    /// Gets all registered blocks.
-    get-all-blocks: func() -> list<block>;
-
-    /// Gets the names of all registered blocks.
-    get-all-block-names: func() -> list<string>;
-
-    /// Gets the total number of registered block types.
-    get-block-count: func() -> u32;
-
-    /// Gets the total number of registered block states.
-    get-block-state-count: func() -> u32;
-
-    /// Gets all valid block states for a block type.
-    get-states-for-block: func(block: block) -> list<block-state>;
-
-    /// Gets all valid block states for a numerical block ID.
-    get-states-for-block-id: func(block-id: u16) -> list<block-state>;
-
-    /// Gets all valid state IDs for a numerical block ID.
-    get-state-ids-for-block-id: func(block-id: u16) -> list<u16>;
-
-    /// Gets property key-value pairs for a numerical block state ID.
-    get-block-properties: func(state-id: u16) -> list<tuple<string, string>>;
-
-    /// Gets the block type associated with a block state ID.
-    get-block-from-state-id: func(state-id: u16) -> option<block>;
-
-    /// Gets the block type associated with a block state.
-    get-block-from-state: func(state: block-state) -> block;
-
-    /// Gets the default block state for a block type.
-    get-default-state-from-block: func(block: block) -> block-state;
-
-    /// Gets the default block state for a numerical block ID.
-    get-default-state-from-block-id: func(block-id: u16) -> option<block-state>;
-
-    /// Gets the detailed block state for a numerical block state ID.
-    get-block-state-by-id: func(state-id: u16) -> option<block-state>;
-
 }

@@ -82,8 +82,8 @@ pub mod command {
 }
 
 pub use wit::pumpkin::plugin::{
-    advancement as advancement_wit, bans, bedrock_packets, biome_registry, block_entity, boss_bar,
-    command as command_wit, common,
+    advancement as advancement_wit, bans, bedrock_packets, biome_registry, block_entity, blocks,
+    boss_bar, command as command_wit, common,
     context::{self, MarketplaceMetadata},
     damage_types as damage_types_wit, data_components, datapack as datapack_wit,
     display as display_wit, enchantments as enchantments_wit, entity,
@@ -93,7 +93,7 @@ pub use wit::pumpkin::plugin::{
     ipc, item_stack, java_dialogs, java_packets, messages, operators, particles, permission,
     player, players, potions as potions_wit, recipe as recipe_wit, scoreboard,
     screens as screens_wit, server, server_control, server_status, statistics as statistics_wit,
-    uuid, whitelist, world, worlds,
+    tags, uuid, whitelist, world, worlds,
 };
 
 // Convenience re-exports of commonly-used plugin types so plugin authors can

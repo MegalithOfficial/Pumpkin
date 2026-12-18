@@ -179,6 +179,7 @@ interface player {
 }
 
 interface common {
+    type position = tuple<f64, f64, f64>;
     enum game-mode {
         survival,
         creative,
@@ -188,7 +189,133 @@ interface common {
 }
 
 interface %world {
+    use common.{position};
     resource %world;
+
+    enum piston-behavior {
+        normal,
+        destroy,
+        block,
+        ignore,
+        push-only
+    }
+
+    record flammable {
+        spread-chance: u8,
+        burn-chance: u8,
+    }
+
+    record block-state {
+        id: u16,
+        block-id: u16,
+        block-name: string,
+        luminance: u8,
+        opacity: u8,
+        hardness: f32,
+        is-air: bool,
+        is-liquid: bool,
+        is-solid: bool,
+        is-full-cube: bool,
+        piston-behavior: piston-behavior,
+        has-random-ticks: bool,
+
+        burnable: bool,
+        tool-required: bool,
+        sided-transparency: bool,
+        replaceable: bool,
+        is-solid-block: bool,
+        block-entity-type: u16,
+        instrument: noteblock-instrument,
+        collision-shapes: list<bounding-box>,
+        outline-shapes: list<bounding-box>,
+
+        down-side-solid: bool,
+        up-side-solid: bool,
+        north-side-solid: bool,
+        south-side-solid: bool,
+        west-side-solid: bool,
+        east-side-solid: bool,
+        down-center-solid: bool,
+        up-center-solid: bool,
+        map-color: u8,
+        properties: list<tuple<string, string>>,
+    }
+
+    enum noteblock-instrument {
+        harp,
+        basedrum,
+        snare,
+        hat,
+        bass,
+        flute,
+        bell,
+        guitar,
+        chime,
+        xylophone,
+        iron-xylophone,
+        cow-bell,
+        didgeridoo,
+        bit,
+        banjo,
+        pling,
+        trumpet,
+        trumpet-exposed,
+        trumpet-oxidized,
+        trumpet-weathered,
+        zombie,
+        skeleton,
+        creeper,
+        dragon,
+        wither-skeleton,
+        piglin,
+        custom-head,
+    }
+
+    record block {
+        id: u16,
+        name: string,
+        hardness: f32,
+        blast-resistance: f32,
+        map-color: u8,
+        slipperiness: f32,
+        velocity-multiplier: f32,
+        jump-velocity-multiplier: f32,
+        item-id: u16,
+        default-state-id: u16,
+        state-ids: list<u16>,
+        is-solid: bool,
+        is-air: bool,
+        is-flammable: bool,
+        flammable: option<flammable>,
+    }
+
+    record bounding-box {
+        min: position,
+        max: position,
+    }
+
+    record block-state-info {
+        name: string,
+        properties: list<tuple<string, string>>,
+    }
+
+    resolve-block-state: func(name: string, properties: list<tuple<string, string>>) -> option<u16>;
+    block-state-to-info: func(state-id: u16) -> option<block-state-info>;
+    get-block-by-id: func(id: u16) -> option<block>;
+    get-block-by-name: func(name: string) -> option<block>;
+    get-all-blocks: func() -> list<block>;
+    get-all-block-names: func() -> list<string>;
+    get-block-count: func() -> u32;
+    get-block-state-count: func() -> u32;
+    get-states-for-block: func(block: block) -> list<block-state>;
+    get-states-for-block-id: func(block-id: u16) -> list<block-state>;
+    get-state-ids-for-block-id: func(block-id: u16) -> list<u16>;
+    get-block-properties: func(state-id: u16) -> list<tuple<string, string>>;
+    get-block-from-state-id: func(state-id: u16) -> option<block>;
+    get-block-from-state: func(state: block-state) -> block;
+    get-default-state-from-block: func(block: block) -> block-state;
+    get-default-state-from-block-id: func(block-id: u16) -> option<block-state>;
+    get-block-state-by-id: func(state-id: u16) -> option<block-state>;
 
     /// Returns whether the block with `block-name` (e.g. `"minecraft:diamond_ore"` or `"diamond_ore"`) belongs to `tag` (e.g. `"#c:ores"`, `"c:ores"`, or `"minecraft:mineable/pickaxe"`).
     is-block-in-tag: func(block-name: string, tag: string) -> bool;

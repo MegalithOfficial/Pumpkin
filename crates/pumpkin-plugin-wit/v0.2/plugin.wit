@@ -39,6 +39,7 @@ world plugin {
     import advancement;
     import bans;
     import biome-registry;
+    import blocks;
     import boss-bar;
     import context;
     import datapack;

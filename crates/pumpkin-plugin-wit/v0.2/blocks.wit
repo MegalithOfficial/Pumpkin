@@ -1,0 +1,49 @@
+// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+interface blocks {
+    use %world.{block};
+    use %world.{block-state};
+    use %world.{block-state-info};
+
+    /// Applies property overrides to the default state in order. The last value
+    /// wins for repeated keys. Unknown blocks, keys and invalid values return none.
+    resolve-state: func(name: string, properties: list<tuple<string, string>>) -> option<u16>;
+
+    /// Returns a portable description for a valid state ID.
+    state-info: func(state-id: u16) -> option<block-state-info>;
+
+    /// Looks up a block by numeric block ID, not its state ID.
+    by-id: func(id: u16) -> option<block>;
+
+    /// Looks up a block by name. The vanilla namespace is optional.
+    by-name: func(name: string) -> option<block>;
+
+    /// Returns every block definition in numeric ID order.
+    all: func() -> list<block>;
+
+    /// Lists block names without the vanilla namespace in numeric ID order.
+    names: func() -> list<string>;
+
+    /// Counts registered blocks without constructing their definitions.
+    count: func() -> u32;
+
+    /// Counts all registered states across all blocks.
+    state-count: func() -> u32;
+
+    /// Lists the states of a block in registry order. Unknown IDs return an empty list.
+    states: func(block-id: u16) -> list<block-state>;
+
+    /// Lists state IDs without building detailed states or collision shapes.
+    state-ids: func(block-id: u16) -> list<u16>;
+
+    /// Lists the properties of a state. Unknown or propertyless states return an empty list.
+    properties: func(state-id: u16) -> list<tuple<string, string>>;
+
+    /// Looks up the block owning a state ID.
+    from-state-id: func(state-id: u16) -> option<block>;
+
+    /// Returns the default state of a registered block.
+    default-state: func(block-id: u16) -> option<block-state>;
+
+    /// Looks up a detailed state by its numeric state ID.
+    state-by-id: func(state-id: u16) -> option<block-state>;
+}

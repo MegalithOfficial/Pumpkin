@@ -28,8 +28,13 @@
   (alias export $enchantment "enchantment-manager" (type $enchantment))
   (import "pumpkin:plugin/world@0.2.0" (instance $worlds
     (export "world" (type (sub resource)))
+    (export "resolve-block-state" (func (param "name" string)
+      (param "properties" (list (tuple string string))) (result (option u16))))
     (export "is-block-in-tag" (func (param "block-name" string) (param "tag" string) (result bool)))))
   (alias export $worlds "world" (type $world))
+  (import "pumpkin:plugin/blocks@0.2.1" (instance $blocks
+    (export "resolve-state" (func (param "name" string)
+      (param "properties" (list (tuple string string))) (result (option u16))))))
   (import "pumpkin:plugin/player@0.2.0" (instance $players
     (export "player" (type $p (sub resource)))
     (export "get-world-players" (func (param "world-ref" (own $world)) (result (list (own $p)))))))
@@ -71,11 +76,18 @@
   (alias export $server "server" (type $s))
   (core module $data (memory (export "memory") 1) (data (i32.const 0) "vanilla")
     (data (i32.const 128) "oak_log#logs")
+    (data (i32.const 144) "bogusx")
+    ;; One property pair, bogus=x.
+    (data (i32.const 160) "\90\00\00\00\05\00\00\00\95\00\00\00\01\00\00\00")
     ;; The test world has no players, so the returned list needs no storage.
     (func (export "realloc") (param i32 i32 i32 i32) (result i32)
       local.get 3 if unreachable end i32.const 0))
   (core instance $data (instantiate $data))
   (core func $lookup (canon lower (func $server "[method]server.get-player-by-uuid")
+    (memory (core memory $data "memory"))))
+  (core func $old-state (canon lower (func $worlds "resolve-block-state")
+    (memory (core memory $data "memory"))))
+  (core func $state (canon lower (func $blocks "resolve-state")
     (memory (core memory $data "memory"))))
   (core func $tag (canon lower (func $worlds "is-block-in-tag")
     (memory (core memory $data "memory"))))
@@ -109,6 +121,8 @@
   (core module $probe
     (import "" "memory" (memory 1))
     (import "" "lookup" (func $lookup (param i32 i64 i64 i32)))
+    (import "" "old-state" (func $old-state (param i32 i32 i32 i32 i32)))
+    (import "" "state" (func $state (param i32 i32 i32 i32 i32)))
     (import "" "tag" (func $tag (param i32 i32 i32 i32) (result i32)))
     (import "" "players" (func $players (param i32 i32)))
     (import "" "count-world" (func $count-world (param i32 i32) (result i32)))
@@ -141,6 +155,11 @@
       local.get 0 i64.const 17 i64.const 31 i32.const 8 call $lookup
       i32.const 8 i32.load8_u i32.eqz i32.and
       i32.const 128 i32.const 7 i32.const 135 i32.const 5 call $tag i32.and
+      ;; Legacy oak_log lookup ignored unknown properties. Current lookup rejects them.
+      i32.const 128 i32.const 7 i32.const 160 i32.const 1 i32.const 176 call $old-state
+      i32.const 176 i32.load8_u i32.and
+      i32.const 128 i32.const 7 i32.const 160 i32.const 1 i32.const 176 call $state
+      i32.const 176 i32.load8_u i32.eqz i32.and
       i32.const 68 i32.const -1 i32.store
       local.get 2 i32.const 64 call $players
       i32.const 68 i32.load i32.eqz i32.and
@@ -161,6 +180,7 @@
       local.get 0 call $release))
   (core instance $probe (instantiate $probe (with "" (instance
     (export "memory" (memory $data "memory")) (export "lookup" (func $lookup))
+    (export "old-state" (func $old-state)) (export "state" (func $state))
     (export "tag" (func $tag)) (export "players" (func $players))
     (export "count-world" (func $count-world))
     (export "count" (func $count)) (export "whitelisted" (func $whitelisted))

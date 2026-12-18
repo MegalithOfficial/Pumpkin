@@ -3,18 +3,97 @@ use crate::{
     AccessorExt, RequireServer,
     pumpkin::plugin::{
         bans::{BanOptions, HostWithStore},
+        blocks,
         boss_bar::BossBar,
         player::{BanIpOptions, BanPlayerOptions, Player},
         server::Dimension,
         text::TextComponent,
         uuid::Uuid,
-        world::World,
+        world::{Block, BlockState, BlockStateInfo, World},
         worlds,
     },
     run_blocking,
     state::PluginHostState,
 };
 use wasmtime::component::{Accessor, HasSelf, Resource};
+
+// The released resolver ignored unrecognized pairs and used the generated
+// property constructors, including their handling of incomplete states.
+#[expect(
+    clippy::needless_pass_by_value,
+    clippy::unnecessary_wraps,
+    reason = "Generated migration calls transfer WIT values and require a host result"
+)]
+pub(super) fn legacy_resolve_state(
+    _state: &PluginHostState,
+    name: String,
+    properties: Vec<(String, String)>,
+) -> wasmtime::Result<Option<u16>> {
+    let Some(block) = pumpkin_data::Block::from_name(&name) else {
+        return Ok(None);
+    };
+
+    if properties.is_empty() {
+        return Ok(Some(block.default_state.id.as_u16()));
+    }
+
+    let props: Vec<pumpkin_data::Property> = properties
+        .iter()
+        .filter_map(|(k, v)| pumpkin_data::Property::from_str_pair(k, v))
+        .collect();
+    // from_properties/from_value panics on unknown property values,
+    // so catch panics to avoid crashing on schematics from other MC versions.
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let block_props = block.from_properties(&props);
+        block_props.to_state_id(block).as_u16()
+    }));
+    Ok(result.ok())
+}
+
+// Released queries treated invalid numeric IDs as air.
+pub(super) fn legacy_state_info(
+    state: &mut PluginHostState,
+    id: u16,
+) -> wasmtime::Result<Option<BlockStateInfo>> {
+    blocks::Host::state_info(state, pumpkin_data::BlockStateId::new_or_air(id).as_u16())
+}
+
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "The legacy ABI passes the entire block record"
+)]
+pub(super) fn legacy_states(
+    state: &mut PluginHostState,
+    block: Block,
+) -> wasmtime::Result<Vec<BlockState>> {
+    blocks::Host::states(state, pumpkin_data::BlockId::new_or_air(block.id).as_u16())
+}
+
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "The legacy ABI passes the entire state record"
+)]
+pub(super) fn legacy_block(
+    host: &mut PluginHostState,
+    state: BlockState,
+) -> wasmtime::Result<Block> {
+    let id = pumpkin_data::BlockStateId::new_or_air(state.id);
+    blocks::Host::from_state_id(host, id.as_u16())?
+        .ok_or_else(|| wasmtime::Error::msg("Missing block for registered state"))
+}
+
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "The legacy ABI passes the entire block record"
+)]
+pub(super) fn legacy_default_state(
+    state: &mut PluginHostState,
+    block: Block,
+) -> wasmtime::Result<BlockState> {
+    let id = pumpkin_data::BlockId::new_or_air(block.id);
+    blocks::Host::default_state(state, id.as_u16())?
+        .ok_or_else(|| wasmtime::Error::msg("Missing default state for registered block"))
+}
 
 // These released getters always failed because the blocks did not expose a generic inventory.
 // The generated wrapper checks the borrowed receiver before calling this adapter.

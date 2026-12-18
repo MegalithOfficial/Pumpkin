@@ -6,6 +6,7 @@ pub mod args;
 pub mod bans;
 pub mod biome_registry;
 pub mod block_entity;
+pub mod blocks;
 pub mod boss_bar;
 pub mod command;
 pub mod context;
