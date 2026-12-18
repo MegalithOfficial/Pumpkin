@@ -8,6 +8,7 @@ pub mod biome_registry;
 pub mod block_entity;
 pub mod blocks;
 pub mod boss_bar;
+pub mod chunks;
 pub mod command;
 pub mod context;
 pub mod datapack;

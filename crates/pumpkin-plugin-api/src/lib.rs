@@ -83,7 +83,7 @@ pub mod command {
 
 pub use wit::pumpkin::plugin::{
     advancement as advancement_wit, bans, bedrock_packets, biome_registry, block_entity, blocks,
-    boss_bar, command as command_wit, common,
+    boss_bar, chunks, command as command_wit, common,
     context::{self, MarketplaceMetadata},
     damage_types as damage_types_wit, data_components, datapack as datapack_wit,
     display as display_wit, enchantments as enchantments_wit, entity,

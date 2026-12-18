@@ -78,7 +78,8 @@
       "pumpkin:plugin/world/[method]chunk.set-block": "chunk_set_block",
       "pumpkin:plugin/world/[method]chunk.set-block-by-id": "chunk_set_block_by_id",
       "pumpkin:plugin/world/[method]chunk.get-block-entity": "chunk_get_block_entity",
-      "pumpkin:plugin/world/[method]chunk.get-biome": "chunk_get_biome"
+      "pumpkin:plugin/world/[method]chunk.get-biome": "chunk_get_biome",
+      "pumpkin:plugin/world/[method]world.get-chunk-at-async": "get_chunk_at_async"
     },
     "renames": {
       "pumpkin:plugin/world/[method]chunk-buffer.get-x": "pumpkin:plugin/world/[method]chunk-buffer.x",
@@ -155,7 +156,17 @@
       "pumpkin:plugin/world/[method]chunk.get-block-state-id": "pumpkin:plugin/world/[method]chunk.block-state-id",
       "pumpkin:plugin/world/[method]chunk.get-top-block-y": "pumpkin:plugin/world/[method]chunk.top-block-y",
       "pumpkin:plugin/world/[method]chunk.get-sky-light": "pumpkin:plugin/world/[method]chunk.sky-light",
-      "pumpkin:plugin/world/[method]chunk.get-block-light": "pumpkin:plugin/world/[method]chunk.block-light"
+      "pumpkin:plugin/world/[method]chunk.get-block-light": "pumpkin:plugin/world/[method]chunk.block-light",
+      "pumpkin:plugin/world/[method]world.get-chunk": "pumpkin:plugin/chunks/find",
+      "pumpkin:plugin/world/[method]world.get-loaded-chunks": "pumpkin:plugin/chunks/loaded",
+      "pumpkin:plugin/world/[method]world.get-loaded-chunk-count": "pumpkin:plugin/chunks/loaded-count",
+      "pumpkin:plugin/world/[method]world.is-chunk-loaded": "pumpkin:plugin/chunks/is-loaded",
+      "pumpkin:plugin/world/[method]world.is-chunk-generated": "pumpkin:plugin/chunks/is-generated",
+      "pumpkin:plugin/world/[method]world.load-chunk": "pumpkin:plugin/chunks/load",
+      "pumpkin:plugin/world/[method]world.delete-chunk": "pumpkin:plugin/chunks/delete",
+      "pumpkin:plugin/world/[method]world.is-chunk-force-loaded": "pumpkin:plugin/chunks/is-force-loaded",
+      "pumpkin:plugin/world/[method]world.set-chunk-force-loaded": "pumpkin:plugin/chunks/set-force-loaded",
+      "pumpkin:plugin/world/[method]world.get-force-loaded-chunks": "pumpkin:plugin/chunks/force-loaded"
     }
   }
 }

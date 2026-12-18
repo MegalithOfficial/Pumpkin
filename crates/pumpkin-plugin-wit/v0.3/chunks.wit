@@ -1,0 +1,37 @@
+// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+interface chunks {
+    use %world.{chunk};
+    use %world.{%world};
+
+    /// Returns a view of a loaded chunk without reading from disk or generating terrain.
+    /// All coordinates in this interface are chunk coordinates, not block coordinates.
+    find: func(%world: borrow<%world>, x: s32, z: s32) -> option<chunk>;
+
+    /// Returns a snapshot of loaded chunks. The handles do not prevent unloading.
+    loaded: func(%world: borrow<%world>) -> list<chunk>;
+
+    /// Counts loaded chunks without allocating handles.
+    loaded-count: func(%world: borrow<%world>) -> u32;
+
+    /// Checks memory without loading the chunk or allocating a handle.
+    is-loaded: func(%world: borrow<%world>, x: s32, z: s32) -> bool;
+
+    /// Checks whether the chunk exists in memory or on disk.
+    is-generated: async func(%world: borrow<%world>, x: s32, z: s32) -> bool;
+
+    /// Loads a chunk, generating missing terrain only when requested.
+    /// Returns none when the chunk is unavailable.
+    load: async func(%world: borrow<%world>, x: s32, z: s32, generate: bool) -> option<chunk>;
+
+    /// Deletes an unloaded chunk from storage. Returns false for loaded or missing chunks.
+    delete: async func(%world: borrow<%world>, x: s32, z: s32) -> bool;
+
+    /// Checks whether the world has a force ticket at these coordinates.
+    is-force-loaded: func(%world: borrow<%world>, x: s32, z: s32) -> bool;
+
+    /// Adds or removes a force ticket without first acquiring a chunk handle.
+    set-force-loaded: func(%world: borrow<%world>, x: s32, z: s32, forced: bool);
+
+    /// Returns the (x, z) coordinates of force-loaded chunks.
+    force-loaded: func(%world: borrow<%world>) -> list<tuple<s32, s32>>;
+}

@@ -1,6 +1,6 @@
 use pumpkin_plugin_api::{
     Context, Plugin, PluginMetadata, Result, WorldBorder,
-    host::{datapack, logging, server_status, worlds},
+    host::{chunks, datapack, logging, server_status, worlds},
     register_plugin,
 };
 
@@ -26,7 +26,9 @@ impl Plugin for Probe {
         let enabled = datapack::is_enabled("vanilla");
         let worlds = worlds::loaded();
         let border = WorldBorder::of(&worlds[0]);
-        let chunk = worlds[0].get_chunk_at_async(-3, 1).await;
+        let chunk = chunks::load(&worlds[0], -3, 1, true)
+            .await
+            .ok_or("missing chunk")?;
         drop(worlds);
         let x = chunk.x();
         let z = chunk.z();

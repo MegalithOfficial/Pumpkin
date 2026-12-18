@@ -680,9 +680,7 @@ impl Resolver<'_> {
                     ..
                 }
             );
-        let handle_output =
-            (shared || execution == Execution::Sync) && result.owned_handle().is_some();
-        if !shared_output && !handle_output {
+        if !shared_output && result.owned_handle().is_none() {
             result.check_output(execution)?;
         }
         if !shared
@@ -734,11 +732,10 @@ impl Resolver<'_> {
                         }
                         owned = true;
                     }
-                    Value::BorrowedField { .. }
-                        if execution != Execution::Async && receiver != Some(true) => {}
+                    Value::BorrowedField { .. } if receiver != Some(true) => {}
                     Value::BorrowedField { .. } => {
                         return Err(format!(
-                            "{name}: borrowed imports require a sync or blocking call without a mutable receiver"
+                            "{name}: borrowed imports cannot alias a mutable receiver"
                         ));
                     }
                     Value::Resource { borrowed: true, .. } if receiver == Some(true) => {

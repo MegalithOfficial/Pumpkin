@@ -535,8 +535,9 @@ fn method(
                         );
                         quote!(#id)
                     }
-                    Value::BorrowedField { .. } if op.execution == Execution::Blocking => {
-                        prepare.extend(quote!(let #id=accessor.get_res(&#id)?;));
+                    Value::BorrowedField { .. } if op.execution != Execution::Sync => {
+                        // Clone the backing value after owned transfers and before suspension.
+                        borrow.extend(quote!(let #id=accessor.get_res(&#id)?;));
                         quote!(&#id)
                     }
                     Value::BorrowedField { .. } | Value::Resource { borrowed: true, .. } => {

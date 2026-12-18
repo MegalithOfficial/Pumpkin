@@ -41,6 +41,7 @@ world plugin {
     import biome-registry;
     import blocks;
     import boss-bar;
+    import chunks;
     import context;
     import datapack;
     import display;

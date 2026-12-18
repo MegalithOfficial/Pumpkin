@@ -24,6 +24,17 @@ impl Plugin for Probe {
         let worlds = server.get_all_worlds();
         let border = worlds[0].get_world_border();
         let chunk = worlds[0].get_chunk_at_async(-3, 1).await;
+        if !worlds[0].is_chunk_loaded(-3, 1) {
+            return Err("legacy lookup missed the loaded chunk".into());
+        }
+        let loaded = worlds[0]
+            .load_chunk(-3, 1, false)
+            .await
+            .ok_or("legacy load failed")?;
+        if loaded.get_x() != chunk.get_x() || loaded.get_z() != chunk.get_z() {
+            return Err("legacy chunk handles disagree".into());
+        }
+        drop(loaded);
         drop(worlds);
         let x = chunk.get_x();
         let z = chunk.get_z();

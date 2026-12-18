@@ -374,8 +374,17 @@ fn shared_resources_cannot_mutably_borrow_or_return_a_store_reference() {
 
 #[test]
 fn imported_handle_borrows_cannot_escape_the_store_call() {
+    let api = discover(
+        "inventory",
+        r#"
+        #[api(resource = "items")] pub type Item = std::sync::Arc<ItemData>;
+        #[api] pub async fn inspect(item: &Item) {}
+    "#,
+    )
+    .unwrap();
+    let host = operations::host(&api).unwrap().to_string();
+    assert!(host.find("get_res").unwrap() < host.find("async move").unwrap());
     for signature in [
-        "pub async fn consume(item: &Item) {}",
         "pub fn leak() -> &Item { unreachable!() }",
         "pub fn nested(items: Vec<&Item>) {}",
     ] {

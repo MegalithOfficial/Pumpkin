@@ -222,18 +222,6 @@ fn wrappers<'a>(
         } else {
             f.result.is_some().then(|| quote!(.map(|value|(value,))))
         };
-        let resource = f
-            .kind
-            .resource()
-            .map(|id| old.types[id].name.as_deref().ok_or("missing resource name"))
-            .transpose()?;
-        let suffix = if f.kind.is_async() { "WithStore" } else { "" };
-        let host = format_ident!(
-            "Host{}{}",
-            heck::ToUpperCamelCase::to_upper_camel_case(resource.unwrap_or_default()),
-            suffix
-        );
-        let host = quote!(crate::pumpkin::plugin::#module::#host);
         let tuple = quote!((#(#params,)*):(#(#types,)*));
         let call = if let Some(adapter) = &route.adapter {
             let path = bindings.adapter(&route.source, adapter)?;
@@ -280,6 +268,28 @@ fn wrappers<'a>(
         } else {
             super::legacy::binding(current, target)?;
             let target_fn = interface_fn(current, target, method)?;
+            let resource = target_fn
+                .kind
+                .resource()
+                .map(|id| {
+                    current.types[id]
+                        .name
+                        .as_deref()
+                        .ok_or("missing resource name")
+                })
+                .transpose()?;
+            let suffix = if target_fn.kind.is_async() {
+                "WithStore"
+            } else {
+                ""
+            };
+            let host = format_ident!(
+                "Host{}{}",
+                heck::ToUpperCamelCase::to_upper_camel_case(resource.unwrap_or_default()),
+                suffix
+            );
+            let host = quote!(crate::pumpkin::plugin::#module::#host);
+
             let method = if matches!(target_fn.kind, wit_parser::FunctionKind::Constructor(_)) {
                 format_ident!("new")
             } else {

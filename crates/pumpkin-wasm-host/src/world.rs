@@ -19,17 +19,17 @@ use crate::pumpkin::plugin::game_rules::{
 use crate::pumpkin::plugin::world::{
     Block as WitBlock, BlockDirection as WitBlockDirection, BlockEntityType,
     BlockFlags as WitBlockFlags, BlockPos as WitBlockPos, BlockState as WitBlockState,
-    BlockStateInfo as WitBlockStateInfo, BoundingBox as WitBoundingBox, Chunk as WitChunk,
-    Flammable as WitFlammable, NoteblockInstrument as WitNoteblockInstrument,
-    PistonBehavior as WitPistonBehavior, RayTraceBlockResult as WitRayTraceBlockResult,
-    RayTraceEntityResult as WitRayTraceEntityResult, WorldSpawnLocation as WitWorldSpawnLocation,
+    BlockStateInfo as WitBlockStateInfo, BoundingBox as WitBoundingBox, Flammable as WitFlammable,
+    NoteblockInstrument as WitNoteblockInstrument, PistonBehavior as WitPistonBehavior,
+    RayTraceBlockResult as WitRayTraceBlockResult, RayTraceEntityResult as WitRayTraceEntityResult,
+    WorldSpawnLocation as WitWorldSpawnLocation,
 };
 use crate::pumpkin::{self, plugin::world::World};
 use crate::state::PluginHostState;
 use pumpkin_core::entity::mob::spawn::{EntitySpawnReason, finalize_spawn};
 use pumpkin_core::world::explosion::ExplosionInteraction;
 use pumpkin_data::game_rules::{GameRule, GameRuleValue};
-use pumpkin_plugin_host::world::{BiomeId, Chunk, ChunkBuffer, ChunkPhase};
+use pumpkin_plugin_host::world::{BiomeId, ChunkBuffer, ChunkPhase};
 
 pub(crate) fn from_wit_game_rule(rule: WitGameRule) -> GameRule {
     // SAFETY: WIT GameRule and pumpkin_data::game_rules::GameRule have identical variant order
@@ -338,94 +338,6 @@ impl pumpkin::plugin::world::HostWorld for PluginHostState {
         new_info.spawn_pitch = location.pitch;
         world_ref.level_info.store(Arc::new(new_info));
         Ok(())
-    }
-
-    fn is_chunk_loaded(
-        &mut self,
-        world: Resource<World>,
-        x: i32,
-        z: i32,
-    ) -> wasmtime::Result<bool> {
-        let world_ref = self.get(&world)?;
-        let pos = pumpkin_util::math::vector2::Vector2::new(x, z);
-        Ok(world_ref.level.is_chunk_loaded(&pos))
-    }
-
-    fn is_chunk_force_loaded(
-        &mut self,
-        world: Resource<World>,
-        x: i32,
-        z: i32,
-    ) -> wasmtime::Result<bool> {
-        let world_ref = self.get(&world)?;
-        let pos = pumpkin_util::math::vector2::Vector2::new(x, z);
-        Ok(world_ref.forced_chunks.lock_ignore_poison().contains(&pos))
-    }
-
-    fn set_chunk_force_loaded(
-        &mut self,
-        world: Resource<World>,
-        x: i32,
-        z: i32,
-        forced: bool,
-    ) -> wasmtime::Result<()> {
-        pumpkin_plugin_host::world::set_chunk_force_loaded(
-            self.get(&world)?,
-            pumpkin_util::math::vector2::Vector2::new(x, z),
-            forced,
-        );
-        Ok(())
-    }
-
-    fn get_force_loaded_chunks(
-        &mut self,
-        world: Resource<World>,
-    ) -> wasmtime::Result<Vec<(i32, i32)>> {
-        let world_ref = self.get(&world)?;
-        let forced = world_ref.forced_chunks.lock_ignore_poison();
-        Ok(forced.iter().map(|pos| (pos.x, pos.y)).collect())
-    }
-
-    fn get_loaded_chunks(
-        &mut self,
-        world: Resource<World>,
-    ) -> wasmtime::Result<Vec<Resource<WitChunk>>> {
-        let world_provider = self.get(&world)?.clone();
-        let chunks: Vec<_> = world_provider
-            .level
-            .loaded_chunks
-            .iter()
-            .map(|entry| Chunk(world_provider.clone(), Arc::downgrade(entry.value())))
-            .collect();
-        self.add_many(chunks)
-    }
-
-    fn get_loaded_chunk_count(&mut self, world: Resource<World>) -> wasmtime::Result<u32> {
-        let world_ref = self.get(&world)?;
-        Ok(world_ref.level.loaded_chunk_count() as u32)
-    }
-
-    fn get_chunk(
-        &mut self,
-        world: Resource<World>,
-        x: i32,
-        z: i32,
-    ) -> wasmtime::Result<Option<Resource<WitChunk>>> {
-        let world_res = self.get(&world)?;
-        let world_provider = world_res.clone();
-        let pos = pumpkin_util::math::vector2::Vector2::new(x, z);
-
-        let chunk = world_provider
-            .level
-            .loaded_chunks
-            .get(&pos)
-            .map(|c| c.value().clone());
-        if let Some(chunk) = chunk {
-            let res = self.add(Chunk(world_provider, Arc::downgrade(&chunk)))?;
-            Ok(Some(res))
-        } else {
-            Ok(None)
-        }
     }
 
     fn get_block_state_id(
@@ -1631,63 +1543,6 @@ impl pumpkin::plugin::world::HostWorldWithStore<PluginHostState> for HasSelf<Plu
         update_flags: WitBlockFlags,
     ) -> wasmtime::Result<()> {
         set_block_state_with_store(accessor, world, pos, state, update_flags).await
-    }
-
-    async fn is_chunk_generated(
-        accessor: &Accessor<PluginHostState, Self>,
-        world: Resource<World>,
-        x: i32,
-        z: i32,
-    ) -> wasmtime::Result<bool> {
-        let world = accessor.with(|mut host| world_from_state(host.get(), &world))?;
-        let pos = pumpkin_util::math::vector2::Vector2::new(x, z);
-        Ok(world.level.is_chunk_generated(pos).await)
-    }
-
-    async fn load_chunk(
-        accessor: &Accessor<PluginHostState, Self>,
-        world: Resource<World>,
-        x: i32,
-        z: i32,
-        generate: bool,
-    ) -> wasmtime::Result<Option<Resource<WitChunk>>> {
-        let world = accessor.with(|mut host| world_from_state(host.get(), &world))?;
-        let pos = pumpkin_util::math::vector2::Vector2::new(x, z);
-        if !generate && !world.level.is_chunk_generated(pos).await {
-            return Ok(None);
-        }
-        let Some(chunk) = world.level.try_get_or_fetch_chunk(pos, Arc::clone).await else {
-            return Ok(None);
-        };
-        let res = accessor.add_res(Chunk(world, Arc::downgrade(&chunk)))?;
-        Ok(Some(res))
-    }
-
-    async fn get_chunk_at_async(
-        accessor: &Accessor<PluginHostState, Self>,
-        world: Resource<World>,
-        x: i32,
-        z: i32,
-    ) -> wasmtime::Result<Resource<WitChunk>> {
-        let world = accessor.with(|mut host| world_from_state(host.get(), &world))?;
-        let pos = pumpkin_util::math::vector2::Vector2::new(x, z);
-        let chunk = world
-            .level
-            .try_get_or_fetch_chunk(pos, Arc::clone)
-            .await
-            .ok_or_else(|| wasmtime::Error::msg("chunk could not be loaded"))?;
-        accessor.add_res(Chunk(world, Arc::downgrade(&chunk)))
-    }
-
-    async fn delete_chunk(
-        accessor: &Accessor<PluginHostState, Self>,
-        world: Resource<World>,
-        x: i32,
-        z: i32,
-    ) -> wasmtime::Result<bool> {
-        let world = accessor.with(|mut host| world_from_state(host.get(), &world))?;
-        let pos = pumpkin_util::math::vector2::Vector2::new(x, z);
-        Ok(world.level.delete_chunk(pos).await)
     }
 
     async fn break_block(

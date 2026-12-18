@@ -5,6 +5,7 @@ use crate::{
         bans::{BanOptions, HostWithStore},
         blocks,
         boss_bar::BossBar,
+        chunks,
         common::{BlockPos, Position},
         gui::{Gui, HostGui},
         player::{BanIpOptions, BanPlayerOptions, Player},
@@ -360,6 +361,19 @@ pub(super) fn delete_by_id(state: &PluginHostState, id: i32) -> wasmtime::Result
         &pumpkin_protocol::java::client::play::CDeleteChat::from_cache_id(id),
     );
     Ok(())
+}
+
+pub(super) async fn get_chunk_at_async(
+    accessor: &Accessor<PluginHostState, HasSelf<PluginHostState>>,
+    world: Resource<World>,
+    x: i32,
+    z: i32,
+) -> wasmtime::Result<Resource<Chunk>> {
+    <HasSelf<PluginHostState> as chunks::HostWithStore<PluginHostState>>::load(
+        accessor, world, x, z, true,
+    )
+    .await?
+    .ok_or_else(|| wasmtime::Error::msg("chunk could not be loaded"))
 }
 
 // Both released constructors trapped on failure and returned an owned handle.

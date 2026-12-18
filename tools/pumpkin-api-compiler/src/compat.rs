@@ -520,7 +520,9 @@ fn adjacent(
         } else if let Some(reason) = rules.semantics.get(path) {
             issues.insert(format!("{path} requires an adapter: {reason}"));
         } else if let Some(c) = current {
-            if let Some(reason) = sig.change(c) {
+            if let Some(reason) = sig.change(c)
+                && !(rules.renames.contains_key(path) && sig.forwards_receiver(c))
+            {
                 if sig.method_to_function(c) {
                     issues.insert(format!(
                         "{path} -> {target} requires an adapter to validate the borrowed receiver"

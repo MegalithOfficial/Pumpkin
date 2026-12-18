@@ -779,3 +779,39 @@ fn alias_can_target_a_retained_operation_but_redirects_cannot_collide() -> Resul
     );
     Ok(())
 }
+
+#[test]
+fn method_move_forwards_an_identical_borrow_only() -> Result<(), String> {
+    let old = contract(
+        2,
+        "interface hub { resource item { read: func(id:u32) -> bool; } resource other; }",
+    )?;
+    let mut rules = Rules::default();
+    rules.renames.insert(
+        "fixture:api/hub/[method]item.read".into(),
+        "fixture:api/lookup/read".into(),
+    );
+    for (parameter, kind, valid) in [
+        ("borrow<item>", "func", true),
+        ("item", "func", false),
+        ("borrow<other>", "func", false),
+        ("borrow<item>", "async func", false),
+    ] {
+        let new = contract(
+            3,
+            &format!(
+                "interface hub {{ resource item; resource other; }} interface lookup {{ use hub.{{item,other}}; read: {kind}(entry:{parameter},id:u32) -> bool; }}"
+            ),
+        )?;
+        let result = plan(&[&old, &new], std::slice::from_ref(&rules));
+        if valid {
+            assert_eq!(result?[0].args, [Argument::Input(0), Argument::Input(1)]);
+        } else {
+            assert!(
+                result.is_err_and(|error| error.contains("borrowed receiver")),
+                "{parameter} {kind}"
+            );
+        }
+    }
+    Ok(())
+}
