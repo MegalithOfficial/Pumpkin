@@ -16,6 +16,7 @@ use crate::command::errors::command_syntax_error::CommandSyntaxError;
 use crate::command::errors::error_types::CommandErrorType;
 use crate::command::node::dispatcher::CommandDispatcher;
 use crate::command::node::{CommandExecutor, CommandExecutorResult};
+use crate::world::border::{MAX_CENTER_COORDINATE, MAX_SIZE};
 
 const DESCRIPTION: &str = "Manages the world border.";
 const PERMISSION: &str = "minecraft:command.worldborder";
@@ -32,14 +33,11 @@ const ERROR_TOO_SMALL: CommandErrorType<0> = CommandErrorType::new(
     translation::java::COMMANDS_WORLDBORDER_SET_FAILED_SMALL,
     translation::java::COMMANDS_WORLDBORDER_SET_FAILED_SMALL,
 );
-const MAX_SIZE: f64 = 5.999_997e7;
 
 const ERROR_TOO_BIG: CommandErrorType<1> = CommandErrorType::new(
     translation::java::COMMANDS_WORLDBORDER_SET_FAILED_BIG,
     translation::java::COMMANDS_WORLDBORDER_SET_FAILED_BIG,
 );
-/// Vanilla `WorldBorder.MAX_CENTER_COORDINATE`.
-const MAX_CENTER_COORDINATE: f64 = 2.999_998_4e7;
 
 const ERROR_TOO_FAR_OUT: CommandErrorType<1> = CommandErrorType::new(
     translation::java::COMMANDS_WORLDBORDER_SET_FAILED_FAR,

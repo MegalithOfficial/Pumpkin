@@ -22,8 +22,7 @@ use crate::pumpkin::plugin::world::{
     BlockStateInfo as WitBlockStateInfo, BoundingBox as WitBoundingBox, Chunk as WitChunk,
     Flammable as WitFlammable, NoteblockInstrument as WitNoteblockInstrument,
     PistonBehavior as WitPistonBehavior, RayTraceBlockResult as WitRayTraceBlockResult,
-    RayTraceEntityResult as WitRayTraceEntityResult, WorldBorder as WitWorldBorder,
-    WorldSpawnLocation as WitWorldSpawnLocation,
+    RayTraceEntityResult as WitRayTraceEntityResult, WorldSpawnLocation as WitWorldSpawnLocation,
 };
 use crate::pumpkin::{self, plugin::world::World};
 use crate::state::ChunkBuffer;
@@ -280,8 +279,6 @@ impl WorldHostStateExt for PluginHostState {
     }
 }
 
-impl pumpkin::plugin::world::Host for PluginHostState {}
-
 impl From<pumpkin_plugin_host::blocks::Block> for WitBlock {
     fn from(block: pumpkin_plugin_host::blocks::Block) -> Self {
         to_wit_block(block)
@@ -321,18 +318,6 @@ impl pumpkin::plugin::world::HostWorld for PluginHostState {
 
     fn get_seed(&mut self, world: Resource<World>) -> wasmtime::Result<i64> {
         Ok(self.get(&world)?.level.seed.0 as i64)
-    }
-
-    fn get_border(&mut self, world: Resource<World>) -> wasmtime::Result<Resource<WitWorldBorder>> {
-        self.get_world_border(world)
-    }
-
-    fn get_world_border(
-        &mut self,
-        world: Resource<World>,
-    ) -> wasmtime::Result<Resource<WitWorldBorder>> {
-        let world_res = self.get(&world)?;
-        self.add(world_res.clone())
     }
 
     fn get_spawn_location(
@@ -2376,237 +2361,6 @@ impl pumpkin::plugin::world::HostChunk for PluginHostState {
     }
 
     fn drop(&mut self, rep: Resource<WitChunk>) -> wasmtime::Result<()> {
-        self.drop(rep)
-    }
-}
-
-impl pumpkin::plugin::world::HostWorldBorder for PluginHostState {
-    fn get_center_x(&mut self, border: Resource<WitWorldBorder>) -> wasmtime::Result<f64> {
-        let border_res = self.get(&border)?;
-        Ok(border_res.worldborder.lock_ignore_poison().center_x)
-    }
-
-    fn get_center_z(&mut self, border: Resource<WitWorldBorder>) -> wasmtime::Result<f64> {
-        let border_res = self.get(&border)?;
-        Ok(border_res.worldborder.lock_ignore_poison().center_z)
-    }
-
-    fn get_center(&mut self, border: Resource<WitWorldBorder>) -> wasmtime::Result<WitPosition> {
-        let border_res = self.get(&border)?;
-        let guard = border_res.worldborder.lock_ignore_poison();
-        Ok(super::events::to_wasm_position(
-            pumpkin_util::math::vector3::Vector3::new(guard.center_x, 0.0, guard.center_z),
-        ))
-    }
-
-    fn set_center(
-        &mut self,
-        border: Resource<WitWorldBorder>,
-        x: f64,
-        z: f64,
-    ) -> wasmtime::Result<()> {
-        let border_res = self.get(&border)?;
-        let world = border_res.clone();
-        world
-            .worldborder
-            .lock_ignore_poison()
-            .set_center(&world, x, z);
-        Ok(())
-    }
-
-    fn get_diameter(&mut self, border: Resource<WitWorldBorder>) -> wasmtime::Result<f64> {
-        let border_res = self.get(&border)?;
-        Ok(border_res.worldborder.lock_ignore_poison().new_diameter)
-    }
-
-    fn get_size(&mut self, border: Resource<WitWorldBorder>) -> wasmtime::Result<f64> {
-        self.get_diameter(border)
-    }
-
-    fn set_diameter(
-        &mut self,
-        border: Resource<WitWorldBorder>,
-        diameter: f64,
-        speed: Option<u64>,
-    ) -> wasmtime::Result<()> {
-        let border_res = self.get(&border)?;
-        let world = border_res.clone();
-        world.worldborder.lock_ignore_poison().set_diameter(
-            &world,
-            diameter,
-            speed.map(|s| s as i64),
-        );
-        Ok(())
-    }
-
-    fn set_size(&mut self, border: Resource<WitWorldBorder>, size: f64) -> wasmtime::Result<()> {
-        self.set_diameter(border, size, None)
-    }
-
-    fn set_size_transition(
-        &mut self,
-        border: Resource<WitWorldBorder>,
-        new_size: f64,
-        time_seconds: u64,
-    ) -> wasmtime::Result<()> {
-        let speed_ticks = time_seconds.saturating_mul(20);
-        self.set_diameter(border, new_size, Some(speed_ticks))
-    }
-
-    fn get_target_diameter(&mut self, border: Resource<WitWorldBorder>) -> wasmtime::Result<f64> {
-        let border_res = self.get(&border)?;
-        Ok(border_res.worldborder.lock_ignore_poison().new_diameter)
-    }
-
-    fn get_target_speed(&mut self, border: Resource<WitWorldBorder>) -> wasmtime::Result<i64> {
-        let border_res = self.get(&border)?;
-        Ok(border_res.worldborder.lock_ignore_poison().speed)
-    }
-
-    fn get_warning_distance(&mut self, border: Resource<WitWorldBorder>) -> wasmtime::Result<i32> {
-        let border_res = self.get(&border)?;
-        Ok(border_res.worldborder.lock_ignore_poison().warning_blocks)
-    }
-
-    fn set_warning_distance(
-        &mut self,
-        border: Resource<WitWorldBorder>,
-        distance: i32,
-    ) -> wasmtime::Result<()> {
-        let border_res = self.get(&border)?;
-        let world = border_res.clone();
-        world
-            .worldborder
-            .lock_ignore_poison()
-            .set_warning_distance(&world, distance);
-        Ok(())
-    }
-
-    fn get_warning_delay(&mut self, border: Resource<WitWorldBorder>) -> wasmtime::Result<i32> {
-        let border_res = self.get(&border)?;
-        Ok(border_res.worldborder.lock_ignore_poison().warning_time)
-    }
-
-    fn set_warning_delay(
-        &mut self,
-        border: Resource<WitWorldBorder>,
-        delay: i32,
-    ) -> wasmtime::Result<()> {
-        let border_res = self.get(&border)?;
-        let world = border_res.clone();
-        world
-            .worldborder
-            .lock_ignore_poison()
-            .set_warning_delay(&world, delay);
-        Ok(())
-    }
-
-    fn get_warning_time(&mut self, border: Resource<WitWorldBorder>) -> wasmtime::Result<i32> {
-        self.get_warning_delay(border)
-    }
-
-    fn set_warning_time(
-        &mut self,
-        border: Resource<WitWorldBorder>,
-        time: i32,
-    ) -> wasmtime::Result<()> {
-        self.set_warning_delay(border, time)
-    }
-
-    fn get_damage_buffer(&mut self, border: Resource<WitWorldBorder>) -> wasmtime::Result<f64> {
-        let border_res = self.get(&border)?;
-        Ok(f64::from(
-            border_res.worldborder.lock_ignore_poison().buffer,
-        ))
-    }
-
-    fn set_damage_buffer(
-        &mut self,
-        border: Resource<WitWorldBorder>,
-        buffer: f64,
-    ) -> wasmtime::Result<()> {
-        let border_res = self.get(&border)?;
-        border_res
-            .worldborder
-            .lock_ignore_poison()
-            .set_damage_buffer(buffer as f32);
-        Ok(())
-    }
-
-    fn get_damage_amount(&mut self, border: Resource<WitWorldBorder>) -> wasmtime::Result<f64> {
-        let border_res = self.get(&border)?;
-        Ok(f64::from(
-            border_res.worldborder.lock_ignore_poison().damage_per_block,
-        ))
-    }
-
-    fn set_damage_amount(
-        &mut self,
-        border: Resource<WitWorldBorder>,
-        damage: f64,
-    ) -> wasmtime::Result<()> {
-        let border_res = self.get(&border)?;
-        border_res
-            .worldborder
-            .lock_ignore_poison()
-            .set_damage_per_block(damage as f32);
-        Ok(())
-    }
-
-    fn contains(
-        &mut self,
-        border: Resource<WitWorldBorder>,
-        x: f64,
-        z: f64,
-    ) -> wasmtime::Result<bool> {
-        let border_res = self.get(&border)?;
-        Ok(border_res.worldborder.lock_ignore_poison().contains(x, z))
-    }
-
-    fn contains_pos(
-        &mut self,
-        border: Resource<WitWorldBorder>,
-        pos: WitPosition,
-    ) -> wasmtime::Result<bool> {
-        let border_res = self.get(&border)?;
-        Ok(border_res
-            .worldborder
-            .lock_ignore_poison()
-            .contains(pos.0, pos.2))
-    }
-
-    fn get_max_center_coordinate(
-        &mut self,
-        border: Resource<WitWorldBorder>,
-    ) -> wasmtime::Result<i32> {
-        let border_res = self.get(&border)?;
-        Ok(border_res
-            .worldborder
-            .lock_ignore_poison()
-            .portal_teleport_boundary)
-    }
-
-    fn set_max_center_coordinate(
-        &mut self,
-        border: Resource<WitWorldBorder>,
-        max: i32,
-    ) -> wasmtime::Result<()> {
-        let border_res = self.get(&border)?;
-        border_res
-            .worldborder
-            .lock_ignore_poison()
-            .portal_teleport_boundary = max;
-        Ok(())
-    }
-
-    fn reset(&mut self, border: Resource<WitWorldBorder>) -> wasmtime::Result<()> {
-        let border_res = self.get(&border)?;
-        let world = border_res.clone();
-        world.worldborder.lock_ignore_poison().reset(&world);
-        Ok(())
-    }
-
-    fn drop(&mut self, rep: Resource<WitWorldBorder>) -> wasmtime::Result<()> {
         self.drop(rep)
     }
 }

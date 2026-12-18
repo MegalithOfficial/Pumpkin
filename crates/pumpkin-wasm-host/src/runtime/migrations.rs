@@ -1,21 +1,151 @@
 //! Semantic conversions for legacy guest operations.
 use crate::{
-    AccessorExt, RequireServer,
+    AccessorExt, LockIgnorePoison, RequireServer,
     pumpkin::plugin::{
         bans::{BanOptions, HostWithStore},
         blocks,
         boss_bar::BossBar,
+        common::Position,
         player::{BanIpOptions, BanPlayerOptions, Player},
         server::Dimension,
         text::TextComponent,
         uuid::Uuid,
-        world::{Block, BlockState, BlockStateInfo, World},
+        world::{Block, BlockState, BlockStateInfo, HostWorldBorder, World, WorldBorder},
         worlds,
     },
     run_blocking,
     state::PluginHostState,
 };
 use wasmtime::component::{Accessor, HasSelf, Resource};
+
+// Both historical world getters return an independently owned view.
+pub(super) fn open_border(
+    state: &mut PluginHostState,
+    world: Resource<World>,
+) -> wasmtime::Result<Resource<WorldBorder>> {
+    state.of(world)
+}
+
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Generated adapters forward the borrowed WIT handle by value"
+)]
+fn border_world(
+    state: &PluginHostState,
+    border: Resource<WorldBorder>,
+) -> wasmtime::Result<&pumpkin_core::world::World> {
+    Ok(&state.get(&border)?.0)
+}
+
+pub(super) fn set_border_center(
+    state: &PluginHostState,
+    border: Resource<WorldBorder>,
+    x: f64,
+    z: f64,
+) -> wasmtime::Result<()> {
+    let world = border_world(state, border)?;
+    world
+        .worldborder
+        .lock_ignore_poison()
+        .set_center(world, x, z);
+    Ok(())
+}
+
+pub(super) fn border_x(
+    state: &mut PluginHostState,
+    border: Resource<WorldBorder>,
+) -> wasmtime::Result<f64> {
+    Ok(state.center(border)?.0)
+}
+
+pub(super) fn border_z(
+    state: &mut PluginHostState,
+    border: Resource<WorldBorder>,
+) -> wasmtime::Result<f64> {
+    Ok(state.center(border)?.1)
+}
+
+pub(super) fn border_position(
+    state: &mut PluginHostState,
+    border: Resource<WorldBorder>,
+) -> wasmtime::Result<Position> {
+    let (x, z) = state.center(border)?;
+    Ok((x, 0.0, z))
+}
+
+pub(super) fn border_contains_position(
+    state: &mut PluginHostState,
+    border: Resource<WorldBorder>,
+    pos: Position,
+) -> wasmtime::Result<bool> {
+    state.contains(border, pos.0, pos.2)
+}
+
+pub(super) fn border_size(
+    state: &mut PluginHostState,
+    border: Resource<WorldBorder>,
+) -> wasmtime::Result<f64> {
+    state.target_diameter(border)
+}
+
+pub(super) fn border_warning_delay(
+    state: &mut PluginHostState,
+    border: Resource<WorldBorder>,
+) -> wasmtime::Result<i32> {
+    state.warning_time(border)
+}
+
+pub(super) fn set_border_warning_delay(
+    state: &mut PluginHostState,
+    border: Resource<WorldBorder>,
+    delay: i32,
+) -> wasmtime::Result<()> {
+    state.set_warning_time(border, delay)
+}
+
+// The original getter read the stored speed, which is not updated by set_diameter.
+pub(super) fn border_speed(
+    state: &PluginHostState,
+    border: Resource<WorldBorder>,
+) -> wasmtime::Result<i64> {
+    Ok(border_world(state, border)?
+        .worldborder
+        .lock_ignore_poison()
+        .speed)
+}
+
+// Preserve the released raw duration and cast, including the seconds-to-ticks
+// conversion of set-size-transition. New callers supply milliseconds directly.
+pub(super) fn set_border_diameter(
+    state: &PluginHostState,
+    border: Resource<WorldBorder>,
+    diameter: f64,
+    speed: Option<u64>,
+) -> wasmtime::Result<()> {
+    let world = border_world(state, border)?;
+    world
+        .worldborder
+        .lock_ignore_poison()
+        .set_diameter(world, diameter, speed.map(|s| s as i64));
+    Ok(())
+}
+
+pub(super) fn set_border_size(
+    state: &PluginHostState,
+    border: Resource<WorldBorder>,
+    size: f64,
+) -> wasmtime::Result<()> {
+    set_border_diameter(state, border, size, None)
+}
+
+pub(super) fn transition_border_size(
+    state: &PluginHostState,
+    border: Resource<WorldBorder>,
+    size: f64,
+    seconds: u64,
+) -> wasmtime::Result<()> {
+    set_border_diameter(state, border, size, Some(seconds.saturating_mul(20)))
+}
 
 // The released resolver ignored unrecognized pairs and used the generated
 // property constructors, including their handling of incomplete states.

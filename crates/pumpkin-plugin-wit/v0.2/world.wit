@@ -809,71 +809,6 @@ interface %world {
         has-custom-data: func(namespace: string, key: string) -> bool;
     }
 
-    /// Represents the boundaries of a world.
-    resource world-border {
-        /// Gets the center X coordinate of the border.
-        get-center-x: func() -> f64;
-        /// Gets the center Z coordinate of the border.
-        get-center-z: func() -> f64;
-        /// Gets the center position of the border.
-        get-center: func() -> position;
-        /// Sets the center coordinates of the border.
-        set-center: func(x: f64, z: f64);
-
-        /// Gets the current diameter of the border.
-        get-diameter: func() -> f64;
-        /// Gets the current diameter of the border (alias for get-diameter).
-        get-size: func() -> f64;
-        /// Sets the diameter of the border, optionally with a speed (in ticks) for lerping.
-        set-diameter: func(diameter: f64, speed: option<u64>);
-        /// Sets the size of the border instantly.
-        set-size: func(size: f64);
-        /// Sets the size of the border with a transition duration in seconds.
-        set-size-transition: func(new-size: f64, time-seconds: u64);
-
-        /// Gets the target diameter when lerping/transitioning.
-        get-target-diameter: func() -> f64;
-        /// Gets the target transition duration/speed in ticks.
-        get-target-speed: func() -> s64;
-
-        /// Gets the distance from the border where warning effects start (in blocks).
-        get-warning-distance: func() -> s32;
-        /// Sets the warning distance (in blocks).
-        set-warning-distance: func(distance: s32);
-
-        /// Gets the time before a player hitting the border is warned (in seconds).
-        get-warning-delay: func() -> s32;
-        /// Sets the warning delay (in seconds).
-        set-warning-delay: func(delay: s32);
-        /// Gets the warning time (alias for get-warning-delay).
-        get-warning-time: func() -> s32;
-        /// Sets the warning time (alias for set-warning-delay).
-        set-warning-time: func(time: s32);
-
-        /// Gets the safe damage buffer distance outside the border (in blocks).
-        get-damage-buffer: func() -> f64;
-        /// Sets the safe damage buffer distance outside the border (in blocks).
-        set-damage-buffer: func(buffer: f64);
-
-        /// Gets the damage amount inflicted per block per second when outside the buffer.
-        get-damage-amount: func() -> f64;
-        /// Sets the damage amount inflicted per block per second when outside the buffer.
-        set-damage-amount: func(damage: f64);
-
-        /// Returns whether the specified coordinates are within the border.
-        contains: func(x: f64, z: f64) -> bool;
-        /// Returns whether the specified position is within the border.
-        contains-pos: func(pos: position) -> bool;
-
-        /// Gets the portal teleport boundary / max center coordinate of the border.
-        get-max-center-coordinate: func() -> s32;
-        /// Sets the portal teleport boundary / max center coordinate of the border.
-        set-max-center-coordinate: func(max: s32);
-
-        /// Resets the world border to vanilla default settings.
-        reset: func();
-    }
-
     /// World difficulty level.
     enum world-difficulty {
         peaceful,
@@ -925,12 +860,6 @@ interface %world {
 
         /// Returns the world generation seed of this world.
         get-seed: func() -> s64;
-
-        /// Gets the world border associated with this world (alias for get-world-border).
-        get-border: func() -> world-border;
-
-        /// Gets the world border associated with this world.
-        get-world-border: func() -> world-border;
 
         /// Gets the chunk at the specified chunk coordinates.
         get-chunk: func(x: s32, z: s32) -> option<chunk>;
@@ -1328,5 +1257,47 @@ interface %world {
     record block-state-info {
         name: string,
         properties: list<tuple<string, string>>,
+    }
+
+    // Generated declarations
+    resource world-border {
+        /// Borrows a world to open a live view of its border. All views of the same
+        /// world share changes. Dropping a view leaves the border intact.
+        of: static func(%world: borrow<%world>) -> world-border;
+        /// Returns the horizontal center as (x, z) in blocks.
+        center: func() -> tuple<f64, f64>;
+        /// Moves the center and notifies players in this world.
+        /// Rejects non-finite coordinates and centers outside the command limits.
+        move-center: func(x: f64, z: f64) -> result<_, string>;
+        /// Returns the target diameter in blocks, even during a client transition.
+        target-diameter: func() -> f64;
+        /// Sets the diameter in blocks. Omit the duration for an instant change.
+        /// The server applies the target immediately while clients animate the transition.
+        resize: func(diameter: f64, duration-ms: option<u64>) -> result<_, string>;
+        /// Returns the distance in blocks at which clients warn players.
+        warning-distance: func() -> s32;
+        /// Changes the warning distance in blocks for all players in the world.
+        set-warning-distance: func(distance: s32);
+        /// Returns the client warning time in seconds.
+        warning-time: func() -> s32;
+        /// Sets how many seconds before a border crossing clients warn players.
+        set-warning-time: func(time: s32);
+        /// Returns the safe distance in blocks beyond the border.
+        damage-buffer: func() -> f64;
+        /// Sets the safe distance in blocks beyond the border.
+        set-damage-buffer: func(buffer: f64);
+        /// Returns the damage per second for each block beyond the safe distance.
+        damage-per-block: func() -> f64;
+        /// Sets the damage per second for each block beyond the safe distance.
+        set-damage-per-block: func(damage: f64);
+        /// Tests horizontal coordinates against the server bounds. Minimum edges
+        /// are inclusive and maximum edges are exclusive.
+        contains: func(x: f64, z: f64) -> bool;
+        /// Returns the portal teleport boundary in blocks.
+        portal-teleport-boundary: func() -> s32;
+        /// Sets the portal teleport boundary without moving the border center.
+        set-portal-teleport-boundary: func(max: s32);
+        /// Restores the server defaults and notifies players in this world.
+        reset: func();
     }
 }

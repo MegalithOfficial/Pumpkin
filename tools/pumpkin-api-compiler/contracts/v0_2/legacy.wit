@@ -190,7 +190,33 @@ interface common {
 
 interface %world {
     use common.{position};
-    resource %world;
+    resource %world {
+        get-border: func() -> world-border;
+        get-world-border: func() -> world-border;
+    }
+    resource world-border {
+        set-center: func(x: f64, z: f64);
+        get-center-x: func() -> f64;
+        get-center-z: func() -> f64;
+        get-center: func() -> position;
+        get-diameter: func() -> f64;
+        get-size: func() -> f64;
+        set-diameter: func(diameter: f64, speed: option<u64>);
+        set-size: func(size: f64);
+        set-size-transition: func(new-size: f64, time-seconds: u64);
+        get-target-diameter: func() -> f64;
+        get-target-speed: func() -> s64;
+        get-warning-distance: func() -> s32;
+        get-warning-delay: func() -> s32;
+        set-warning-delay: func(delay: s32);
+        get-warning-time: func() -> s32;
+        get-damage-buffer: func() -> f64;
+        get-damage-amount: func() -> f64;
+        set-damage-amount: func(damage: f64);
+        contains-pos: func(pos: position) -> bool;
+        get-max-center-coordinate: func() -> s32;
+        set-max-center-coordinate: func(max: s32);
+    }
 
     enum piston-behavior {
         normal,

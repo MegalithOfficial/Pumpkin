@@ -814,9 +814,6 @@ mod resource_with {
     impl FromResource for plugin::world::Chunk {
         type Internal = (Arc<World>, Weak<pumpkin_world::chunk::ChunkData>);
     }
-    impl FromResource for plugin::world::WorldBorder {
-        type Internal = Arc<World>;
-    }
 
     impl FromResource for plugin::scoreboard::Scoreboard {
         type Internal = ScoreboardProvider;

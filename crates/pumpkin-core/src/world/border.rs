@@ -10,6 +10,11 @@ use crate::net::java::JavaClient;
 
 use super::World;
 
+/// Maximum world border diameter in blocks.
+pub const MAX_SIZE: f64 = 5.999_997e7;
+/// Vanilla `WorldBorder.MAX_CENTER_COORDINATE`.
+pub const MAX_CENTER_COORDINATE: f64 = 2.999_998_4e7;
+
 pub struct Worldborder {
     pub center_x: f64,
     pub center_z: f64,

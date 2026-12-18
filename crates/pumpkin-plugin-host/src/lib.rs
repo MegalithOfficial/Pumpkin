@@ -32,6 +32,7 @@ pub mod tags;
 pub mod text;
 pub mod uuid;
 pub mod whitelist;
+pub mod world;
 pub mod worlds;
 
 /// Failure to access the host traps the call. Guest-visible errors stay inside the result.

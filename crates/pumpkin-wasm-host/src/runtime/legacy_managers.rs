@@ -119,6 +119,52 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn world_border_views_outlive_the_world_handle() -> wasmtime::Result<()> {
+        use crate::pumpkin::plugin::world::{HostWorldBorder, WorldBorder};
+
+        let (dir, server) = test_server().await?;
+        let engine = new_engine(dir.path()).map_err(wasmtime::Error::new)?;
+        let component = Component::new(
+            &engine,
+            include_str!("../../tests/fixtures/world_border.wat"),
+        )?;
+        let mut store = Store::new(&engine, PluginHostState::new());
+        let guest = setup_linker(&engine)?
+            .instantiate_async(&mut store, &component)
+            .await?;
+        let run = guest
+            .get_typed_func::<(Resource<World>,), (Resource<WorldBorder>,)>(&mut store, "run")?;
+        let world = server
+            .worlds
+            .load()
+            .first()
+            .cloned()
+            .ok_or_else(|| wasmtime::Error::msg("missing test world"))?;
+        let handle = store.data_mut().add::<World>(world)?;
+        let (border,) = run.call_async(&mut store, (handle,)).await?;
+        let state = store.data_mut();
+        let view = || Resource::new_borrow(border.rep());
+        for diameter in [0.000_001, f64::NAN, f64::MAX] {
+            assert!(state.resize(view(), diameter, None)?.is_err());
+        }
+        assert!(state.resize(view(), 12.0, Some(u64::MAX))?.is_err());
+        assert!(state.move_center(view(), f64::INFINITY, 0.0)?.is_err());
+        state
+            .move_center(view(), 10.0, -5.0)?
+            .map_err(wasmtime::Error::msg)?;
+        // The legacy setter selected a diameter of 42, unchanged by failed resizes.
+        assert!(state.contains(view(), -11.0, -5.0)?);
+        assert!(!state.contains(view(), 31.0, -5.0)?);
+        state
+            .resize(view(), 12.0, Some(500))?
+            .map_err(wasmtime::Error::msg)?;
+        assert!(!state.contains(view(), -11.0, -5.0)?);
+        HostWorldBorder::drop(state, border)?;
+        assert!(state.resource_table.is_empty());
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn legacy_block_entity_guest_borrows_live_views_and_rejects_missing_containers()
     -> wasmtime::Result<()> {
         use crate::pumpkin::plugin::block_entity::{
