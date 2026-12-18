@@ -119,6 +119,74 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn chunk_views_share_changes_without_pinning_data() -> wasmtime::Result<()> {
+        use crate::pumpkin::plugin::{
+            common::BlockPos,
+            world::{Chunk, HostChunk},
+        };
+        let (dir, server) = test_server().await?;
+        let engine = new_engine(dir.path()).map_err(wasmtime::Error::new)?;
+        let component = Component::new(&engine, include_str!("../../tests/fixtures/chunk.wat"))?;
+        let mut store = Store::new(&engine, PluginHostState::new());
+        let guest = setup_linker(&engine)?
+            .instantiate_async(&mut store, &component)
+            .await?;
+        let run = guest.get_typed_func::<(Resource<Chunk>,), (i64,)>(&mut store, "run")?;
+        let world = server
+            .worlds
+            .load()
+            .first()
+            .cloned()
+            .ok_or_else(|| wasmtime::Error::msg("missing test world"))?;
+        let data = Arc::new(pumpkin_world::chunk::ChunkData::empty(-3, 1));
+        let view = || pumpkin_plugin_host::world::Chunk(world.clone(), Arc::downgrade(&data));
+        let handle = store.data_mut().add::<Chunk>(view())?;
+        assert_eq!(run.call_async(&mut store, (handle,)).await?, (42,));
+        let state = store.data_mut();
+        assert!(state.resource_table.is_empty());
+        let handle = state.add::<Chunk>(view())?;
+        let borrow = || Resource::new_borrow(handle.rep());
+        for (x, y, z) in [
+            (-1, 0, 0),
+            (16, 0, 0),
+            (0, i32::MAX, 0),
+            (0, i32::MIN, 0),
+            (0, 0, 16),
+        ] {
+            let pos = BlockPos { x, y, z };
+            HostChunk::set_block_state(
+                state,
+                borrow(),
+                pos,
+                pumpkin_data::Block::STONE.default_state.id.as_u16(),
+            )?;
+            assert_eq!(HostChunk::sky_light(state, borrow(), pos)?, 0);
+            assert_eq!(
+                HostChunk::block_state_id(state, borrow(), pos)?,
+                pumpkin_data::BlockStateId::AIR.as_u16()
+            );
+        }
+        assert!(
+            HostChunk::block_state_id(
+                state,
+                borrow(),
+                BlockPos {
+                    x: 15,
+                    y: -64,
+                    z: 0
+                }
+            )
+            .is_ok()
+        );
+        drop(data);
+        assert!(!HostChunk::is_loaded(state, borrow())?);
+        assert!(HostChunk::x(state, borrow()).is_err());
+        HostChunk::drop(state, handle)?;
+        assert!(state.resource_table.is_empty());
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn world_border_views_outlive_the_world_handle() -> wasmtime::Result<()> {
         use crate::pumpkin::plugin::world::{HostWorldBorder, WorldBorder};
 

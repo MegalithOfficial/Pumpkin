@@ -5,14 +5,17 @@ use crate::{
         bans::{BanOptions, HostWithStore},
         blocks,
         boss_bar::BossBar,
-        common::Position,
+        common::{BlockPos, Position},
         gui::{Gui, HostGui},
         player::{BanIpOptions, BanPlayerOptions, Player},
         screens::Screen,
         server::Dimension,
         text::TextComponent,
         uuid::Uuid,
-        world::{Block, BlockState, BlockStateInfo, HostWorldBorder, World, WorldBorder},
+        world::{
+            Block, BlockEntityType, BlockState, BlockStateInfo, Chunk, HostChunk, HostWorldBorder,
+            World, WorldBorder,
+        },
         worlds,
     },
     run_blocking,
@@ -468,6 +471,110 @@ pub(super) fn world_player_count(
 ) -> wasmtime::Result<u32> {
     let world = state.take(world)?;
     Ok(pumpkin_plugin_host::worlds::player_count(&world))
+}
+
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Generated adapters forward the borrowed WIT handle by value"
+)]
+fn chunk_view(
+    state: &PluginHostState,
+    chunk: Resource<Chunk>,
+) -> wasmtime::Result<&pumpkin_plugin_host::world::Chunk> {
+    state.get(&chunk)
+}
+
+pub(super) fn chunk_get_block_state(
+    state: &PluginHostState,
+    chunk: Resource<Chunk>,
+    pos: BlockPos,
+) -> wasmtime::Result<BlockState> {
+    let chunk = chunk_view(state, chunk)?;
+    let absolute = chunk
+        .absolute_pos(pos.into())
+        .map_err(wasmtime::Error::msg)?;
+    let id = chunk
+        .block_state_id(pos.into())
+        .map_err(wasmtime::Error::msg)?;
+    Ok(crate::world::to_wit_block_state(
+        pumpkin_data::BlockStateId::new_or_air(id).to_state(),
+        Some(&absolute),
+    ))
+}
+
+pub(super) fn chunk_get_block(
+    state: &mut PluginHostState,
+    chunk: Resource<Chunk>,
+    pos: BlockPos,
+) -> wasmtime::Result<Block> {
+    let id = HostChunk::block_state_id(state, chunk, pos)?;
+    Ok(crate::world::to_wit_block(
+        pumpkin_data::Block::from_state_id(pumpkin_data::BlockStateId::new_or_air(id)),
+    ))
+}
+
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "The released ABI passes the entire block record"
+)]
+pub(super) fn chunk_set_block(
+    state: &mut PluginHostState,
+    chunk: Resource<Chunk>,
+    pos: BlockPos,
+    block: Block,
+) -> wasmtime::Result<()> {
+    chunk_set_block_by_id(
+        state,
+        chunk,
+        pos,
+        pumpkin_data::BlockId::new_or_air(block.id).as_u16(),
+    )
+}
+
+pub(super) fn chunk_set_block_by_id(
+    state: &mut PluginHostState,
+    chunk: Resource<Chunk>,
+    pos: BlockPos,
+    id: u16,
+) -> wasmtime::Result<()> {
+    let id =
+        pumpkin_data::BlockId::new(id).ok_or_else(|| wasmtime::Error::msg("Invalid BlockId"))?;
+    HostChunk::set_block_state(
+        state,
+        chunk,
+        pos,
+        pumpkin_data::Block::from_id(id).default_state.id.as_u16(),
+    )
+}
+
+pub(super) fn chunk_get_biome(
+    state: &PluginHostState,
+    chunk: Resource<Chunk>,
+    pos: BlockPos,
+) -> wasmtime::Result<crate::pumpkin::plugin::biomes::Biome> {
+    let chunk = chunk_view(state, chunk)?;
+    let id = chunk
+        .loaded_biome_id(pos.into())
+        .map_err(wasmtime::Error::msg)?
+        .unwrap_or(0);
+    crate::world::to_wit_biome(
+        pumpkin_data::biome::Biome::from_id(id).unwrap_or(&pumpkin_data::biome::Biome::PLAINS),
+    )
+}
+
+pub(super) fn chunk_get_block_entity(
+    state: &mut PluginHostState,
+    chunk: Resource<Chunk>,
+    pos: BlockPos,
+) -> wasmtime::Result<Option<BlockEntityType>> {
+    let chunk = chunk_view(state, chunk)?;
+    let absolute = chunk
+        .absolute_pos(pos.into())
+        .map_err(wasmtime::Error::msg)?;
+    chunk.0.get_block_entity(&absolute).map_or_else(
+        || Ok(None),
+        |entity| BlockEntityType::from_host(state, entity),
+    )
 }
 
 #[cfg(test)]

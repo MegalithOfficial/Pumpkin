@@ -31,7 +31,7 @@ def check(server, binary):
     assert "Plugins (2)" in text, text
     observations = {}
     for name in ("releasedprobe", "currentprobe"):
-        result = re.search(rf"{name} limit=(\d+) vanilla=(true|false) diameter=([\d.]+)", text)
+        result = re.search(rf"{name} limit=(\d+) vanilla=(true|false) diameter=([\d.]+) chunk=-3,1", text)
         assert result and float(result[3]) > 0, text
         observations[name] = result.groups()
     assert observations["releasedprobe"] == observations["currentprobe"], text

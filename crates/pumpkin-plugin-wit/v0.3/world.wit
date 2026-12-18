@@ -718,97 +718,6 @@ interface %world {
         distance: f64,
     }
 
-    resource chunk {
-        /// Gets the chunk's X coordinate.
-        get-x: func() -> s32;
-
-        /// Gets the chunk's Z coordinate.
-        get-z: func() -> s32;
-
-        /// Gets the world this chunk belongs to.
-        get-world: func() -> %world;
-
-        /// Returns whether this chunk is currently loaded in memory.
-        is-loaded: func() -> bool;
-
-        /// Returns whether this chunk is marked as force-loaded.
-        is-force-loaded: func() -> bool;
-
-        /// Sets whether this chunk is marked as force-loaded.
-        set-force-loaded: func(forced: bool);
-
-        /// Returns all entities (including players) currently inside this chunk.
-        get-entities: func() -> list<entity>;
-
-        /// Returns the cumulative number of ticks players have inhabited this chunk.
-        get-inhabited-time: func() -> s64;
-
-        /// Sets the cumulative number of ticks players have inhabited this chunk.
-        set-inhabited-time: func(time: s64);
-
-        /// Gets the block state ID at the specified position relative to the chunk.
-        /// X and Z must be in the range [0, 15].
-        get-block-state-id: func(pos: block-pos) -> u16;
-
-        /// Gets detailed block state information at the specified position relative to the chunk.
-        /// X and Z must be in the range [0, 15].
-        get-block-state: func(pos: block-pos) -> block-state;
-
-        /// Sets the block state at the specified position relative to the chunk.
-        /// X and Z must be in the range [0, 15].
-        set-block-state: func(pos: block-pos, state: u16);
-
-        /// Gets the block at the specified position relative to the chunk.
-        /// X and Z must be in the range [0, 15].
-        get-block: func(pos: block-pos) -> block;
-
-        /// Sets the block at the specified position relative to the chunk using its default state.
-        /// X and Z must be in the range [0, 15].
-        set-block: func(pos: block-pos, block: block);
-
-        /// Sets the block by block ID at the specified position relative to the chunk using its default state.
-        /// X and Z must be in the range [0, 15].
-        set-block-by-id: func(pos: block-pos, block-id: u16);
-
-        /// Gets the biome at the specified position relative to the chunk.
-        /// X and Z must be in the range [0, 15].
-        /// Custom biomes use plains for vanilla-only gameplay and enum lookups.
-        get-biome: func(pos: block-pos) -> biome;
-
-        /// Returns the actual network ID, including custom biomes, when loaded.
-        @since(version = 0.3.0)
-        get-biome-raw-id: func(pos: block-pos) -> option<u8>;
-
-        /// Sets the 4x4x4 biome cell containing the specified position relative to the chunk.
-        /// X and Z must be in the range [0, 15].
-        set-biome: func(pos: block-pos, biome: biome);
-
-        /// Gets the block entity at the specified position relative to the chunk, if any.
-        /// X and Z must be in the range [0, 15].
-        get-block-entity: func(pos: block-pos) -> option<block-entity-type>;
-
-        /// Gets the highest non-air block Y coordinate at the specified X and Z relative to the chunk.
-        /// X and Z must be in the range [0, 15].
-        get-top-block-y: func(x: s32, z: s32) -> s32;
-
-        /// Gets the sky light level at the specified position relative to the chunk.
-        /// X and Z must be in the range [0, 15].
-        get-sky-light: func(pos: block-pos) -> u8;
-
-        /// Gets the block light level at the specified position relative to the chunk.
-        /// X and Z must be in the range [0, 15].
-        get-block-light: func(pos: block-pos) -> u8;
-
-        /// Sets a namespaced custom data value on this chunk.
-        set-custom-data: func(namespace: string, key: string, value: nbt-tree);
-        /// Returns a namespaced custom data value from this chunk, if set.
-        get-custom-data: func(namespace: string, key: string) -> option<nbt-tree>;
-        /// Removes a namespaced custom data value from this chunk.
-        remove-custom-data: func(namespace: string, key: string);
-        /// Returns whether this chunk has a namespaced custom data value.
-        has-custom-data: func(namespace: string, key: string) -> bool;
-    }
-
     /// World difficulty level.
     enum world-difficulty {
         peaceful,
@@ -1231,6 +1140,53 @@ interface %world {
     }
 
     // Generated declarations
+    resource chunk {
+        /// Converts local X and Z to world coordinates for world queries such as block entities.
+        absolute-pos: func(pos: block-pos) -> block-pos;
+        /// Returns the X coordinate in chunks.
+        x: func() -> s32;
+        /// Returns the Z coordinate in chunks.
+        z: func() -> s32;
+        /// Opens a separate handle to the owning world, even after the chunk unloads.
+        %world: func() -> %world;
+        /// Returns whether this view still refers to a live chunk.
+        is-loaded: func() -> bool;
+        /// Returns false after the chunk unloads.
+        is-force-loaded: func() -> bool;
+        /// Adds or removes the world's force ticket. Dropping the handle leaves the ticket unchanged.
+        set-force-loaded: func(forced: bool);
+        /// Returns owned handles to players and other entities. An expired view returns an empty list.
+        entities: func() -> list<entity>;
+        /// Returns the cumulative inhabited time in ticks.
+        inhabited-time: func() -> s64;
+        /// Sets the inhabited time in ticks, clamping negative values to zero.
+        set-inhabited-time: func(time: s64);
+        /// Reads the state ID at local X and Z (0 through 15) and absolute world Y.
+        /// Outside the chunk this returns air. Use the blocks interface to inspect its block and properties.
+        block-state-id: func(pos: block-pos) -> u16;
+        /// Writes a state directly and queues the block change without running placement behavior.
+        /// Positions outside the chunk are ignored.
+        set-block-state: func(pos: block-pos, state: u16);
+        /// Returns the biome network ID, including custom biomes, or none outside the loaded chunk.
+        biome-id: func(pos: block-pos) -> option<u8>;
+        /// Sets the vanilla biome of the 4 × 4 × 4 cell containing the block.
+        set-biome: func(pos: block-pos, biome: biome);
+        /// Reads the world surface heightmap at local X and Z.
+        top-block-y: func(x: s32, z: s32) -> s32;
+        /// Returns sky light at local X and Z and absolute Y.
+        sky-light: func(pos: block-pos) -> u8;
+        /// Returns block light at local X and Z and absolute Y.
+        block-light: func(pos: block-pos) -> u8;
+        /// Stores a namespaced NBT value on this chunk.
+        set-custom-data: func(namespace: string, key: string, value: nbt-tree);
+        /// Reads a namespaced NBT value, if present.
+        get-custom-data: func(namespace: string, key: string) -> option<nbt-tree>;
+        /// Removes the value for this namespace and key.
+        remove-custom-data: func(namespace: string, key: string);
+        /// Checks whether the key exists without copying its value.
+        has-custom-data: func(namespace: string, key: string) -> bool;
+    }
+
     resource chunk-buffer {
         /// Returns the chunk X coordinate, in chunks.
         x: func() -> s32;

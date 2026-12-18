@@ -2,10 +2,13 @@ use crate::HostResult;
 use pumpkin_core::world::border::{MAX_CENTER_COORDINATE, MAX_SIZE, Worldborder};
 use pumpkin_data::{BlockState, BlockStateId};
 use pumpkin_macros::api;
+use pumpkin_util::math::vector2::Vector2;
+use pumpkin_world::chunk::{ChunkData, ChunkHeightmapType, io::Dirtiable};
 use pumpkin_world::{
     ProtoChunk,
     generation::{biome_coords, noise::CHUNK_DIM, positions::chunk_pos},
 };
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 #[api(resource = "world")]
@@ -291,5 +294,291 @@ impl ChunkBuffer {
     /// Replaces every biome cell in this chunk.
     pub fn fill_biome(&self, biome: Biome) -> HostResult<()> {
         self.with_chunk(|chunk| chunk.flat_biome_map.fill(biome.0))
+    }
+}
+
+#[api(resource = "world")]
+pub type Entity = crate::display::Entity;
+#[api(import = "common", name = "block-pos")]
+pub type BlockPos = pumpkin_util::math::position::BlockPos;
+#[api(import = "common", name = "nbt-tree")]
+pub type NbtInput = crate::item_stack::NbtInput;
+#[api(import = "common", name = "nbt-tree")]
+pub type NbtOutput = crate::item_stack::NbtOutput;
+
+/// A view of one loaded chunk. Reloading the same coordinates does not revive an expired view.
+pub struct Chunk(pub World, pub Weak<ChunkData>);
+
+pub fn set_chunk_force_loaded(world: &World, pos: Vector2<i32>, forced: bool) {
+    let changed = {
+        let mut chunks = world
+            .forced_chunks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if forced {
+            chunks.insert(pos)
+        } else {
+            chunks.remove(&pos)
+        }
+    };
+    if changed {
+        let mut loading = world
+            .level
+            .chunk_loading
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if forced {
+            loading.add_force_ticket(pos);
+        } else {
+            loading.remove_force_ticket(pos);
+        }
+        loading.send_change();
+        drop(loading);
+        world.update_active_chunks();
+    }
+}
+
+fn check_column(x: i32, z: i32) -> HostResult<()> {
+    let range = 0..i32::from(CHUNK_DIM);
+    if range.contains(&x) && range.contains(&z) {
+        Ok(())
+    } else {
+        Err("Chunk X and Z must be in 0..16")
+    }
+}
+
+fn relative_y(data: &ChunkData, pos: BlockPos) -> Option<usize> {
+    check_column(pos.0.x, pos.0.z).ok()?;
+    pos.0
+        .y
+        .checked_sub(data.section.min_y)
+        .and_then(|y| usize::try_from(y).ok())
+        .filter(|y| y / usize::from(CHUNK_DIM) < data.section.count)
+}
+
+impl Chunk {
+    fn data(&self) -> HostResult<Arc<ChunkData>> {
+        self.1.upgrade().ok_or("Chunk unloaded")
+    }
+
+    fn absolute(data: &ChunkData, pos: BlockPos) -> HostResult<BlockPos> {
+        check_column(pos.0.x, pos.0.z)?;
+        Ok(BlockPos::new(
+            chunk_pos::start_block_x(data.x) + pos.0.x,
+            pos.0.y,
+            chunk_pos::start_block_z(data.z) + pos.0.z,
+        ))
+    }
+
+    /// Distinguishes an expired handle from a position outside the chunk for legacy callers.
+    pub fn loaded_biome_id(&self, pos: BlockPos) -> HostResult<Option<u8>> {
+        let data = self.data()?;
+        Ok(relative_y(&data, pos).and_then(|_| {
+            data.section
+                .get_rough_biome_absolute_y(pos.0.x as usize, pos.0.y, pos.0.z as usize)
+        }))
+    }
+
+    fn light(&self, pos: BlockPos, sky: bool) -> HostResult<u8> {
+        let data = self.data()?;
+        let Some(y) = relative_y(&data, pos) else {
+            return Ok(0);
+        };
+        let engine = data
+            .light_engine
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let layers = if sky {
+            &engine.sky_light
+        } else {
+            &engine.block_light
+        };
+        let size = usize::from(CHUNK_DIM);
+        Ok(layers.get(y / size).map_or(0, |layer| {
+            layer.get(pos.0.x as usize, y % size, pos.0.z as usize)
+        }))
+    }
+}
+
+#[api(resource = "chunk")]
+impl Chunk {
+    /// Converts local X and Z to world coordinates for world queries such as block entities.
+    pub fn absolute_pos(&self, pos: BlockPos) -> HostResult<BlockPos> {
+        Self::absolute(self.data()?.as_ref(), pos)
+    }
+
+    /// Returns the X coordinate in chunks.
+    pub fn x(&self) -> HostResult<i32> {
+        Ok(self.data()?.x)
+    }
+    /// Returns the Z coordinate in chunks.
+    pub fn z(&self) -> HostResult<i32> {
+        Ok(self.data()?.z)
+    }
+    /// Opens a separate handle to the owning world, even after the chunk unloads.
+    #[must_use]
+    pub fn world(&self) -> World {
+        self.0.clone()
+    }
+    /// Returns whether this view still refers to a live chunk.
+    #[must_use]
+    pub fn is_loaded(&self) -> bool {
+        self.1.strong_count() != 0
+    }
+    /// Returns false after the chunk unloads.
+    #[must_use]
+    pub fn is_force_loaded(&self) -> bool {
+        self.1.upgrade().is_some_and(|data| {
+            self.0
+                .forced_chunks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .contains(&Vector2::new(data.x, data.z))
+        })
+    }
+
+    /// Adds or removes the world's force ticket. Dropping the handle leaves the ticket unchanged.
+    pub fn set_force_loaded(&self, forced: bool) -> HostResult<()> {
+        let data = self.data()?;
+        let pos = Vector2::new(data.x, data.z);
+        set_chunk_force_loaded(&self.0, pos, forced);
+        Ok(())
+    }
+
+    /// Returns owned handles to players and other entities. An expired view returns an empty list.
+    #[must_use]
+    pub fn entities(&self) -> Vec<Entity> {
+        let Some(data) = self.1.upgrade() else {
+            return Vec::new();
+        };
+        let pos = Vector2::new(data.x, data.z);
+        self.0
+            .players
+            .load()
+            .iter()
+            .filter(|p| p.living_entity.entity.chunk_pos.load() == pos)
+            .map(|p| p.clone() as Entity)
+            .chain(
+                self.0
+                    .entities
+                    .load()
+                    .iter()
+                    .filter(|e| e.get_entity().chunk_pos.load() == pos)
+                    .cloned(),
+            )
+            .collect()
+    }
+
+    /// Returns the cumulative inhabited time in ticks.
+    pub fn inhabited_time(&self) -> HostResult<i64> {
+        Ok(self.data()?.inhabited_time.load(Ordering::Relaxed) as i64)
+    }
+
+    /// Sets the inhabited time in ticks, clamping negative values to zero.
+    pub fn set_inhabited_time(&self, time: i64) -> HostResult<()> {
+        let data = self.data()?;
+        data.inhabited_time
+            .store(time.max(0) as u64, Ordering::Relaxed);
+        data.mark_dirty(true);
+        Ok(())
+    }
+
+    /// Reads the state ID at local X and Z (0 through 15) and absolute world Y.
+    /// Outside the chunk this returns air. Use the blocks interface to inspect its block and properties.
+    pub fn block_state_id(&self, pos: BlockPos) -> HostResult<u16> {
+        let data = self.data()?;
+        let Some(y) = relative_y(&data, pos) else {
+            return Ok(BlockStateId::AIR.as_u16());
+        };
+        Ok(data
+            .get_relative_block(pos.0.x as usize, y, pos.0.z as usize)
+            .unwrap_or(BlockStateId::AIR)
+            .as_u16())
+    }
+
+    /// Writes a state directly and queues the block change without running placement behavior.
+    /// Positions outside the chunk are ignored.
+    pub fn set_block_state(&self, pos: BlockPos, state: u16) -> HostResult<()> {
+        let data = self.data()?;
+        if relative_y(&data, pos).is_none() {
+            return Ok(());
+        }
+        let absolute = Self::absolute(&data, pos)?;
+        let state = BlockStateId::new(state).ok_or("Invalid BlockStateId")?;
+        let replaced =
+            data.set_block_absolute_y(pos.0.x as usize, pos.0.y, pos.0.z as usize, state);
+        if replaced != state {
+            data.mark_dirty(true);
+            self.0.register_block_change(absolute, state);
+        }
+        Ok(())
+    }
+
+    /// Returns the biome network ID, including custom biomes, or none outside the loaded chunk.
+    #[must_use]
+    pub fn biome_id(&self, pos: BlockPos) -> Option<u8> {
+        self.loaded_biome_id(pos).ok().flatten()
+    }
+
+    /// Sets the vanilla biome of the 4 × 4 × 4 cell containing the block.
+    pub fn set_biome(&self, pos: BlockPos, biome: Biome) -> HostResult<()> {
+        let data = self.data()?;
+        let Some(y) = relative_y(&data, pos) else {
+            return Ok(());
+        };
+        data.section.set_relative_biome(
+            biome_coords::from_block(pos.0.x) as usize,
+            biome_coords::from_block(y as i32) as usize,
+            biome_coords::from_block(pos.0.z) as usize,
+            biome.0,
+        );
+        data.mark_dirty(true);
+        Ok(())
+    }
+
+    /// Reads the world surface heightmap at local X and Z.
+    pub fn top_block_y(&self, x: i32, z: i32) -> HostResult<i32> {
+        check_column(x, z)?;
+        let data = self.data()?;
+        Ok(data
+            .heightmap
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(ChunkHeightmapType::WorldSurface, x, z, data.section.min_y))
+    }
+
+    /// Returns sky light at local X and Z and absolute Y.
+    pub fn sky_light(&self, pos: BlockPos) -> HostResult<u8> {
+        self.light(pos, true)
+    }
+    /// Returns block light at local X and Z and absolute Y.
+    pub fn block_light(&self, pos: BlockPos) -> HostResult<u8> {
+        self.light(pos, false)
+    }
+    /// Stores a namespaced NBT value on this chunk.
+    pub fn set_custom_data(
+        &self,
+        namespace: &str,
+        key: &str,
+        value: NbtInput,
+    ) -> HostResult<(), String> {
+        self.data()?.set_custom_data(namespace, key, value?);
+        Ok(())
+    }
+
+    /// Reads a namespaced NBT value, if present.
+    pub fn get_custom_data(&self, namespace: &str, key: &str) -> HostResult<Option<NbtOutput>> {
+        Ok(self.data()?.get_custom_data(namespace, key))
+    }
+
+    /// Removes the value for this namespace and key.
+    pub fn remove_custom_data(&self, namespace: &str, key: &str) -> HostResult<()> {
+        self.data()?.remove_custom_data(namespace, key);
+        Ok(())
+    }
+
+    /// Checks whether the key exists without copying its value.
+    pub fn has_custom_data(&self, namespace: &str, key: &str) -> HostResult<bool> {
+        Ok(self.data()?.has_custom_data(namespace, key))
     }
 }

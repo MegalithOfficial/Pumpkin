@@ -23,11 +23,15 @@ impl Plugin for Probe {
         let enabled = server.get_datapack_manager().is_enabled("vanilla");
         let worlds = server.get_all_worlds();
         let border = worlds[0].get_world_border();
+        let chunk = worlds[0].get_chunk_at_async(-3, 1).await;
         drop(worlds);
+        let x = chunk.get_x();
+        let z = chunk.get_z();
+        drop(chunk);
         let size = border.get_size();
         logging::log(
             logging::Level::Info,
-            &format!("releasedprobe limit={limit} vanilla={enabled} diameter={size}"),
+            &format!("releasedprobe limit={limit} vanilla={enabled} diameter={size} chunk={x},{z}"),
         );
         Ok(())
     }

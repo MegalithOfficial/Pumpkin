@@ -787,7 +787,7 @@ mod resource_with {
     };
     use pumpkin_util::text::TextComponent;
     use std::collections::HashMap;
-    use std::sync::{Arc, Weak};
+    use std::sync::Arc;
     use tokio::sync::Mutex;
 
     impl FromResource for plugin::server::Server {
@@ -811,10 +811,6 @@ mod resource_with {
     impl FromResource for plugin::world::World {
         type Internal = Arc<World>;
     }
-    impl FromResource for plugin::world::Chunk {
-        type Internal = (Arc<World>, Weak<pumpkin_world::chunk::ChunkData>);
-    }
-
     impl FromResource for plugin::scoreboard::Scoreboard {
         type Internal = ScoreboardProvider;
     }

@@ -29,7 +29,7 @@ use crate::state::PluginHostState;
 use pumpkin_core::entity::mob::spawn::{EntitySpawnReason, finalize_spawn};
 use pumpkin_core::world::explosion::ExplosionInteraction;
 use pumpkin_data::game_rules::{GameRule, GameRuleValue};
-use pumpkin_plugin_host::world::{BiomeId, ChunkBuffer, ChunkPhase};
+use pumpkin_plugin_host::world::{BiomeId, Chunk, ChunkBuffer, ChunkPhase};
 
 pub(crate) fn from_wit_game_rule(rule: WitGameRule) -> GameRule {
     // SAFETY: WIT GameRule and pumpkin_data::game_rules::GameRule have identical variant order
@@ -86,20 +86,6 @@ fn world_from_state(
     world: &Resource<World>,
 ) -> wasmtime::Result<Arc<pumpkin_core::world::World>> {
     Ok(state.get(world)?.clone())
-}
-
-/// Returns the chunk data behind a chunk resource, failing if the chunk has unloaded.
-///
-/// A chunk resource only holds a [`Weak`](std::sync::Weak) reference, so the chunk can unload while
-/// the plugin still has the handle.
-fn loaded_chunk_data(
-    state: &PluginHostState,
-    chunk: &Resource<WitChunk>,
-) -> wasmtime::Result<Arc<pumpkin_world::chunk::ChunkData>> {
-    let (_, chunk_data) = state.get(chunk)?;
-    chunk_data
-        .upgrade()
-        .ok_or_else(|| wasmtime::Error::msg("Chunk unloaded"))
 }
 
 async fn set_block_state_with_store(
@@ -383,27 +369,11 @@ impl pumpkin::plugin::world::HostWorld for PluginHostState {
         z: i32,
         forced: bool,
     ) -> wasmtime::Result<()> {
-        let world_ref = self.get(&world)?.clone();
-        let pos = pumpkin_util::math::vector2::Vector2::new(x, z);
-        let changed = {
-            let mut forced_chunks = world_ref.forced_chunks.lock_ignore_poison();
-            if forced {
-                forced_chunks.insert(pos)
-            } else {
-                forced_chunks.remove(&pos)
-            }
-        };
-        if changed {
-            let mut loading = world_ref.level.chunk_loading.lock_ignore_poison();
-            if forced {
-                loading.add_force_ticket(pos);
-            } else {
-                loading.remove_force_ticket(pos);
-            }
-            loading.send_change();
-            drop(loading);
-            world_ref.update_active_chunks();
-        }
+        pumpkin_plugin_host::world::set_chunk_force_loaded(
+            self.get(&world)?,
+            pumpkin_util::math::vector2::Vector2::new(x, z),
+            forced,
+        );
         Ok(())
     }
 
@@ -425,13 +395,9 @@ impl pumpkin::plugin::world::HostWorld for PluginHostState {
             .level
             .loaded_chunks
             .iter()
-            .map(|entry| Arc::downgrade(entry.value()))
+            .map(|entry| Chunk(world_provider.clone(), Arc::downgrade(entry.value())))
             .collect();
-        let mut results = Vec::with_capacity(chunks.len());
-        for weak_chunk in chunks {
-            results.push(self.add((Arc::clone(&world_provider), weak_chunk))?);
-        }
-        Ok(results)
+        self.add_many(chunks)
     }
 
     fn get_loaded_chunk_count(&mut self, world: Resource<World>) -> wasmtime::Result<u32> {
@@ -455,7 +421,7 @@ impl pumpkin::plugin::world::HostWorld for PluginHostState {
             .get(&pos)
             .map(|c| c.value().clone());
         if let Some(chunk) = chunk {
-            let res = self.add((world_provider, std::sync::Arc::downgrade(&chunk)))?;
+            let res = self.add(Chunk(world_provider, Arc::downgrade(&chunk)))?;
             Ok(Some(res))
         } else {
             Ok(None)
@@ -1693,7 +1659,7 @@ impl pumpkin::plugin::world::HostWorldWithStore<PluginHostState> for HasSelf<Plu
         let Some(chunk) = world.level.try_get_or_fetch_chunk(pos, Arc::clone).await else {
             return Ok(None);
         };
-        let res = accessor.add_res((world, Arc::downgrade(&chunk)))?;
+        let res = accessor.add_res(Chunk(world, Arc::downgrade(&chunk)))?;
         Ok(Some(res))
     }
 
@@ -1710,7 +1676,7 @@ impl pumpkin::plugin::world::HostWorldWithStore<PluginHostState> for HasSelf<Plu
             .try_get_or_fetch_chunk(pos, Arc::clone)
             .await
             .ok_or_else(|| wasmtime::Error::msg("chunk could not be loaded"))?;
-        accessor.add_res((world, Arc::downgrade(&chunk)))
+        accessor.add_res(Chunk(world, Arc::downgrade(&chunk)))
     }
 
     async fn delete_chunk(
@@ -1999,369 +1965,9 @@ impl pumpkin::plugin::world::HostWorldWithStore<PluginHostState> for HasSelf<Plu
     }
 }
 
-impl pumpkin::plugin::world::HostChunk for PluginHostState {
-    fn get_x(&mut self, chunk: Resource<WitChunk>) -> wasmtime::Result<i32> {
-        let chunk_data = loaded_chunk_data(self, &chunk)?;
-        Ok(chunk_data.x)
-    }
-
-    fn get_z(&mut self, chunk: Resource<WitChunk>) -> wasmtime::Result<i32> {
-        let chunk_data = loaded_chunk_data(self, &chunk)?;
-        Ok(chunk_data.z)
-    }
-
-    fn get_world(&mut self, chunk: Resource<WitChunk>) -> wasmtime::Result<Resource<World>> {
-        let (world, _) = self.get(&chunk)?.clone();
-        self.add(world)
-    }
-
-    fn is_loaded(&mut self, chunk: Resource<WitChunk>) -> wasmtime::Result<bool> {
-        let (_, chunk_data) = self.get(&chunk)?;
-        Ok(chunk_data.upgrade().is_some())
-    }
-
-    fn is_force_loaded(&mut self, chunk: Resource<WitChunk>) -> wasmtime::Result<bool> {
-        let (world, chunk_data) = self.get(&chunk)?;
-        let Some(chunk_data) = chunk_data.upgrade() else {
-            return Ok(false);
-        };
-        let pos = pumpkin_util::math::vector2::Vector2::new(chunk_data.x, chunk_data.z);
-        Ok(world.forced_chunks.lock_ignore_poison().contains(&pos))
-    }
-
-    fn set_force_loaded(
-        &mut self,
-        chunk: Resource<WitChunk>,
-        forced: bool,
-    ) -> wasmtime::Result<()> {
-        let (world, chunk_data) = self.get(&chunk)?.clone();
-        let Some(chunk_data) = chunk_data.upgrade() else {
-            return Err(wasmtime::Error::msg("Chunk unloaded"));
-        };
-        let pos = pumpkin_util::math::vector2::Vector2::new(chunk_data.x, chunk_data.z);
-        let changed = {
-            let mut forced_chunks = world.forced_chunks.lock_ignore_poison();
-            if forced {
-                forced_chunks.insert(pos)
-            } else {
-                forced_chunks.remove(&pos)
-            }
-        };
-        if changed {
-            let mut loading = world.level.chunk_loading.lock_ignore_poison();
-            if forced {
-                loading.add_force_ticket(pos);
-            } else {
-                loading.remove_force_ticket(pos);
-            }
-            loading.send_change();
-            drop(loading);
-            world.update_active_chunks();
-        }
-        Ok(())
-    }
-
-    fn get_entities(
-        &mut self,
-        chunk: Resource<WitChunk>,
-    ) -> wasmtime::Result<Vec<Resource<pumpkin::plugin::entity::Entity>>> {
-        let (world, chunk_data) = self.get(&chunk)?.clone();
-        let Some(chunk_data) = chunk_data.upgrade() else {
-            return Ok(Vec::new());
-        };
-        let chunk_pos = pumpkin_util::math::vector2::Vector2::new(chunk_data.x, chunk_data.z);
-        let mut entities = Vec::new();
-        for player in world.players.load().iter() {
-            if player.living_entity.entity.chunk_pos.load() == chunk_pos {
-                entities
-                    .push(self.add(player.clone() as Arc<dyn pumpkin_core::entity::EntityBase>)?);
-            }
-        }
-        for entity in world.entities.load().iter() {
-            if entity.get_entity().chunk_pos.load() == chunk_pos {
-                entities.push(self.add(entity.clone())?);
-            }
-        }
-        Ok(entities)
-    }
-
-    fn get_inhabited_time(&mut self, chunk: Resource<WitChunk>) -> wasmtime::Result<i64> {
-        let chunk_data = loaded_chunk_data(self, &chunk)?;
-        Ok(chunk_data
-            .inhabited_time
-            .load(std::sync::atomic::Ordering::Relaxed) as i64)
-    }
-
-    fn set_inhabited_time(&mut self, chunk: Resource<WitChunk>, time: i64) -> wasmtime::Result<()> {
-        let chunk_data = loaded_chunk_data(self, &chunk)?;
-        chunk_data
-            .inhabited_time
-            .store(time.max(0) as u64, std::sync::atomic::Ordering::Relaxed);
-        chunk_data.mark_dirty(true);
-        Ok(())
-    }
-
-    fn get_block_state_id(
-        &mut self,
-        chunk: Resource<WitChunk>,
-        pos: WitBlockPos,
-    ) -> wasmtime::Result<u16> {
-        let chunk_data = loaded_chunk_data(self, &chunk)?;
-        Ok(chunk_data
-            .section
-            .get_block_absolute_y(pos.x as usize, pos.y, pos.z as usize)
-            .unwrap_or(BlockStateId::AIR)
-            .as_u16())
-    }
-
-    fn get_block_state(
-        &mut self,
-        chunk: Resource<WitChunk>,
-        pos: WitBlockPos,
-    ) -> wasmtime::Result<WitBlockState> {
-        let chunk_data = loaded_chunk_data(self, &chunk)?;
-        let id = chunk_data
-            .section
-            .get_block_absolute_y(pos.x as usize, pos.y, pos.z as usize)
-            .unwrap_or(BlockStateId::AIR);
-        let state = id.to_state();
-        let world_pos = BlockPos::new(chunk_data.x * 16 + pos.x, pos.y, chunk_data.z * 16 + pos.z);
-        Ok(to_wit_block_state(state, Some(&world_pos)))
-    }
-
-    fn get_block(
-        &mut self,
-        chunk: Resource<WitChunk>,
-        pos: WitBlockPos,
-    ) -> wasmtime::Result<WitBlock> {
-        let chunk_data = loaded_chunk_data(self, &chunk)?;
-        let id = chunk_data
-            .section
-            .get_block_absolute_y(pos.x as usize, pos.y, pos.z as usize)
-            .unwrap_or(BlockStateId::AIR);
-        let block = pumpkin_data::Block::from_state_id(id);
-        Ok(to_wit_block(block))
-    }
-
-    fn set_block(
-        &mut self,
-        chunk: Resource<WitChunk>,
-        pos: WitBlockPos,
-        block: WitBlock,
-    ) -> wasmtime::Result<()> {
-        let block_id = BlockId::new_or_air(block.id);
-        let default_state_id = pumpkin_data::Block::from_id(block_id)
-            .default_state
-            .id
-            .as_u16();
-        self.set_block_state(chunk, pos, default_state_id)
-    }
-
-    fn set_block_by_id(
-        &mut self,
-        chunk: Resource<WitChunk>,
-        pos: WitBlockPos,
-        block_id: u16,
-    ) -> wasmtime::Result<()> {
-        let Some(id) = BlockId::new(block_id) else {
-            return Err(wasmtime::Error::msg("Invalid BlockId"));
-        };
-        let default_state_id = pumpkin_data::Block::from_id(id).default_state.id.as_u16();
-        self.set_block_state(chunk, pos, default_state_id)
-    }
-
-    fn set_block_state(
-        &mut self,
-        chunk: Resource<WitChunk>,
-        pos: WitBlockPos,
-        state: u16,
-    ) -> wasmtime::Result<()> {
-        let chunk_res = self.get(&chunk)?;
-        let (world, chunk_data) = &chunk_res;
-        let Some(chunk_data) = chunk_data.upgrade() else {
-            return Err(wasmtime::Error::msg("Chunk unloaded"));
-        };
-
-        let Some(state) = BlockStateId::new(state) else {
-            return Err(wasmtime::Error::msg("Invalid BlockStateId"));
-        };
-
-        let replaced =
-            chunk_data.set_block_absolute_y(pos.x as usize, pos.y, pos.z as usize, state);
-
-        if replaced != state {
-            chunk_data.mark_dirty(true);
-            let absolute_pos =
-                BlockPos::new(chunk_data.x * 16 + pos.x, pos.y, chunk_data.z * 16 + pos.z);
-            world.register_block_change(absolute_pos, state);
-        }
-
-        Ok(())
-    }
-
-    fn get_biome_raw_id(
-        &mut self,
-        chunk: Resource<WitChunk>,
-        pos: WitBlockPos,
-    ) -> wasmtime::Result<Option<u8>> {
-        let (_, data) = self.get(&chunk)?;
-        Ok(data.upgrade().and_then(|chunk| {
-            chunk
-                .section
-                .get_rough_biome_absolute_y(pos.x as usize, pos.y, pos.z as usize)
-        }))
-    }
-
-    fn get_biome(
-        &mut self,
-        chunk: Resource<WitChunk>,
-        pos: WitBlockPos,
-    ) -> wasmtime::Result<pumpkin::plugin::biomes::Biome> {
-        let chunk_data = loaded_chunk_data(self, &chunk)?;
-        let id = chunk_data
-            .section
-            .get_rough_biome_absolute_y(pos.x as usize, pos.y, pos.z as usize)
-            .unwrap_or(0);
-        let biome =
-            pumpkin_data::biome::Biome::from_id(id).unwrap_or(&pumpkin_data::biome::Biome::PLAINS);
-
-        Self::get_wit_biome(biome)
-    }
-
-    fn set_biome(
-        &mut self,
-        chunk: Resource<WitChunk>,
-        pos: WitBlockPos,
-        biome: pumpkin::plugin::biomes::Biome,
-    ) -> wasmtime::Result<()> {
-        let chunk_data = loaded_chunk_data(self, &chunk)?;
-        let internal_biome = from_wit_biome(biome)?;
-        let y_rel = pos.y - chunk_data.section.min_y;
-        if y_rel >= 0 && (0..16).contains(&pos.x) && (0..16).contains(&pos.z) {
-            let rel_x = (pos.x as usize >> 2) & 3;
-            let rel_y = y_rel as usize >> 2;
-            let rel_z = (pos.z as usize >> 2) & 3;
-            chunk_data
-                .section
-                .set_relative_biome(rel_x, rel_y, rel_z, internal_biome.id);
-            chunk_data.mark_dirty(true);
-        }
-        Ok(())
-    }
-
-    fn get_block_entity(
-        &mut self,
-        chunk: Resource<WitChunk>,
-        pos: WitBlockPos,
-    ) -> wasmtime::Result<Option<BlockEntityType>> {
-        let chunk_res = self.get(&chunk)?;
-        let (world, chunk_data) = &chunk_res;
-        let Some(chunk_data) = chunk_data.upgrade() else {
-            return Err(wasmtime::Error::msg("Chunk unloaded"));
-        };
-        let absolute_pos =
-            BlockPos::new(chunk_data.x * 16 + pos.x, pos.y, chunk_data.z * 16 + pos.z);
-        let block_entity = world.get_block_entity(&absolute_pos);
-
-        block_entity.map_or_else(|| Ok(None), |be| self.get_wit_block_entity(be))
-    }
-
-    fn get_top_block_y(
-        &mut self,
-        chunk: Resource<WitChunk>,
-        x: i32,
-        z: i32,
-    ) -> wasmtime::Result<i32> {
-        let chunk_data = loaded_chunk_data(self, &chunk)?;
-        Ok(chunk_data.heightmap.lock_ignore_poison().get(
-            ChunkHeightmapType::WorldSurface,
-            x,
-            z,
-            chunk_data.section.min_y,
-        ))
-    }
-
-    fn get_sky_light(
-        &mut self,
-        chunk: Resource<WitChunk>,
-        pos: WitBlockPos,
-    ) -> wasmtime::Result<u8> {
-        let chunk_data = loaded_chunk_data(self, &chunk)?;
-        let section_index = (pos.y - chunk_data.section.min_y) as usize / 16;
-        Ok(chunk_data
-            .light_engine
-            .lock_ignore_poison()
-            .sky_light
-            .get(section_index)
-            .map_or(0, |c| {
-                c.get(pos.x as usize, pos.y as usize % 16, pos.z as usize)
-            }))
-    }
-
-    fn get_block_light(
-        &mut self,
-        chunk: Resource<WitChunk>,
-        pos: WitBlockPos,
-    ) -> wasmtime::Result<u8> {
-        let chunk_data = loaded_chunk_data(self, &chunk)?;
-        let section_index = (pos.y - chunk_data.section.min_y) as usize / 16;
-        Ok(chunk_data
-            .light_engine
-            .lock_ignore_poison()
-            .block_light
-            .get(section_index)
-            .map_or(0, |c| {
-                c.get(pos.x as usize, pos.y as usize % 16, pos.z as usize)
-            }))
-    }
-
-    fn set_custom_data(
-        &mut self,
-        chunk: Resource<WitChunk>,
-        namespace: String,
-        key: String,
-        value: super::common::WitNbtTree,
-    ) -> wasmtime::Result<()> {
-        let chunk_data = loaded_chunk_data(self, &chunk)?;
-        let tag = super::common::from_wit_nbt_tree(&value).map_err(wasmtime::Error::msg)?;
-        chunk_data.set_custom_data(&namespace, &key, tag);
-        Ok(())
-    }
-
-    fn get_custom_data(
-        &mut self,
-        chunk: Resource<WitChunk>,
-        namespace: String,
-        key: String,
-    ) -> wasmtime::Result<Option<super::common::WitNbtTree>> {
-        let chunk_data = loaded_chunk_data(self, &chunk)?;
-        let tag = chunk_data.get_custom_data(&namespace, &key);
-        Ok(tag.map(super::common::to_wit_nbt_tree))
-    }
-
-    fn remove_custom_data(
-        &mut self,
-        chunk: Resource<WitChunk>,
-        namespace: String,
-        key: String,
-    ) -> wasmtime::Result<()> {
-        let chunk_data = loaded_chunk_data(self, &chunk)?;
-        chunk_data.remove_custom_data(&namespace, &key);
-        Ok(())
-    }
-
-    fn has_custom_data(
-        &mut self,
-        chunk: Resource<WitChunk>,
-        namespace: String,
-        key: String,
-    ) -> wasmtime::Result<bool> {
-        let chunk_data = loaded_chunk_data(self, &chunk)?;
-        Ok(chunk_data.has_custom_data(&namespace, &key))
-    }
-
-    fn drop(&mut self, rep: Resource<WitChunk>) -> wasmtime::Result<()> {
-        self.drop(rep)
+impl From<WitBlockPos> for BlockPos {
+    fn from(pos: WitBlockPos) -> Self {
+        Self::new(pos.x, pos.y, pos.z)
     }
 }
 
