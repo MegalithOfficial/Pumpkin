@@ -95,6 +95,26 @@ pub fn get_op_permission_level(ctx: &HostContext<'_>) -> HostResult<PermissionLe
         .into())
 }
 
+impl From<Permission> for pumpkin_util::permission::Permission {
+    fn from(permission: Permission) -> Self {
+        use pumpkin_util::permission::PermissionDefault as DefaultRule;
+        Self {
+            node: permission.node,
+            description: permission.description,
+            default: match permission.default {
+                PermissionDefault::Deny => DefaultRule::Deny,
+                PermissionDefault::Allow => DefaultRule::Allow,
+                PermissionDefault::Op(level) => DefaultRule::Op(level.into()),
+            },
+            children: permission
+                .children
+                .into_iter()
+                .map(|child| (child.node, child.value))
+                .collect(),
+        }
+    }
+}
+
 impl From<pumpkin_util::permission::Permission> for Permission {
     fn from(permission: pumpkin_util::permission::Permission) -> Self {
         Self {

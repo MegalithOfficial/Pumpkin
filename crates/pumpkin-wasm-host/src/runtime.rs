@@ -555,7 +555,7 @@ pub async fn on_load(
                 });
 
                 let plugin = guest_exports::<crate::Plugin>(&plugin_instance)?;
-                let context_res = guest.with(|mut store| store.data_mut().add(context))?;
+                let context_res = guest.with(|mut store| store.data_mut().add_context(context))?;
 
                 plugin.call_on_load(&mut guest, context_res).await
             })
@@ -584,7 +584,7 @@ pub async fn on_unload(
             Box::pin(async move {
                 let plugin = guest_exports::<crate::Plugin>(&plugin_instance)?;
                 let (context_res, context_rep) = guest.with(|mut store| {
-                    let resource = store.data_mut().add(context)?;
+                    let resource = store.data_mut().add_context(context)?;
                     let rep = resource.rep();
                     Ok::<_, wasmtime::Error>((resource, rep))
                 })?;
@@ -592,9 +592,12 @@ pub async fn on_unload(
                 let result = plugin.call_on_unload(&mut guest, context_res).await;
 
                 guest.with(|mut store| {
-                    let _ = store.data_mut().resource_table.delete::<Arc<Context>>(
-                        wasmtime::component::Resource::new_own(context_rep),
-                    );
+                    // The guest may already have dropped the context and reused its slot.
+                    store
+                        .data_mut()
+                        .discard::<crate::pumpkin::plugin::context::Context>(
+                            wasmtime::component::Resource::new_own(context_rep),
+                        );
                 });
 
                 result
