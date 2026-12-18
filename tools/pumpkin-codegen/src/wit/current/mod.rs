@@ -26,12 +26,11 @@ use std::{
 };
 use wit_encoder::{Interface, Package, PackageName};
 
-pub const WIT_OUT_DIR: &str = "../../crates/pumpkin-plugin-wit/v0.2";
 pub const MAPPING_OUT_DIR: &str = "../../crates/pumpkin-wasm-host/src";
 pub const WORLDGEN_API_BIOMES: &str = "../../crates/pumpkin-worldgen-api/src/biome.rs";
 
 fn package_name() -> PackageName {
-    PackageName::new("pumpkin", "plugin", Some(Version::new(0, 2, 1)))
+    PackageName::new("pumpkin", "plugin", Some(Version::new(0, 3, 0)))
 }
 
 fn render_interface(interface: Interface) -> String {
@@ -98,7 +97,7 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     syn::parse_file(&worldgen)?;
 
     // Keep published packet docs intact for changes to protocol comments alone.
-    let wit = Path::new(WIT_OUT_DIR);
+    let wit = CURRENT.wit_dir();
     for file in ["java-packets.wit", "bedrock-packets.wit"] {
         let key = Path::new(file);
         if let Ok(existing) = fs::read_to_string(wit.join(key))
@@ -165,8 +164,7 @@ fn packet_contract_matches_published_bindings() {
     let java = packets::Packets::java();
     let bedrock = packets::Packets::bedrock();
     for (packets, name) in [(&java, "java-packets"), (&bedrock, "bedrock-packets")] {
-        let published =
-            fs::read_to_string(Path::new(WIT_OUT_DIR).join(format!("{name}.wit"))).unwrap();
+        let published = fs::read_to_string(CURRENT.wit_dir().join(format!("{name}.wit"))).unwrap();
         assert_eq!(
             without_docs(&packets.render(name)).collect::<Vec<_>>(),
             without_docs(&published).collect::<Vec<_>>()

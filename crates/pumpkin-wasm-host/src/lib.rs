@@ -776,7 +776,7 @@ mod resource_with {
     use super::pumpkin::plugin;
     use crate::{
         args::OwnedArg,
-        state::{ChunkBuffer, FromResource, InventoryProvider, ScoreboardProvider},
+        state::{FromResource, InventoryProvider, ScoreboardProvider},
     };
     use pumpkin_core::{
         command::CommandSender,
@@ -855,10 +855,6 @@ mod resource_with {
 
     impl FromResource for plugin::display::ItemDisplayEntity {
         type Internal = Arc<pumpkin_core::entity::decoration::display::ItemDisplayEntity>;
-    }
-
-    impl FromResource for plugin::world::ChunkBuffer {
-        type Internal = ChunkBuffer;
     }
 
     impl FromResource for plugin::event::Event {

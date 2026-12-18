@@ -1,0 +1,35 @@
+// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+@since(version = 0.1.0)
+interface gui {
+    use screens.{screen};
+    use inventory.{inventory};
+    use item-stack.{item-stack};
+    use text.{text-component};
+
+    resource gui {
+        /// Creates an empty screen. Players may take and place items by default.
+        constructor(screen: screen, title: text-component);
+        /// Returns a live inventory view that can outlive this GUI handle.
+        get-inventory: async func() -> inventory;
+        /// Consumes the stack and replaces the slot if it exists.
+        set-item: async func(slot: u32, item: item-stack);
+        /// Copies a stack, returning none for an empty or out-of-range slot.
+        get-item: async func(slot: u32) -> option<item-stack>;
+        /// Returns the screen layout chosen at construction.
+        get-type: async func() -> screen;
+        /// Returns a copy of the title.
+        get-title: async func() -> text-component;
+        /// Returns the number of GUI slots, excluding the player's inventory.
+        get-size: async func() -> u32;
+        /// Empties the GUI and all live views of its inventory.
+        clear-items: async func();
+        /// Controls whether players may take items from this GUI.
+        set-allow-grab-items: async func(allow: bool);
+        /// Returns whether players may take items.
+        get-allow-grab-items: async func() -> bool;
+        /// Controls whether players may place items into this GUI.
+        set-allow-put-items: async func(allow: bool);
+        /// Returns whether players may place items.
+        get-allow-put-items: async func() -> bool;
+    }
+}

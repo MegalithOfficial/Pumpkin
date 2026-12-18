@@ -35,7 +35,7 @@ static CHUNK_GENERATORS: Registry<dyn ErasedChunkGenerator> = Registry::new();
 /// impl ChunkGenerator for Flat {
 ///     async fn generate_surface(&self, chunk: ChunkBuffer) {
 ///         // fill_layer is a plain import; 1 stands in for a real block state id
-///         chunk.fill_layer(chunk.get_min_y(), 1);
+///         chunk.fill_layer(chunk.min_y(), 1);
 ///     }
 /// }
 /// ```
@@ -103,30 +103,6 @@ impl GeneratorManager {
 }
 
 impl ChunkBuffer {
-    /// Returns the chunk X coordinate.
-    #[must_use]
-    pub fn x(&self) -> i32 {
-        self.get_x()
-    }
-
-    /// Returns the chunk Z coordinate.
-    #[must_use]
-    pub fn z(&self) -> i32 {
-        self.get_z()
-    }
-
-    /// Returns the world's minimum Y coordinate.
-    #[must_use]
-    pub fn min_y(&self) -> i32 {
-        self.get_min_y()
-    }
-
-    /// Returns the height of the chunk column.
-    #[must_use]
-    pub fn height(&self) -> u32 {
-        self.get_height()
-    }
-
     /// Reads a block state at local chunk coordinates.
     #[must_use]
     pub fn get_block(&self, x: u8, y: i32, z: u8) -> u16 {

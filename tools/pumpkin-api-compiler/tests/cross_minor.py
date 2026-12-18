@@ -18,11 +18,39 @@ def replace(path, old, new):
     path.write_text(text.replace(old, new))
 
 
-def run(work):
+def run_server(server, binary):
+    (server / "pumpkin.toml").write_text(
+        '[networking.java]\naddress="127.0.0.1:0"\n[networking.bedrock]\nenabled=false\n'
+        '[telemetry]\nenabled=false\n'
+    )
+    log = server / "run.log"
+    with log.open("w") as output, subprocess.Popen(
+        [binary], cwd=server, stdin=subprocess.PIPE,
+        stdout=output, stderr=subprocess.STDOUT,
+    ) as child:
+        try:
+            for _ in range(240):
+                if child.poll() is not None or "Server is now running" in log.read_text():
+                    break
+                time.sleep(0.5)
+            child.communicate(b"plugins\nstop\n", timeout=60)
+        finally:
+            if child.poll() is None:
+                child.kill()
+    text = log.read_text()
+    assert child.returncode == 0 and "Server is now running" in text, text
+    return text
+
+
+def copy_workspace(work):
     for name in ("tools", "crates", "assets"):
         shutil.copytree(ROOT / name, work / name)
     for name in ("Cargo.lock", "Cargo.toml", "rust-toolchain.toml"):
         shutil.copy(ROOT / name, work)
+
+
+def run(work):
+    copy_workspace(work)
 
     def cargo(command, *args):
         subprocess.run(
@@ -116,13 +144,13 @@ register_plugin!(Probe);
                     plugins / (name + ".wasm"))
 
     guest("oldprobe", "log")
-    codegen("api", "freeze", "0.2")
-    codegen("api", "new", "0.3")
+    codegen("api", "freeze", "0.3")
+    codegen("api", "new", "0.4")
     compiler = work / "tools/pumpkin-api-compiler"
     for file in ("lib.rs", "output.rs"):
-        replace(compiler / "src" / file, "v0_2", "v0_3")
-    replace(compiler / "src/lib.rs", 'version: "0.2"', 'version: "0.3"')
-    replace(sdk / "src/lib.rs", "@0.2.1", "@0.3.0")
+        replace(compiler / "src" / file, "v0_3", "v0_4")
+    replace(compiler / "src/lib.rs", 'version: "0.3"', 'version: "0.4"')
+    replace(sdk / "src/lib.rs", "@0.3.0", "@0.4.0")
     replace(sdk / "src/logging.rs", "LogLevel, log}", "LogLevel, write as log}")
     replace(work / "crates/pumpkin-plugin-host/src/logging.rs", "pub fn log(", "pub fn write(")
     replace(logging, "Action { Read, Skip }", "Action { Skip, Inspect }")
@@ -135,7 +163,7 @@ pub(super) fn widen(value: u32) -> u64 { value.into() }
 pub(super) fn narrow(value: u64) -> u32 { value.try_into().unwrap() }
 pub(super) fn widen_stamp(value: u8) -> u16 { value.into() }
 pub(super) fn narrow_stamp(value: u16) -> u8 { value.try_into().unwrap() }
-use super::v0_2_logging::Action as Old;
+use super::v0_3_logging::Action as Old;
 use crate::pumpkin::plugin::logging::Action;
 pub(super) fn upgrade(value: Old) -> Action {
     match value { Old::Read => Action::Inspect, Old::Skip => Action::Skip }
@@ -144,11 +172,11 @@ pub(super) fn downgrade(value: Action) -> Old {
     match value { Action::Inspect => Old::Read, Action::Skip => Old::Skip }
 }
 """)
-    path = compiler / "contracts/v0_3/migration.json"
+    path = compiler / "contracts/v0_4/migration.json"
     codegen("event-wit-sync")
     draft = subprocess.check_output(
         ["cargo", "run", "--locked", "--target-dir", work / "target", "-p",
-         "pumpkin-codegen", "--", "api", "draft", "0.3"], cwd=work, text=True,
+         "pumpkin-codegen", "--", "api", "draft", "0.4"], cwd=work, text=True,
     )
     assert "pumpkin:plugin/logging/log" in draft, draft
     migration = json.loads(path.read_text())
@@ -166,16 +194,16 @@ pub(super) fn downgrade(value: Action) -> Old {
     path.write_text(json.dumps(migration))
     codegen("api", "check")
     guest("midprobe", "write")
-    codegen("api", "freeze", "0.3")
-    codegen("api", "new", "0.4")
+    codegen("api", "freeze", "0.4")
+    codegen("api", "new", "0.5")
     for file in ("lib.rs", "output.rs"):
-        replace(compiler / "src" / file, "v0_3", "v0_4")
-    replace(compiler / "src/lib.rs", 'version: "0.3"', 'version: "0.4"')
-    replace(sdk / "src/lib.rs", "@0.3.0", "@0.4.0")
+        replace(compiler / "src" / file, "v0_4", "v0_5")
+    replace(compiler / "src/lib.rs", 'version: "0.4"', 'version: "0.5"')
+    replace(sdk / "src/lib.rs", "@0.4.0", "@0.5.0")
     replace(logging, "pub action: Action, pub serial: u64, pub stamp: u8",
             "pub number: u64, pub stamp: u16, pub action: Action")
     replace(logging, "entry.serial", "entry.number")
-    path = compiler / "contracts/v0_4/migration.json"
+    path = compiler / "contracts/v0_5/migration.json"
     migration = json.loads(path.read_text())
     migration["rules"]["type_adapters"] = {entry: {"fields": {
         "serial": {"rename": "number"},
@@ -190,31 +218,13 @@ pub(super) fn downgrade(value: Action) -> Old {
     guest("forbiddenprobe", "write")
     probe = plugins / "forbiddenprobe.wasm"
     data = probe.read_bytes()
-    assert b"pumpkin:plugin/logging@0.4.0" in data
-    probe.write_bytes(re.sub(rb"(pumpkin:plugin/[a-z0-9-]+)@0\.4\.0", rb"\1@0.2.1", data))
+    assert b"pumpkin:plugin/logging@0.5.0" in data
+    probe.write_bytes(re.sub(rb"(pumpkin:plugin/[a-z0-9-]+)@0\.5\.0", rb"\1@0.3.0", data))
     cargo("build", "-p", "pumpkin")
-    (server / "pumpkin.toml").write_text(
-        '[networking.java]\naddress="127.0.0.1:0"\n[networking.bedrock]\nenabled=false\n'
-        '[telemetry]\nenabled=false\n'
-    )
-    log = server / "run.log"
-    with log.open("w") as output, subprocess.Popen(
-        [work / "target/debug/pumpkin"], cwd=server, stdin=subprocess.PIPE,
-        stdout=output, stderr=subprocess.STDOUT,
-    ) as child:
-        try:
-            for _ in range(240):
-                if child.poll() is not None or "Server is now running" in log.read_text():
-                    break
-                time.sleep(0.5)
-            child.communicate(b"plugins\nstop\n", timeout=60)
-        finally:
-            if child.poll() is None:
-                child.kill()
-    text = log.read_text()
-    assert child.returncode == 0 and "Plugins (3)" in text, text
+    text = run_server(server, work / "target/debug/pumpkin")
+    assert "Plugins (3)" in text, text
     assert "forbiddenprobe limit=" not in text and "forbiddenprobe" in text, text
-    assert "mixed plugin versions" not in text and "pumpkin:plugin/logging@0.2.1" in text, text
+    assert "mixed plugin versions" not in text and "pumpkin:plugin/logging@0.3.0" in text, text
     assert "midprobe limit=" in text and "oldprobe limit=" in text and "newprobe limit=" in text, text
 
 

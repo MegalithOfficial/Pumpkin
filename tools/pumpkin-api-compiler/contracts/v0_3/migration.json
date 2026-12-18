@@ -1,5 +1,5 @@
 {
-  "from": "0.2.0",
+  "from": "0.2",
   "rules": {
     "services": {
       "pumpkin:plugin/datapack/type:datapack-manager": {
@@ -34,6 +34,7 @@
       }
     },
     "adapters": {
+      "pumpkin:plugin/gui/[constructor]gui": "create_gui",
       "pumpkin:plugin/world/[method]world-border.set-center": "set_border_center",
       "pumpkin:plugin/world/[method]world.get-border": "open_border",
       "pumpkin:plugin/world/[method]world.get-world-border": "open_border",
@@ -74,6 +75,10 @@
       "pumpkin:plugin/server/[method]ban-manager.ban-ip": "ban_ip"
     },
     "renames": {
+      "pumpkin:plugin/world/[method]chunk-buffer.get-x": "pumpkin:plugin/world/[method]chunk-buffer.x",
+      "pumpkin:plugin/world/[method]chunk-buffer.get-z": "pumpkin:plugin/world/[method]chunk-buffer.z",
+      "pumpkin:plugin/world/[method]chunk-buffer.get-min-y": "pumpkin:plugin/world/[method]chunk-buffer.min-y",
+      "pumpkin:plugin/world/[method]chunk-buffer.get-height": "pumpkin:plugin/world/[method]chunk-buffer.height",
       "pumpkin:plugin/world/[method]world-border.get-target-diameter": "pumpkin:plugin/world/[method]world-border.target-diameter",
       "pumpkin:plugin/world/[method]world-border.get-warning-distance": "pumpkin:plugin/world/[method]world-border.warning-distance",
       "pumpkin:plugin/world/[method]world-border.get-warning-time": "pumpkin:plugin/world/[method]world-border.warning-time",

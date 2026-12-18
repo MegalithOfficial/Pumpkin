@@ -21,6 +21,7 @@ tokio = { workspace = true, features = ["sync"] }
 pumpkin-config.workspace = true
 pumpkin-data.workspace = true
 pumpkin-util.workspace = true
+pumpkin-world.workspace = true
 pumpkin-macros.workspace = true
 time = { workspace = true, features = ["parsing", "formatting", "macros"] }
 uuid.workspace = true

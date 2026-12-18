@@ -319,7 +319,7 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     // e.g. `cargo run -- chest_loot` only regenerates chest_loot.rs.
     if filters.is_empty() || filters.iter().any(|f| f == "wit") {
         pumpkin_api_compiler::versions::ensure_development()?;
-        wit::v0_2::main()?;
+        wit::current::main()?;
         if !filters.is_empty() {
             return Ok(());
         }

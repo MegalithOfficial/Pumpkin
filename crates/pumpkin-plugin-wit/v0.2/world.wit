@@ -1,4 +1,3 @@
-@since(version = 0.1.0)
 interface %world {
     use common.{position, entity-pose, block-pos, nbt-tree, hand};
     use block-entity.{block-entity, command-block-entity, block-entity-type};
@@ -772,12 +771,7 @@ interface %world {
 
         /// Gets the biome at the specified position relative to the chunk.
         /// X and Z must be in the range [0, 15].
-        /// Custom biomes use plains for vanilla-only gameplay and enum lookups.
         get-biome: func(pos: block-pos) -> biome;
-
-        /// Returns the actual network ID, including custom biomes, when loaded.
-        @since(version = 0.2.1)
-        get-biome-raw-id: func(pos: block-pos) -> option<u8>;
 
         /// Sets the 4x4x4 biome cell containing the specified position relative to the chunk.
         /// X and Z must be in the range [0, 15].
@@ -807,6 +801,71 @@ interface %world {
         remove-custom-data: func(namespace: string, key: string);
         /// Returns whether this chunk has a namespaced custom data value.
         has-custom-data: func(namespace: string, key: string) -> bool;
+    }
+
+    /// Represents the boundaries of a world.
+    resource world-border {
+        /// Gets the center X coordinate of the border.
+        get-center-x: func() -> f64;
+        /// Gets the center Z coordinate of the border.
+        get-center-z: func() -> f64;
+        /// Gets the center position of the border.
+        get-center: func() -> position;
+        /// Sets the center coordinates of the border.
+        set-center: func(x: f64, z: f64);
+
+        /// Gets the current diameter of the border.
+        get-diameter: func() -> f64;
+        /// Gets the current diameter of the border (alias for get-diameter).
+        get-size: func() -> f64;
+        /// Sets the diameter of the border, optionally with a speed (in ticks) for lerping.
+        set-diameter: func(diameter: f64, speed: option<u64>);
+        /// Sets the size of the border instantly.
+        set-size: func(size: f64);
+        /// Sets the size of the border with a transition duration in seconds.
+        set-size-transition: func(new-size: f64, time-seconds: u64);
+
+        /// Gets the target diameter when lerping/transitioning.
+        get-target-diameter: func() -> f64;
+        /// Gets the target transition duration/speed in ticks.
+        get-target-speed: func() -> s64;
+
+        /// Gets the distance from the border where warning effects start (in blocks).
+        get-warning-distance: func() -> s32;
+        /// Sets the warning distance (in blocks).
+        set-warning-distance: func(distance: s32);
+
+        /// Gets the time before a player hitting the border is warned (in seconds).
+        get-warning-delay: func() -> s32;
+        /// Sets the warning delay (in seconds).
+        set-warning-delay: func(delay: s32);
+        /// Gets the warning time (alias for get-warning-delay).
+        get-warning-time: func() -> s32;
+        /// Sets the warning time (alias for set-warning-delay).
+        set-warning-time: func(time: s32);
+
+        /// Gets the safe damage buffer distance outside the border (in blocks).
+        get-damage-buffer: func() -> f64;
+        /// Sets the safe damage buffer distance outside the border (in blocks).
+        set-damage-buffer: func(buffer: f64);
+
+        /// Gets the damage amount inflicted per block per second when outside the buffer.
+        get-damage-amount: func() -> f64;
+        /// Sets the damage amount inflicted per block per second when outside the buffer.
+        set-damage-amount: func(damage: f64);
+
+        /// Returns whether the specified coordinates are within the border.
+        contains: func(x: f64, z: f64) -> bool;
+        /// Returns whether the specified position is within the border.
+        contains-pos: func(pos: position) -> bool;
+
+        /// Gets the portal teleport boundary / max center coordinate of the border.
+        get-max-center-coordinate: func() -> s32;
+        /// Sets the portal teleport boundary / max center coordinate of the border.
+        set-max-center-coordinate: func(max: s32);
+
+        /// Resets the world border to vanilla default settings.
+        reset: func();
     }
 
     /// World difficulty level.
@@ -860,6 +919,12 @@ interface %world {
 
         /// Returns the world generation seed of this world.
         get-seed: func() -> s64;
+
+        /// Gets the world border associated with this world (alias for get-world-border).
+        get-border: func() -> world-border;
+
+        /// Gets the world border associated with this world.
+        get-world-border: func() -> world-border;
 
         /// Gets the chunk at the specified chunk coordinates.
         get-chunk: func(x: s32, z: s32) -> option<chunk>;
@@ -1040,12 +1105,7 @@ interface %world {
         set-block-light: func(pos: block-pos, level: u8);
 
         /// Returns the biome at the specified position.
-        /// Custom biomes use plains for vanilla-only gameplay and enum lookups.
         get-biome: func(pos: block-pos) -> biome;
-
-        /// Returns the actual network ID, including custom biomes, when loaded.
-        @since(version = 0.2.1)
-        get-biome-raw-id: func(pos: block-pos) -> option<u8>;
 
         /// Sets the 4x4x4 biome cell containing the specified position (if the chunk is loaded).
         set-biome: func(pos: block-pos, biome: biome);
@@ -1111,33 +1171,6 @@ interface %world {
         /// Sets a custom chunk generator for this world using a registered generator ID.
         set-chunk-generator: func(generator-id: u32);
 
-        /// Sets a dedicated synchronous worldgen worker module with per-phase vanilla/custom routing.
-        /// It replaces the world's base generator and keeps its overlays.
-        /// Chunks that are already generated keep their terrain. Chunks still generating run their
-        /// remaining phases on the new worker, on top of what earlier phases wrote. Prefer
-        /// `server.create-world-with-worker` for new worlds.
-        @since(version = 0.2.1)
-        set-worldgen-worker: async func(wasm-bytes: list<u8>, config: list<u8>, phases: generator-phases) -> result<_, string>;
-
-        /// Adds a worldgen worker as an overlay and returns its ID.
-        /// The world's base generator still decides every phase, including vanilla ones. Overlays
-        /// run after it in the phases they pick, lowest `priority` first, ties in the order added.
-        /// Their `run-vanilla` always returns false. Fails on flat worlds.
-        /// Vanilla structures are placed on the base generator's terrain and biomes, not on what
-        /// overlays change. Chunks that are already generated don't get the overlay. Overlays are removed when the
-        /// plugin that added them unloads.
-        @since(version = 0.2.1)
-        add-worldgen-worker: async func(
-            priority: s32,
-            wasm-bytes: list<u8>,
-            config: list<u8>,
-            phases: overlay-phases,
-        ) -> result<u32, string>;
-
-        /// Removes an overlay this plugin added with `add-worldgen-worker`.
-        @since(version = 0.2.1)
-        remove-worldgen-worker: async func(id: u32) -> result<_, string>;
-
         /// Sets a namespaced custom data value on this world.
         set-custom-data: func(namespace: string, key: string, value: nbt-tree);
         /// Returns a namespaced custom data value from this world, if set.
@@ -1183,39 +1216,6 @@ interface %world {
         spawn-experience-orb-with-uuid: async func(pos: position, amount: u32, id: uuid, yaw: f32, pitch: f32) -> option<entity>;
     }
 
-    /// Controls how a chunk generation stage is executed.
-    @since(version = 0.2.1)
-    enum phase-mode {
-        /// Run vanilla generation directly without invoking the worker.
-        vanilla,
-        /// Delegate to the worker, which may optionally call `chunk.run-vanilla()`.
-        custom,
-        /// Skip this stage completely.
-        skip,
-    }
-
-    /// Phases a worldgen overlay runs in, after the world's base generator.
-    @since(version = 0.2.1)
-    flags overlay-phases {
-        biomes,
-        noise,
-        surface,
-        carvers,
-        features,
-    }
-
-    /// Per-stage routing configuration for a hybrid chunk generator.
-    @since(version = 0.2.1)
-    record generator-phases {
-        biomes: phase-mode,
-        noise: phase-mode,
-        surface: phase-mode,
-        carvers: phase-mode,
-        features: phase-mode,
-        /// Whether vanilla structure placement runs for this world.
-        vanilla-structures: bool,
-    }
-
     /// Generation phase for custom chunk generation.
     enum generation-phase {
         biomes,
@@ -1253,51 +1253,86 @@ interface %world {
         fill-biome: func(biome: biome);
     }
 
+    /// Resolves a block name and optional properties to a block state ID.
+    /// Returns none if the block name is unknown.
+    resolve-block-state: func(name: string, properties: list<tuple<string, string>>) -> option<u16>;
+
     /// A block's registry name and its property key-value pairs for a state ID.
     record block-state-info {
         name: string,
         properties: list<tuple<string, string>>,
     }
 
-    // Generated declarations
-    resource world-border {
-        /// Borrows a world to open a live view of its border. All views of the same
-        /// world share changes. Dropping a view leaves the border intact.
-        of: static func(%world: borrow<%world>) -> world-border;
-        /// Returns the horizontal center as (x, z) in blocks.
-        center: func() -> tuple<f64, f64>;
-        /// Moves the center and notifies players in this world.
-        /// Rejects non-finite coordinates and centers outside the command limits.
-        move-center: func(x: f64, z: f64) -> result<_, string>;
-        /// Returns the target diameter in blocks, even during a client transition.
-        target-diameter: func() -> f64;
-        /// Sets the diameter in blocks. Omit the duration for an instant change.
-        /// The server applies the target immediately while clients animate the transition.
-        resize: func(diameter: f64, duration-ms: option<u64>) -> result<_, string>;
-        /// Returns the distance in blocks at which clients warn players.
-        warning-distance: func() -> s32;
-        /// Changes the warning distance in blocks for all players in the world.
-        set-warning-distance: func(distance: s32);
-        /// Returns the client warning time in seconds.
-        warning-time: func() -> s32;
-        /// Sets how many seconds before a border crossing clients warn players.
-        set-warning-time: func(time: s32);
-        /// Returns the safe distance in blocks beyond the border.
-        damage-buffer: func() -> f64;
-        /// Sets the safe distance in blocks beyond the border.
-        set-damage-buffer: func(buffer: f64);
-        /// Returns the damage per second for each block beyond the safe distance.
-        damage-per-block: func() -> f64;
-        /// Sets the damage per second for each block beyond the safe distance.
-        set-damage-per-block: func(damage: f64);
-        /// Tests horizontal coordinates against the server bounds. Minimum edges
-        /// are inclusive and maximum edges are exclusive.
-        contains: func(x: f64, z: f64) -> bool;
-        /// Returns the portal teleport boundary in blocks.
-        portal-teleport-boundary: func() -> s32;
-        /// Sets the portal teleport boundary without moving the border center.
-        set-portal-teleport-boundary: func(max: s32);
-        /// Restores the server defaults and notifies players in this world.
-        reset: func();
-    }
+    /// Resolves a block state ID back to its block name and properties.
+    /// Returns none if the state ID is unknown.
+    block-state-to-info: func(state-id: u16) -> option<block-state-info>;
+
+    /// Gets a block type by its numerical block ID.
+    get-block-by-id: func(id: u16) -> option<block>;
+
+    /// Gets a block type by its namespaced name (e.g., "minecraft:stone" or "stone").
+    get-block-by-name: func(name: string) -> option<block>;
+
+    /// Gets all registered blocks.
+    get-all-blocks: func() -> list<block>;
+
+    /// Gets the names of all registered blocks.
+    get-all-block-names: func() -> list<string>;
+
+    /// Gets the total number of registered block types.
+    get-block-count: func() -> u32;
+
+    /// Gets the total number of registered block states.
+    get-block-state-count: func() -> u32;
+
+    /// Gets all valid block states for a block type.
+    get-states-for-block: func(block: block) -> list<block-state>;
+
+    /// Gets all valid block states for a numerical block ID.
+    get-states-for-block-id: func(block-id: u16) -> list<block-state>;
+
+    /// Gets all valid state IDs for a numerical block ID.
+    get-state-ids-for-block-id: func(block-id: u16) -> list<u16>;
+
+    /// Gets property key-value pairs for a numerical block state ID.
+    get-block-properties: func(state-id: u16) -> list<tuple<string, string>>;
+
+    /// Gets the block type associated with a block state ID.
+    get-block-from-state-id: func(state-id: u16) -> option<block>;
+
+    /// Gets the block type associated with a block state.
+    get-block-from-state: func(state: block-state) -> block;
+
+    /// Gets the default block state for a block type.
+    get-default-state-from-block: func(block: block) -> block-state;
+
+    /// Gets the default block state for a numerical block ID.
+    get-default-state-from-block-id: func(block-id: u16) -> option<block-state>;
+
+    /// Gets the detailed block state for a numerical block state ID.
+    get-block-state-by-id: func(state-id: u16) -> option<block-state>;
+
+    /// Returns whether the block with `block-name` (e.g. `"minecraft:diamond_ore"` or `"diamond_ore"`) belongs to `tag` (e.g. `"#c:ores"`, `"c:ores"`, or `"minecraft:mineable/pickaxe"`).
+    is-block-in-tag: func(block-name: string, tag: string) -> bool;
+
+    /// Returns whether the block with numerical `block-id` belongs to `tag`.
+    is-block-id-in-tag: func(block-id: u16, tag: string) -> bool;
+
+    /// Returns the registry keys of all blocks in `tag` (e.g. `"c:ores"` or `"minecraft:mineable/pickaxe"`).
+    get-blocks-in-tag: func(tag: string) -> list<string>;
+
+    /// Returns the numerical block IDs of all blocks in `tag`.
+    get-block-ids-in-tag: func(tag: string) -> list<u16>;
+
+    /// Returns all block tags that the block with `block-name` belongs to.
+    get-block-tags: func(block-name: string) -> list<string>;
+
+    /// Returns whether the entity type with `entity-type-name` (e.g. `"minecraft:skeleton"` or `"skeleton"`) belongs to `tag` (e.g. `"#minecraft:undead"` or `"minecraft:skeletons"`).
+    is-entity-type-in-tag: func(entity-type-name: string, tag: string) -> bool;
+
+    /// Returns the registry keys of all entity types in `tag`.
+    get-entity-types-in-tag: func(tag: string) -> list<string>;
+
+    /// Returns all entity type tags that `entity-type-name` belongs to.
+    get-entity-type-tags: func(entity-type-name: string) -> list<string>;
 }

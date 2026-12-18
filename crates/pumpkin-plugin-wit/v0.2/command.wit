@@ -1,4 +1,3 @@
-@since(version = 0.1.0)
 interface command {
     use %world.{%world, entity};
     use player.{player};
@@ -13,6 +12,15 @@ interface command {
         invalid-requirement,
         permission-denied,
         command-failed(text-component),
+    }
+
+    resource command-node {
+        literal: static func(name: string) -> command-node;
+        argument: static func(name: string, %type: argument-type) -> command-node;
+        then: func(node: command-node);
+        execute-with-handler-id: func(handler-id: u32);
+        suggest-with-handler-id: func(handler-id: u32);
+        require-with-handler-id: func(handler-id: u32);
     }
 
     record suggestion-request {
@@ -31,6 +39,62 @@ interface command {
         start: u32,
         length: u32,
         values: list<command-suggestion>,
+    }
+
+    variant argument-type {
+        %bool,
+        float(tuple<option<f32>, option<f32>>),
+        double(tuple<option<f64>, option<f64>>),
+        integer(tuple<option<s32>, option<s32>>),
+        long(tuple<option<s64>, option<s64>>),
+        %string(string-type),
+        entities,
+        entity,
+        players,
+        game-profile,
+        block-pos,
+        column-pos,
+        position3d,
+        position2d,
+        block-state,
+        block-predicate,
+        item,
+        item-predicate,
+        color,
+        component,
+        style,
+        message,
+        nbt-compound-tag,
+        nbt-tag,
+        nbt-path,
+        objective,
+        objective-criteria,
+        operation,
+        particle,
+        angle,
+        rotation,
+        scoreboard-slot,
+        score-holder(bool),
+        swizzle,
+        team,
+        item-slot,
+        resource-location,
+        mob-effect,
+        function,
+        entity-anchor,
+        int-range,
+        float-range,
+        dimension,
+        gamemode,
+        difficulty,
+        time(option<s32>),
+        %resource(string),
+        resource-or-tag(string),
+        resource-or-tag-key(string),
+        resource-key(string),
+        template-mirror,
+        template-rotation,
+        uuid,
     }
 
     record entity-argument {
@@ -52,6 +116,34 @@ interface command {
         two,
         three,
         four,
+    }
+
+    resource command-sender {
+        get-command-sender-type: func() -> command-sender-type;
+        get-name: func() -> string;
+        send-message: func(text: text-component);
+        send-system-message: func(text: text-component);
+        send-error: func(text: text-component);
+        set-success-count: func(count: s32);
+        is-player: func() -> bool;
+        is-console: func() -> bool;
+        as-player: func() -> option<player>;
+        permission-level: func() -> permission-level;
+        has-permission-level: func(level: permission-level) -> bool;
+        /// Checks whether the sender has a permission on the server.
+        has-permission: async func(node: string) -> bool;
+        position: func() -> option<position>;
+        %world: func() -> option<%world>;
+        get-locale: func() -> locale;
+        should-receive-feedback: func() -> bool;
+        should-broadcast-console-to-ops: func() -> bool;
+        should-track-output: func() -> bool;
+    }
+
+    enum string-type {
+        single-word,
+        quotable,
+        greedy,
     }
 
     enum suggestion-type {
@@ -140,119 +232,14 @@ interface command {
         upper-bound(tuple<number, number>),
     }
 
-    // Generated declarations
-    enum string-type {
-        single-word,
-        quotable,
-        greedy,
-    }
-
-    variant argument-type {
-        %bool,
-        float(tuple<option<f32>, option<f32>>),
-        double(tuple<option<f64>, option<f64>>),
-        integer(tuple<option<s32>, option<s32>>),
-        long(tuple<option<s64>, option<s64>>),
-        %string(string-type),
-        entities,
-        entity,
-        players,
-        game-profile,
-        block-pos,
-        column-pos,
-        position3d,
-        position2d,
-        block-state,
-        block-predicate,
-        item,
-        item-predicate,
-        color,
-        component,
-        style,
-        message,
-        nbt-compound-tag,
-        nbt-tag,
-        nbt-path,
-        objective,
-        objective-criteria,
-        operation,
-        particle,
-        angle,
-        rotation,
-        scoreboard-slot,
-        score-holder(bool),
-        swizzle,
-        team,
-        item-slot,
-        resource-location,
-        mob-effect,
-        function,
-        entity-anchor,
-        int-range,
-        float-range,
-        dimension,
-        gamemode,
-        difficulty,
-        time(option<s32>),
-        %resource(string),
-        resource-or-tag(string),
-        resource-or-tag-key(string),
-        resource-key(string),
-        template-mirror,
-        template-rotation,
-        uuid,
+    resource consumed-args {
+        get-value: func(key: string) -> arg;
     }
 
     resource command {
-        /// The first name is the primary command. Additional names are aliases.
+        /// First name is primary, rest are aliases
         constructor(names: list<string>, description: string);
-        /// Attaches a child, consuming its entire subtree.
         then: func(node: command-node);
-        /// Runs this handler when no child argument is supplied.
         execute-with-handler-id: func(handler-id: u32);
-    }
-
-    resource command-node {
-        /// Matches a fixed word.
-        literal: static func(name: string) -> command-node;
-        /// Parses a named value for the handler. Unsupported argument types trap during registration.
-        argument: static func(name: string, %type: argument-type) -> command-node;
-        /// Attaches a child, consuming its entire subtree.
-        then: func(node: command-node);
-        /// Runs this handler if parsing ends at this node.
-        execute-with-handler-id: func(handler-id: u32);
-        /// Supplies completions for an argument. Literal nodes use their fixed name.
-        suggest-with-handler-id: func(handler-id: u32);
-    }
-
-    resource command-sender {
-        /// Returns the source, with owned handles for a player or a command block.
-        get-command-sender-type: func() -> command-sender-type;
-        get-name: func() -> string;
-        /// Consumes the message, including when the sender discards output.
-        send-message: func(text: text-component);
-        /// Sends a message colored red.
-        send-error: func(text: text-component);
-        /// Sets the command block's success count. Other senders ignore it.
-        set-success-count: func(count: s32);
-        is-player: func() -> bool;
-        is-console: func() -> bool;
-        /// Returns an independent player handle when a player issued the command.
-        as-player: func() -> option<player>;
-        permission-level: func() -> permission-level;
-        has-permission-level: func(level: permission-level) -> bool;
-        /// Checks a named permission using the server's permission manager.
-        has-permission: async func(node: string) -> bool;
-        position: func() -> option<position>;
-        %world: func() -> option<%world>;
-        get-locale: func() -> locale;
-        should-receive-feedback: func() -> bool;
-        should-broadcast-console-to-ops: func() -> bool;
-        should-track-output: func() -> bool;
-    }
-
-    resource consumed-args {
-        /// Looks up a parsed argument by node name. Missing arguments yield an empty string.
-        get-value: func(key: string) -> arg;
     }
 }

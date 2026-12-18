@@ -1,0 +1,51 @@
+// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+@since(version = 0.1.0)
+interface context {
+    use event.{event-priority};
+    use event.{event-type};
+    use permission.{permission};
+    use player.{java-minecraft-version};
+    use command.{command};
+    use server.{server};
+
+    /// Verified marketplace information belonging to the loaded plugin.
+    record marketplace-metadata {
+        /// Base URL of the issuing marketplace.
+        marketplace-url: string,
+        plugin-id: s64,
+        plugin-name: string,
+        /// Semantic version of the signed plugin.
+        version: string,
+        dev-id: s64,
+        dev-name: string,
+        is-paid: bool,
+        /// Buyer ID, or zero for a free plugin.
+        user-id: s64,
+        /// Private license key for the buyer, if issued.
+        license-key: option<string>,
+        /// ISO 8601 timestamp of the signed release.
+        issued-at: string,
+    }
+
+    resource context {
+        /// Registers a handler owned by this plugin. Only blocking handlers can write back changes.
+        /// Either kind of handler may suspend.
+        register-event: func(handler-id: u32, event-type: event-type, event-priority: event-priority, blocking: bool);
+        /// Consumes the command tree. The first name is the main command and the rest are aliases.
+        register-command: async func(command: command, permission: string);
+        /// Resends the command tree to all connected players.
+        reload-commands-for-everyone: async func();
+        /// Registers a permission in this plugin's namespace or returns the registration error.
+        register-permission: func(permission: permission) -> result<_, string>;
+        /// Replaces the additional Java versions translated by this plugin until unload.
+        register-java-versions: func(versions: list<java-minecraft-version>);
+        /// Replaces the additional Bedrock protocol numbers translated by this plugin until unload.
+        register-bedrock-versions: func(protocols: list<u32>);
+        /// Returns the plugin's private directory in its own filesystem view.
+        get-data-folder: func() -> string;
+        /// Returns another handle to the server that loaded this plugin.
+        get-server: func() -> server;
+        /// Returns verified metadata for this plugin, or none when no signature was verified.
+        get-marketplace-metadata: func() -> option<marketplace-metadata>;
+    }
+}

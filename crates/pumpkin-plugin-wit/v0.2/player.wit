@@ -1,5 +1,4 @@
 /// Represents a player connected to the Minecraft server.
-@since(version = 0.1.0)
 interface player {
     use common.{hand, position, game-mode, block-pos};
     use item-stack.{item-stack};
@@ -1587,4 +1586,6 @@ interface player {
         kick: async func(options: bedrock-kick-options);
     }
 
+    /// Returns a list of all players in a specific world.
+    get-world-players: func(world-ref: %world) -> list<player>;
 }

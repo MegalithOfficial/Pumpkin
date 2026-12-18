@@ -1,0 +1,17 @@
+// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+@since(version = 0.1.0)
+interface scheduler {
+    /// Queues a callback once after the given number of server ticks.
+    /// A zero delay runs on the next scheduler pass. Returns a task ID for cancellation.
+    after: func(handler-id: u32, delay-ticks: u64) -> u32;
+
+    /// Queues a callback after an initial delay and repeats it at the given interval.
+    ///
+    /// Both durations are in server ticks. A zero period runs once per tick.
+    /// A new invocation can start while a previous one is suspended.
+    every: func(handler-id: u32, delay-ticks: u64, period-ticks: u64) -> u32;
+
+    /// Stops future runs of a task owned by the caller. Already dispatched callbacks
+    /// can finish. Unknown IDs and tasks owned by other plugins are ignored.
+    cancel: func(task-id: u32);
+}

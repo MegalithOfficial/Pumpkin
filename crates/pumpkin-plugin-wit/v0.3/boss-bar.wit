@@ -1,0 +1,66 @@
+// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+@since(version = 0.1.0)
+interface boss-bar {
+    use player.{player};
+    use text.{text-component};
+
+    /// Fill color of the bar.
+    enum boss-bar-color {
+        pink,
+        blue,
+        red,
+        green,
+        yellow,
+        purple,
+        white,
+    }
+
+    /// Number of segments shown over the fill.
+    enum boss-bar-division {
+        no-division,
+        notches-6,
+        notches-10,
+        notches-12,
+        notches-20,
+    }
+
+    /// Client effects active while this bar is visible.
+    record boss-bar-metadata {
+        darken-sky: bool,
+        dragon-bar: bool,
+        create-fog: bool,
+    }
+
+    resource boss-bar {
+        /// Creates an empty bar and takes ownership of its title. Dropping the bar hides it.
+        constructor(title: text-component, color: boss-bar-color, division: boss-bar-division);
+        /// Returns an independent copy of the current title.
+        get-title: async func() -> text-component;
+        /// Replaces the title and takes ownership of the new text.
+        set-title: async func(title: text-component);
+        /// Returns the current fill fraction.
+        get-health: async func() -> f32;
+        /// Sets the fill fraction from zero (empty) to one (full).
+        set-health: async func(health: f32);
+        /// Returns the bar's fill color.
+        get-color: async func() -> boss-bar-color;
+        /// Changes the color without altering the divisions.
+        set-color: async func(color: boss-bar-color);
+        /// Returns the current segmentation.
+        get-division: async func() -> boss-bar-division;
+        /// Changes the divisions without altering the color.
+        set-division: async func(division: boss-bar-division);
+        /// Returns the active client effects.
+        get-metadata: async func() -> boss-bar-metadata;
+        /// Replaces all client effect flags.
+        set-metadata: async func(metadata: boss-bar-metadata);
+        /// Shows this bar once per player. The caller keeps the player handle.
+        show-to: async func(player: borrow<player>);
+        /// Hides the bar if visible. The caller keeps the player handle.
+        hide-from: async func(player: borrow<player>);
+        /// Returns new handles for viewers who are still online.
+        get-players: async func() -> list<player>;
+        /// Hides the bar for everyone. The handle can be reused.
+        remove-all: async func();
+    }
+}

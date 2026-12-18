@@ -11,6 +11,7 @@ use pumpkin_data::tag::Taggable;
 use pumpkin_data::{Mirror, Rotation};
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_nbt::tag::NbtTag;
+use pumpkin_plugin_host::world::{clip_y, local_y};
 use pumpkin_util::HeightMap;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
@@ -223,23 +224,6 @@ struct HostWorldgenChunkBuffer {
     undo: rustc_hash::FxHashMap<usize, ChunkRollback>,
     /// Vanilla surface estimates sampled during this phase.
     vanilla_heights: rustc_hash::FxHashMap<u64, i32>,
-}
-
-/// Offset of block `y` from the bottom of `proto`, or `None` when `y` is outside its height.
-fn local_y(proto: &ProtoChunk, y: i32) -> Option<i32> {
-    let local = i64::from(y) - i64::from(proto.bottom_y());
-    if (0..i64::from(proto.height())).contains(&local) {
-        i32::try_from(local).ok()
-    } else {
-        None
-    }
-}
-
-/// `min_y..=max_y` clipped to the height of `proto`.
-fn clip_y(proto: &ProtoChunk, min_y: i32, max_y: i32) -> std::ops::RangeInclusive<i32> {
-    let bottom = i32::from(proto.bottom_y());
-    let top = bottom + i32::from(proto.height()) - 1;
-    min_y.max(bottom)..=max_y.min(top)
 }
 
 fn in_chunk(x: i32) -> bool {
@@ -2213,6 +2197,62 @@ mod tests {
 
     fn chunk(worker: &Arc<SyncWasmWorldgen>) -> ProtoChunk {
         ProtoChunk::new(0, 0, &WorldGenerator::Custom(worker.clone()))
+    }
+
+    #[test]
+    fn chunk_buffer_clips_writes_and_expires_after_generation() -> wasmtime::Result<()> {
+        use crate::pumpkin::plugin::{
+            biomes::Biome,
+            world::{ChunkBuffer, HostChunkBuffer},
+        };
+        use crate::state::PluginHostState;
+        use wasmtime::component::Resource;
+
+        let proto = Arc::new(std::sync::Mutex::new(chunk(&worker()?)));
+        let phase = Arc::new(pumpkin_plugin_host::world::ChunkPhase(Arc::clone(&proto)));
+        let mut state = PluginHostState::new();
+        let handle = state.add::<ChunkBuffer>(pumpkin_plugin_host::world::ChunkBuffer(
+            Arc::downgrade(&phase),
+        ))?;
+        let view = || Resource::new_borrow(handle.rep());
+        let bottom = state.min_y(view())?;
+        let top = bottom + i32::try_from(state.height(view())?)? - 1;
+        state.fill_cuboid(
+            view(),
+            15,
+            i32::MIN,
+            15,
+            u8::MAX,
+            i32::MAX,
+            u8::MAX,
+            stone(),
+        )?;
+        for y in [bottom, top] {
+            assert_eq!(state.get_block_state_id(view(), 15, y, 15)?, stone());
+            assert_eq!(
+                state.get_block_state_id(view(), 0, y, 0)?,
+                BlockStateId::AIR.as_u16()
+            );
+        }
+        state.set_block_state_id(view(), 0, i32::MAX, 0, stone())?;
+        assert_eq!(
+            state.get_block_state_id(view(), 0, i32::MAX, 0)?,
+            BlockStateId::AIR.as_u16()
+        );
+        state.fill_biome(view(), Biome::Plains)?;
+        state.set_biome(view(), 0, bottom - 1, 0, Biome::Desert)?;
+        let biome = proto
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .flat_biome_map[0];
+        assert_eq!(biome, pumpkin_data::biome::Biome::PLAINS.id);
+        // Host restoration still owns the chunk when the callback ends.
+        drop(phase);
+        assert_eq!(Arc::strong_count(&proto), 1);
+        assert!(state.fill_layer(view(), bottom, stone()).is_err());
+        HostChunkBuffer::drop(&mut state, handle)?;
+        assert!(state.resource_table.is_empty());
+        Ok(())
     }
 
     #[test]

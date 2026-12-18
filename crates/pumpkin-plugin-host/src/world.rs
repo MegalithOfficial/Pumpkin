@@ -1,6 +1,12 @@
+use crate::HostResult;
 use pumpkin_core::world::border::{MAX_CENTER_COORDINATE, MAX_SIZE, Worldborder};
+use pumpkin_data::{BlockState, BlockStateId};
 use pumpkin_macros::api;
-use std::sync::MutexGuard;
+use pumpkin_world::{
+    ProtoChunk,
+    generation::{biome_coords, noise::CHUNK_DIM, positions::chunk_pos},
+};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 #[api(resource = "world")]
 pub type World = crate::worlds::World;
@@ -130,5 +136,160 @@ impl WorldBorder {
     /// Restores the server defaults and notifies players in this world.
     pub fn reset(&self) {
         self.border().reset(&self.0);
+    }
+}
+
+/// Offset of block `y` from the bottom of `proto`, or `None` when `y` is outside its height.
+#[must_use]
+pub fn local_y(proto: &ProtoChunk, y: i32) -> Option<i32> {
+    let local = i64::from(y) - i64::from(proto.bottom_y());
+    if (0..i64::from(proto.height())).contains(&local) {
+        i32::try_from(local).ok()
+    } else {
+        None
+    }
+}
+
+/// `min_y..=max_y` clipped to the height of `proto`.
+#[must_use]
+pub fn clip_y(proto: &ProtoChunk, min_y: i32, max_y: i32) -> std::ops::RangeInclusive<i32> {
+    let bottom = i32::from(proto.bottom_y());
+    let top = bottom + i32::from(proto.height()) - 1;
+    min_y.max(bottom)..=max_y.min(top)
+}
+
+#[api(import = "biomes", name = "biome")]
+pub type Biome = BiomeId;
+
+#[derive(Clone, Copy)]
+pub struct BiomeId(pub u8);
+
+/// Separates callback access from the host's longer-lived chunk restoration guard.
+pub struct ChunkPhase(pub Arc<Mutex<ProtoChunk>>);
+
+/// A guest that retains this handle cannot keep the chunk alive or use it in another phase.
+pub struct ChunkBuffer(pub Weak<ChunkPhase>);
+
+impl ChunkBuffer {
+    fn with_chunk<T>(&self, f: impl FnOnce(&mut ProtoChunk) -> T) -> HostResult<T> {
+        let phase = self.0.upgrade().ok_or("Chunk generation phase has ended")?;
+        let mut chunk = phase
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Ok(f(&mut chunk))
+    }
+}
+
+#[api(resource = "chunk-buffer")]
+impl ChunkBuffer {
+    /// Returns the chunk X coordinate, in chunks.
+    pub fn x(&self) -> HostResult<i32> {
+        self.with_chunk(|chunk| chunk.x)
+    }
+
+    /// Returns the chunk Z coordinate, in chunks.
+    pub fn z(&self) -> HostResult<i32> {
+        self.with_chunk(|chunk| chunk.z)
+    }
+
+    /// Returns the lowest writable world Y coordinate.
+    pub fn min_y(&self) -> HostResult<i32> {
+        self.with_chunk(|chunk| i32::from(chunk.bottom_y()))
+    }
+
+    /// Returns the number of writable block layers.
+    pub fn height(&self) -> HostResult<u32> {
+        self.with_chunk(|chunk| u32::from(chunk.height()))
+    }
+
+    /// Writes at local X/Z and absolute Y. Out-of-bounds writes are ignored.
+    pub fn set_block_state_id(&self, x: u8, y: i32, z: u8, state_id: u16) -> HostResult<()> {
+        self.fill_cuboid(x, y, z, x, y, z, state_id)
+    }
+
+    /// Reads at local X/Z and absolute Y. Out-of-bounds reads return air.
+    pub fn get_block_state_id(&self, x: u8, y: i32, z: u8) -> HostResult<u16> {
+        self.with_chunk(|chunk| {
+            let Some(y) = local_y(chunk, y).filter(|_| x < CHUNK_DIM && z < CHUNK_DIM) else {
+                return BlockStateId::AIR.as_u16();
+            };
+            chunk
+                .get_block_state_raw(i32::from(x), y, i32::from(z))
+                .as_u16()
+        })
+    }
+
+    /// Fills one horizontal layer at the given world Y coordinate.
+    pub fn fill_layer(&self, y: i32, state_id: u16) -> HostResult<()> {
+        self.fill_cuboid(0, y, 0, CHUNK_DIM - 1, y, CHUNK_DIM - 1, state_id)
+    }
+
+    /// Fills an inclusive range of world Y coordinates in one local column.
+    pub fn fill_range(
+        &self,
+        x: u8,
+        min_y: i32,
+        max_y: i32,
+        z: u8,
+        state_id: u16,
+    ) -> HostResult<()> {
+        self.fill_cuboid(x, min_y, z, x, max_y, z, state_id)
+    }
+
+    /// Fills an inclusive box clipped to this chunk. X and Z are local, Y is absolute.
+    /// As with single-block writes, an unknown state ID selects air.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "The WIT signature passes both corners as individual coordinates"
+    )]
+    pub fn fill_cuboid(
+        &self,
+        min_x: u8,
+        min_y: i32,
+        min_z: u8,
+        max_x: u8,
+        max_y: i32,
+        max_z: u8,
+        state_id: u16,
+    ) -> HostResult<()> {
+        self.with_chunk(|chunk| {
+            let start_x = chunk_pos::start_block_x(chunk.x);
+            let start_z = chunk_pos::start_block_z(chunk.z);
+            let state = BlockState::from_id(BlockStateId::new_or_air(state_id));
+            let ys = clip_y(chunk, min_y, max_y);
+            for x in min_x..=max_x.min(CHUNK_DIM - 1) {
+                for y in ys.clone() {
+                    for z in min_z..=max_z.min(CHUNK_DIM - 1) {
+                        chunk.set_block_state(
+                            start_x + i32::from(x),
+                            y,
+                            start_z + i32::from(z),
+                            state,
+                        );
+                    }
+                }
+            }
+        })
+    }
+
+    /// Sets the biome cell containing a block at local X/Z and absolute Y.
+    pub fn set_biome(&self, x: u8, y: i32, z: u8, biome: Biome) -> HostResult<()> {
+        self.with_chunk(|chunk| {
+            let Some(y) = local_y(chunk, y).filter(|_| x < CHUNK_DIM && z < CHUNK_DIM) else {
+                return;
+            };
+            let index = chunk.local_biome_pos_to_biome_index(
+                biome_coords::from_block(i32::from(x)),
+                biome_coords::from_block(y),
+                biome_coords::from_block(i32::from(z)),
+            );
+            chunk.flat_biome_map[index] = biome.0;
+        })
+    }
+
+    /// Replaces every biome cell in this chunk.
+    pub fn fill_biome(&self, biome: Biome) -> HostResult<()> {
+        self.with_chunk(|chunk| chunk.flat_biome_map.fill(biome.0))
     }
 }

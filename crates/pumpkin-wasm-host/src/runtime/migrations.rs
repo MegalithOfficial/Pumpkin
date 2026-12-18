@@ -6,7 +6,9 @@ use crate::{
         blocks,
         boss_bar::BossBar,
         common::Position,
+        gui::{Gui, HostGui},
         player::{BanIpOptions, BanPlayerOptions, Player},
+        screens::Screen,
         server::Dimension,
         text::TextComponent,
         uuid::Uuid,
@@ -17,6 +19,15 @@ use crate::{
     state::PluginHostState,
 };
 use wasmtime::component::{Accessor, HasSelf, Resource};
+
+// The original constructor named the screen parameter `type`.
+pub(super) fn create_gui(
+    state: &mut PluginHostState,
+    screen: Screen,
+    title: Resource<TextComponent>,
+) -> wasmtime::Result<Resource<Gui>> {
+    HostGui::new(state, screen, title)
+}
 
 // Both historical world getters return an independently owned view.
 pub(super) fn open_border(

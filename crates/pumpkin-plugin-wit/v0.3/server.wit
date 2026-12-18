@@ -1,0 +1,39 @@
+@since(version = 0.1.0)
+interface server {
+    use %world.{%world, generator-phases};
+
+    /// Represents the difficulty setting of a Minecraft server.
+    enum difficulty {
+        /// Hostile mobs do not spawn. Players regain health automatically.
+        peaceful,
+        /// Hostile mobs deal less damage.
+        easy,
+        /// Standard Minecraft difficulty.
+        normal,
+        /// Hostile mobs deal more damage.
+        hard,
+    }
+
+    /// Represents the three main Minecraft dimensions.
+    enum dimension {
+        overworld,
+        nether,
+        end,
+    }
+
+    /// Represents the global server instance.
+    resource server {
+        /// Opens or creates a world and attaches a hybrid worldgen worker before it generates chunks.
+        /// A saved world supplies its vanilla noise settings and seed. An explicit seed overrides
+        /// the saved one. Returns an error if the same world and dimension are already loaded.
+        @since(version = 0.3.0)
+        create-world-with-worker: async func(
+            name: string,
+            dimension: dimension,
+            seed: option<s64>,
+            wasm-bytes: list<u8>,
+            config: list<u8>,
+            phases: generator-phases,
+        ) -> result<%world, string>;
+    }
+}

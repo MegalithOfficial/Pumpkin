@@ -8,7 +8,7 @@
     (export "[method]world-border.get-target-diameter" (func (param "self" (borrow $border)) (result f64)))))
   (alias export $old "world" (type $world))
   (alias export $old "world-border" (type $border))
-  (import "pumpkin:plugin/world@0.2.1" (instance $current
+  (import "pumpkin:plugin/world@0.3.0" (instance $current
     (export "world" (type (eq $world)))
     (export "world-border" (type (eq $border)))
     (export "[static]world-border.of" (func (param "world" (borrow $world)) (result (own $border))))))

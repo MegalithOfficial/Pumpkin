@@ -75,10 +75,7 @@ impl events::Contract {
             outputs.insert(self.wit_dir().join(&name), contents.clone());
             files.insert(name, contents);
         }
-        let package = resolve_package(&files)?;
-        if let Some(legacy) = crate::versions::legacy_inputs(self.version)? {
-            crate::versions::legacy_bindings(&legacy, &package, &modules)?;
-        }
+        resolve_package(&files)?;
         let mut changes = Vec::new();
         for (path, contents) in outputs {
             if check {
@@ -174,7 +171,7 @@ fn api_files(
     inputs: &BTreeMap<PathBuf, String>,
 ) -> Result<BTreeMap<PathBuf, String>> {
     let mut files = BTreeMap::new();
-    let (prefix, suffix) = crate::template_parts(include_str!("../contracts/v0_2/plugin.wit.in"))?;
+    let (prefix, suffix) = crate::template_parts(include_str!("../contracts/v0_3/plugin.wit.in"))?;
     let mut world = prefix.to_owned();
     for module in modules {
         if module.external_wit {
@@ -248,7 +245,7 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
     if host {
         println!("cargo::rustc-check-cfg=cfg(legacy_managers)");
     }
-    let migrations = if host && (tracks.len() > 1 || tracks.iter().any(|t| t.legacy.is_some())) {
+    let migrations = if host && tracks.len() > 1 {
         println!("cargo::rerun-if-changed={}", crate::versions::MIGRATIONS);
         Some(fs::read(crate::versions::MIGRATIONS)?)
     } else {
@@ -400,7 +397,7 @@ fn templates_resolve_before_and_after_generation() -> Result<()> {
     resolve_package(&files)?;
     files.insert(
         "plugin.wit".into(),
-        include_str!("../contracts/v0_2/plugin.wit.in").into(),
+        include_str!("../contracts/v0_3/plugin.wit.in").into(),
     );
     resolve_package(&files)?;
     CURRENT.sync_events(true)

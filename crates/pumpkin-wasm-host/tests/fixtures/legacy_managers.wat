@@ -32,7 +32,7 @@
       (param "properties" (list (tuple string string))) (result (option u16))))
     (export "is-block-in-tag" (func (param "block-name" string) (param "tag" string) (result bool)))))
   (alias export $worlds "world" (type $world))
-  (import "pumpkin:plugin/blocks@0.2.1" (instance $blocks
+  (import "pumpkin:plugin/blocks@0.3.0" (instance $blocks
     (export "resolve-state" (func (param "name" string)
       (param "properties" (list (tuple string string))) (result (option u16))))))
   (import "pumpkin:plugin/player@0.2.0" (instance $players

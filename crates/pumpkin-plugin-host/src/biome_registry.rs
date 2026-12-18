@@ -4,7 +4,7 @@ use pumpkin_macros::api;
 use pumpkin_nbt::{Nbt, compound::NbtCompound};
 use pumpkin_util::identifier::Identifier;
 
-pub const API_SINCE: &str = "0.2.1";
+pub const API_SINCE: &str = "0.3.0";
 const REGISTRY: &str = "minecraft:worldgen/biome";
 
 /// Climate and client visuals for a custom biome. Colors use the low 24 bits

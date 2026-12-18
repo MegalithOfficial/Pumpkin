@@ -22,7 +22,7 @@ pub(super) fn binding(resolve: &Resolve, owner: &str) -> Result<String, String> 
                 |item| matches!(item,wit_parser::WorldItem::Interface{id:import,..} if *import==id),
             )
     }) {
-        return Err(format!("{owner} is not imported by the current world"));
+        return Err(format!("{owner} is not imported by the historical world"));
     }
     Ok(resolve.id_of_name(package, name))
 }
@@ -30,7 +30,6 @@ pub(super) fn binding(resolve: &Resolve, owner: &str) -> Result<String, String> 
 pub(crate) fn emit(
     old: &Resolve,
     current: &Resolve,
-    namespace: &Resolve,
     modules: &[Interface],
     routes: &[Route],
     bindings: &super::RustBindings,
@@ -52,12 +51,12 @@ pub(crate) fn emit(
             owner.rsplit('/').next().unwrap().to_upper_camel_case(),
             resource.to_upper_camel_case()
         );
-        let source_name = binding(namespace, owner)?;
+        let source_name = binding(old, owner)?;
         let code = groups.entry(&receiver.resource).or_default();
         if code.is_empty() {
             if let Some(path) = &receiver.getter {
                 let (provider, getter) = path.rsplit_once('/').ok_or("missing provider")?;
-                let provider_name = binding(namespace, provider)?;
+                let provider_name = binding(old, provider)?;
                 let provider_module =
                     format_ident!("{}", provider.rsplit('/').next().unwrap().to_snake_case());
                 let get = interface_fn(old, provider, getter)?;
@@ -98,13 +97,7 @@ pub(crate) fn emit(
         )?);
     }
     let groups = groups.into_values();
-    let mut defs = BTreeMap::new();
-    let wrappers =
-        super::tracks::wrappers(old, current, Some(namespace), routes, bindings, &mut defs)?;
-    if !defs.is_empty() {
-        return Err("changed wire types require a separate version track".into());
-    }
-    Ok(quote! { #markers #(#groups)* #wrappers })
+    Ok(quote! { #markers #(#groups)* })
 }
 
 fn method(

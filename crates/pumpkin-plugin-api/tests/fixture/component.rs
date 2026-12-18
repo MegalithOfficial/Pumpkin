@@ -98,7 +98,7 @@ struct Flat;
 
 impl ChunkGenerator for Flat {
     async fn generate_surface(&self, chunk: ChunkBuffer) {
-        chunk.fill_layer(chunk.get_min_y(), 1);
+        chunk.fill_layer(chunk.min_y(), 1);
     }
 }
 

@@ -25,10 +25,10 @@ use wasmtime::{
     component::{Accessor, Component, Func, Instance, Linker, Val, types::ComponentItem},
 };
 
-const METADATA_INSTANCE: &str = "pumpkin:plugin/metadata@0.2.1";
-const GAMETEST_INSTANCE: &str = "pumpkin:plugin/gametest-callbacks@0.2.1";
-const IPC_INSTANCE: &str = "pumpkin:plugin/ipc@0.2.1";
-const SCHEDULER_INSTANCE: &str = "pumpkin:plugin/scheduler@0.2.1";
+const METADATA_INSTANCE: &str = "pumpkin:plugin/metadata@0.3.0";
+const GAMETEST_INSTANCE: &str = "pumpkin:plugin/gametest-callbacks@0.3.0";
+const IPC_INSTANCE: &str = "pumpkin:plugin/ipc@0.3.0";
+const SCHEDULER_INSTANCE: &str = "pumpkin:plugin/scheduler@0.3.0";
 
 const ASYNC_CALLBACKS: [&str; 13] = [
     "on-load",
@@ -118,7 +118,7 @@ fn is_async(funcs: &[(String, bool)], name: &str) -> bool {
 }
 
 #[test]
-fn component_declares_the_mixed_v0_2_world() {
+fn component_declares_the_current_world() {
     let engine = engine();
     let component = load(&engine);
     let ty = component.component_type();
@@ -381,7 +381,7 @@ struct TextResource;
 fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
     macro_rules! interface {
         ($name:literal, $($resource:literal => $ty:ty),* $(,)?) => {{
-            let mut interface = linker.instance(concat!("pumpkin:plugin/", $name, "@0.2.1")).expect("interface");
+            let mut interface = linker.instance(concat!("pumpkin:plugin/", $name, "@0.3.0")).expect("interface");
             $(interface.resource($resource, wasmtime::component::ResourceType::host::<$ty>(), |_, _| Ok(())).expect("resource");)*
             interface
         }};
@@ -478,7 +478,7 @@ fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
         })
         .expect("schedule repeating task");
     linker
-        .instance("pumpkin:plugin/players@0.2.1")
+        .instance("pumpkin:plugin/players@0.3.0")
         .expect("players")
         .func_wrap("by-name", |_, (name,): (String,)| {
             assert_eq!(name, "fixture");
@@ -487,7 +487,7 @@ fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
         .expect("fixture player");
     interface!("server", "server" => ServerResource);
     linker
-        .instance("pumpkin:plugin/messages@0.2.1")
+        .instance("pumpkin:plugin/messages@0.3.0")
         .expect("messages")
         .func_wrap_concurrent(
             "broadcast",
@@ -542,7 +542,7 @@ fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
         )
         .expect("set ender chest item");
     let mut recipes = linker
-        .instance("pumpkin:plugin/recipe@0.2.1")
+        .instance("pumpkin:plugin/recipe@0.3.0")
         .expect("recipe");
     recipes
         .func_new_concurrent("register-shaped", |accessor, _, params, _| {
@@ -574,7 +574,7 @@ fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
         })
         .expect("register recipe");
     let mut enchantments = linker
-        .instance("pumpkin:plugin/enchantments@0.2.1")
+        .instance("pumpkin:plugin/enchantments@0.3.0")
         .expect("enchantments");
     enchantments
         .func_new_concurrent("register-enchantment", |accessor, _, params, results| {
@@ -597,7 +597,7 @@ fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
         interface!("world", "entity" => EntityResource, "chunk-buffer" => ChunkResource);
     world
         .func_wrap(
-            "[method]chunk-buffer.get-min-y",
+            "[method]chunk-buffer.min-y",
             |_, (_chunk,): (Resource<ChunkResource>,)| Ok((-64i32,)),
         )
         .expect("min y");
@@ -617,7 +617,7 @@ fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
         )
         .expect("fill layer");
     let mut display = linker
-        .instance("pumpkin:plugin/display@0.2.1")
+        .instance("pumpkin:plugin/display@0.3.0")
         .expect("display");
     for name in [
         "[static]display-entity.from-entity",
@@ -693,7 +693,7 @@ fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
         )
         .expect("get data");
     let mut logging = linker
-        .instance("pumpkin:plugin/logging@0.2.1")
+        .instance("pumpkin:plugin/logging@0.3.0")
         .expect("logging");
     logging
         .func_wrap("log-tracing", |store, (bytes,): (Vec<u8>,)| {

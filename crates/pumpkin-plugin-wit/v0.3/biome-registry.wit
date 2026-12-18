@@ -1,5 +1,5 @@
 // Generated from pumpkin-plugin-host by pumpkin-api-compiler.
-@since(version = 0.2.1)
+@since(version = 0.3.0)
 interface biome-registry {
     /// Climate and client visuals for a custom biome. Colors use the low 24 bits
     /// in RGB order (`0xRRGGBB`). Unset colors leave the corresponding override out.

@@ -25,11 +25,11 @@ use crate::pumpkin::plugin::world::{
     RayTraceEntityResult as WitRayTraceEntityResult, WorldSpawnLocation as WitWorldSpawnLocation,
 };
 use crate::pumpkin::{self, plugin::world::World};
-use crate::state::ChunkBuffer;
 use crate::state::PluginHostState;
 use pumpkin_core::entity::mob::spawn::{EntitySpawnReason, finalize_spawn};
 use pumpkin_core::world::explosion::ExplosionInteraction;
 use pumpkin_data::game_rules::{GameRule, GameRuleValue};
+use pumpkin_plugin_host::world::{BiomeId, ChunkBuffer, ChunkPhase};
 
 pub(crate) fn from_wit_game_rule(rule: WitGameRule) -> GameRule {
     // SAFETY: WIT GameRule and pumpkin_data::game_rules::GameRule have identical variant order
@@ -2365,203 +2365,9 @@ impl pumpkin::plugin::world::HostChunk for PluginHostState {
     }
 }
 
-impl pumpkin::plugin::world::HostChunkBuffer for PluginHostState {
-    fn get_x(
-        &mut self,
-        this: Resource<pumpkin::plugin::world::ChunkBuffer>,
-    ) -> wasmtime::Result<i32> {
-        let res = self.get(&this)?;
-        Ok(res.x)
-    }
-
-    fn get_z(
-        &mut self,
-        this: Resource<pumpkin::plugin::world::ChunkBuffer>,
-    ) -> wasmtime::Result<i32> {
-        let res = self.get(&this)?;
-        Ok(res.z)
-    }
-
-    fn get_min_y(
-        &mut self,
-        this: Resource<pumpkin::plugin::world::ChunkBuffer>,
-    ) -> wasmtime::Result<i32> {
-        let res = self.get(&this)?;
-        Ok(res.min_y)
-    }
-
-    fn get_height(
-        &mut self,
-        this: Resource<pumpkin::plugin::world::ChunkBuffer>,
-    ) -> wasmtime::Result<u32> {
-        let res = self.get(&this)?;
-        Ok(res.height)
-    }
-
-    fn set_block_state_id(
-        &mut self,
-        this: Resource<pumpkin::plugin::world::ChunkBuffer>,
-        x: u8,
-        y: i32,
-        z: u8,
-        state_id: u16,
-    ) -> wasmtime::Result<()> {
-        let res = self.get(&this)?;
-        if x < 16 && z < 16 {
-            let world_x =
-                pumpkin_world::generation::positions::chunk_pos::start_block_x(res.x) + x as i32;
-            let world_z =
-                pumpkin_world::generation::positions::chunk_pos::start_block_z(res.z) + z as i32;
-            let mut proto = res.proto_chunk.lock_ignore_poison();
-            let block_state = pumpkin_data::BlockState::from_id(
-                pumpkin_data::BlockStateId::new(state_id)
-                    .unwrap_or(pumpkin_data::BlockStateId::AIR),
-            );
-            proto.set_block_state(world_x, y, world_z, block_state);
-        }
-        Ok(())
-    }
-
-    fn get_block_state_id(
-        &mut self,
-        this: Resource<pumpkin::plugin::world::ChunkBuffer>,
-        x: u8,
-        y: i32,
-        z: u8,
-    ) -> wasmtime::Result<u16> {
-        let res = self.get(&this)?;
-        if x < 16 && z < 16 {
-            let proto = res.proto_chunk.lock_ignore_poison();
-            let local_y = y - proto.bottom_y() as i32;
-            if local_y >= 0 && local_y < proto.height() as i32 {
-                Ok(proto
-                    .get_block_state_raw(x as i32, local_y, z as i32)
-                    .as_u16())
-            } else {
-                Ok(0)
-            }
-        } else {
-            Ok(0)
-        }
-    }
-
-    fn fill_layer(
-        &mut self,
-        this: Resource<pumpkin::plugin::world::ChunkBuffer>,
-        y: i32,
-        state_id: u16,
-    ) -> wasmtime::Result<()> {
-        let res = self.get(&this)?;
-        let start_x = pumpkin_world::generation::positions::chunk_pos::start_block_x(res.x);
-        let start_z = pumpkin_world::generation::positions::chunk_pos::start_block_z(res.z);
-        let block_state = pumpkin_data::BlockState::from_id(
-            pumpkin_data::BlockStateId::new(state_id).unwrap_or(pumpkin_data::BlockStateId::AIR),
-        );
-        let mut proto = res.proto_chunk.lock_ignore_poison();
-        for x in 0..16 {
-            for z in 0..16 {
-                proto.set_block_state(start_x + x, y, start_z + z, block_state);
-            }
-        }
-        Ok(())
-    }
-
-    fn fill_range(
-        &mut self,
-        this: Resource<pumpkin::plugin::world::ChunkBuffer>,
-        x: u8,
-        min_y: i32,
-        max_y: i32,
-        z: u8,
-        state_id: u16,
-    ) -> wasmtime::Result<()> {
-        let res = self.get(&this)?;
-        if x < 16 && z < 16 {
-            let world_x =
-                pumpkin_world::generation::positions::chunk_pos::start_block_x(res.x) + x as i32;
-            let world_z =
-                pumpkin_world::generation::positions::chunk_pos::start_block_z(res.z) + z as i32;
-            let block_state = pumpkin_data::BlockState::from_id(
-                pumpkin_data::BlockStateId::new(state_id)
-                    .unwrap_or(pumpkin_data::BlockStateId::AIR),
-            );
-            let mut proto = res.proto_chunk.lock_ignore_poison();
-            for y in min_y..=max_y {
-                proto.set_block_state(world_x, y, world_z, block_state);
-            }
-        }
-        Ok(())
-    }
-
-    fn fill_cuboid(
-        &mut self,
-        this: Resource<pumpkin::plugin::world::ChunkBuffer>,
-        min_x: u8,
-        min_y: i32,
-        min_z: u8,
-        max_x: u8,
-        max_y: i32,
-        max_z: u8,
-        state_id: u16,
-    ) -> wasmtime::Result<()> {
-        let res = self.get(&this)?;
-        let start_x = pumpkin_world::generation::positions::chunk_pos::start_block_x(res.x);
-        let start_z = pumpkin_world::generation::positions::chunk_pos::start_block_z(res.z);
-        let block_state = pumpkin_data::BlockState::from_id(
-            pumpkin_data::BlockStateId::new(state_id).unwrap_or(pumpkin_data::BlockStateId::AIR),
-        );
-        let mut proto = res.proto_chunk.lock_ignore_poison();
-        let max_x = max_x.min(15);
-        let max_z = max_z.min(15);
-        for x in min_x..=max_x {
-            for y in min_y..=max_y {
-                for z in min_z..=max_z {
-                    proto.set_block_state(start_x + x as i32, y, start_z + z as i32, block_state);
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn set_biome(
-        &mut self,
-        this: Resource<pumpkin::plugin::world::ChunkBuffer>,
-        x: u8,
-        y: i32,
-        z: u8,
-        biome: pumpkin::plugin::biomes::Biome,
-    ) -> wasmtime::Result<()> {
-        let res = self.get(&this)?;
-        if x < 16 && z < 16 {
-            let biome_id = biome as u8;
-            let mut proto = res.proto_chunk.lock_ignore_poison();
-            let biome_x = x as i32 / 4;
-            let biome_z = z as i32 / 4;
-            let biome_y = (y - proto.bottom_y() as i32) / 4;
-            if biome_y >= 0 && (biome_y as usize) < (proto.height() as usize / 4) {
-                let index = proto.local_biome_pos_to_biome_index(biome_x, biome_y, biome_z);
-                if index < proto.flat_biome_map.len() {
-                    proto.flat_biome_map[index] = biome_id;
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn fill_biome(
-        &mut self,
-        this: Resource<pumpkin::plugin::world::ChunkBuffer>,
-        biome: pumpkin::plugin::biomes::Biome,
-    ) -> wasmtime::Result<()> {
-        let res = self.get(&this)?;
-        let biome_id = biome as u8;
-        let mut proto = res.proto_chunk.lock_ignore_poison();
-        proto.flat_biome_map.fill(biome_id);
-        Ok(())
-    }
-
-    fn drop(&mut self, rep: Resource<pumpkin::plugin::world::ChunkBuffer>) -> wasmtime::Result<()> {
-        self.drop(rep)
+impl From<pumpkin::plugin::biomes::Biome> for BiomeId {
+    fn from(biome: pumpkin::plugin::biomes::Biome) -> Self {
+        Self(biome as u8)
     }
 }
 
@@ -2594,8 +2400,6 @@ impl WasmChunkGenerator {
     ) {
         let x = proto_chunk.x;
         let z = proto_chunk.z;
-        let min_y = proto_chunk.bottom_y() as i32;
-        let height = proto_chunk.height() as u32;
         let placeholder_generator =
             pumpkin_world::generation::generator::WorldGenerator::Custom(Arc::new(self.clone()));
         let placeholder = pumpkin_world::ProtoChunk::new(x, z, &placeholder_generator);
@@ -2604,13 +2408,6 @@ impl WasmChunkGenerator {
         let _restore = ProtoChunkRestore {
             target: proto_chunk,
             source: Arc::clone(&shared_proto_chunk),
-        };
-        let chunk_buffer = crate::state::ChunkBuffer {
-            x,
-            z,
-            min_y,
-            height,
-            proto_chunk: Arc::clone(&shared_proto_chunk),
         };
 
         let plugin = Arc::clone(&self.plugin);
@@ -2621,26 +2418,15 @@ impl WasmChunkGenerator {
                 .store
                 .call_guest(move |mut guest| {
                     Box::pin(async move {
-                        let (buffer_resource, buffer_rep) = guest.with(|mut store| {
-                            let resource = store.data_mut().add(chunk_buffer)?;
-                            let rep = resource.rep();
-                            Ok::<_, wasmtime::Error>((resource, rep))
-                        })?;
-                        let result = plugin
-                            .instance::<crate::Plugin>()
-                            .call_handle_generate_phase(
-                                &mut guest,
-                                generator_id,
-                                phase,
-                                buffer_resource,
-                            )
-                            .await;
-                        guest.with(|mut store| {
-                            let _ = store.data_mut().resource_table.delete::<ChunkBuffer>(
-                                wasmtime::component::Resource::new_own(buffer_rep),
-                            );
-                        });
-                        result
+                        let instance = plugin.instance::<crate::Plugin>();
+                        let active = Arc::new(ChunkPhase(shared_proto_chunk));
+                        let chunk_buffer = ChunkBuffer(Arc::downgrade(&active));
+                        // This is an owned WIT argument. The guest may drop it and reuse
+                        // the table slot before returning, so never delete it by index here.
+                        let buffer = guest.with(|mut store| store.data_mut().add(chunk_buffer))?;
+                        instance
+                            .call_handle_generate_phase(&mut guest, generator_id, phase, buffer)
+                            .await
                     })
                 })
                 .await;

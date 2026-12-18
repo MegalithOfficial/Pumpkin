@@ -10,10 +10,10 @@ pub use output::{BindingTarget, prepare_bindings};
 
 // Only the development contract is projected from today's Rust declarations.
 pub const CURRENT: events::Contract = events::Contract {
-    version: "0.2",
-    lock: concat!(env!("CARGO_MANIFEST_DIR"), "/contracts/v0_2/abi.lock"),
-    published: include_str!("../contracts/v0_2/abi.prefix"),
-    prelude: include_str!("../contracts/v0_2/prelude.wit.in"),
+    version: "0.3",
+    lock: concat!(env!("CARGO_MANIFEST_DIR"), "/contracts/v0_3/abi.lock"),
+    published: include_str!("../contracts/v0_3/abi.prefix"),
+    prelude: include_str!("../contracts/v0_3/prelude.wit.in"),
 };
 
 /// Extracts doc comment lines from a slice of syn attributes, if any.

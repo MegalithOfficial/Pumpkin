@@ -107,6 +107,7 @@ pub(crate) fn imports(
             }
             continue;
         }
+        let mut body = TokenStream::new();
         for (resource, id) in &iface.types {
             if !matches!(old.types[*id].kind, TypeDefKind::Resource) {
                 continue;
@@ -128,7 +129,7 @@ pub(crate) fn imports(
             }
             let marker = format_ident!("{}", resource.to_upper_camel_case());
             let host = format_ident!("Host{}", marker);
-            code.extend(quote!{
+            body.extend(quote!{
                 linker.instance(#name)?.resource(#resource,
                     wasmtime::component::ResourceType::host::<crate::pumpkin::plugin::#module::#marker>(),
                     |mut caller,rep| crate::pumpkin::plugin::#module::#host::drop(
@@ -136,7 +137,21 @@ pub(crate) fn imports(
                     ))?;
             });
         }
-        code.extend(wrappers(old, current, None, members, bindings, defs)?);
+        body.extend(wrappers(old, current, members, bindings, defs)?);
+        if !body.is_empty() {
+            // Keep temporary Wasmtime registration values on separate stack frames.
+            let register = format_ident!("register_{}", module);
+            code.extend(quote! {
+                {
+                    #[allow(clippy::type_complexity, reason = "WIT signatures determine the lifted argument tuples")]
+                    fn #register(linker: &mut wasmtime::component::Linker<PluginHostState>) -> wasmtime::Result<()> {
+                        #body
+                        Ok(())
+                    }
+                    #register(linker)
+                }?;
+            });
+        }
     }
     Ok(code)
 }
@@ -150,10 +165,9 @@ pub(crate) fn unchanged(route: &Route) -> bool {
         && route.args.iter().all(|a| matches!(a, Argument::Input(_)))
 }
 
-pub(super) fn wrappers<'a>(
+fn wrappers<'a>(
     old: &Resolve,
     current: &Resolve,
-    patch: Option<&Resolve>,
     routes: impl IntoIterator<Item = &'a Route>,
     bindings: &RustBindings,
     defs: &mut super::types::Definitions,
@@ -161,9 +175,6 @@ pub(super) fn wrappers<'a>(
     let mut code = TokenStream::new();
     for route in routes {
         if route.receiver.is_some() {
-            continue;
-        }
-        if patch.is_some() && unchanged(route) {
             continue;
         }
         if route.callback {
@@ -175,13 +186,7 @@ pub(super) fn wrappers<'a>(
         let (owner, name) = route.source.rsplit_once('/').ok_or("missing source")?;
         let (target, method) = route.target.rsplit_once('/').ok_or("missing target")?;
         let f = interface_fn(old, owner, name)?;
-        if patch.is_some_and(|world| interface_fn(world, owner, name).is_ok()) {
-            return Err(format!(
-                "{}: legacy import conflicts with active track",
-                route.source
-            ));
-        }
-        let instance = super::legacy::binding(patch.unwrap_or(old), owner)?;
+        let instance = super::legacy::binding(old, owner)?;
         let module = format_ident!(
             "{}",
             target

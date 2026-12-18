@@ -457,7 +457,11 @@ fn adjacent(
         if rules.renames.get(path) == Some(path) {
             issues.insert(format!("{path}: redundant rename"));
         }
-        if !targets.insert((service.map(|method| &method.receiver.resource), target)) {
+        // An explicit alias can point to a method that also survives under its
+        // own name. Two competing redirected sources still need a decision.
+        if target != path
+            && !targets.insert((service.map(|method| &method.receiver.resource), target))
+        {
             issues.insert(format!("ambiguous migration to {target}"));
         }
         let mut route = Route {

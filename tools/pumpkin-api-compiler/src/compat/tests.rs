@@ -142,11 +142,11 @@ fn world_removal_and_callback_changes_require_explicit_handling() -> Result<(), 
 fn service_migration_preserves_the_original_receiver_across_a_rename() -> Result<(), String> {
     let old = contract(
         2,
-        "interface hub { resource meter { read: func() -> u32; reset: func(n: u32) -> result<_, string>; } resource root { acquire: func() -> meter; } }",
+        "interface hub { resource meter { read: func() -> u32; reset: func(n: u32) -> result<_, string>; } resource root { acquire: func() -> meter; } } world plugin { import hub; }",
     )?;
     let mid = contract(
         3,
-        "interface hub { resource root; } interface metrics { read: func() -> u32; reset: async func(n: u32) -> result<_, string>; }",
+        "interface hub { resource root; } interface metrics { read: func() -> u32; reset: async func(n: u32) -> result<_, string>; } world plugin { import hub; import metrics; }",
     )?;
     let current = contract(
         4,
@@ -190,7 +190,6 @@ fn service_migration_preserves_the_original_receiver_across_a_rename() -> Result
     let generate = || {
         legacy::emit(
             &old,
-            &current,
             &current,
             &modules,
             &routes,
@@ -754,5 +753,29 @@ fn opaque_converters_cannot_hide_updates_through_aliases() -> Result<(), String>
             "{error}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn alias_can_target_a_retained_operation_but_redirects_cannot_collide() -> Result<(), String> {
+    let current = contract(3, "interface chat { send: func(); }")?;
+    let old = contract(2, "interface chat { send: func(); write: func(); }")?;
+    let mut rules = Rules::default();
+    let target = "fixture:api/chat/send";
+    rules
+        .renames
+        .insert("fixture:api/chat/write".into(), target.into());
+    let routes = plan(&[&old, &current], std::slice::from_ref(&rules))?;
+    assert_eq!(routes.len(), 2);
+    assert!(routes.iter().all(|r| r.target == target));
+    let old = contract(2, "interface chat { post: func(); write: func(); }")?;
+    rules
+        .renames
+        .insert("fixture:api/chat/post".into(), target.into());
+    assert!(
+        plan(&[&old, &current], &[rules])
+            .unwrap_err()
+            .contains("ambiguous migration")
+    );
     Ok(())
 }
