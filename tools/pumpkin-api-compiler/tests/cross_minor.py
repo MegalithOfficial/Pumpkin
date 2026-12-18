@@ -62,6 +62,19 @@ pub fn round_trip(entries: Vec<Option<Entry>>) -> Vec<Option<Entry>> {
         assert!(matches!(value.as_slice(), [None, Some(logging::Entry {
             id: 42, action: logging::Action::ACTION,
         })]));
+        use pumpkin_plugin_api::{ItemStack, TextComponent, common::NbtTree};
+        let stack = ItemStack::new("minecraft:stone", 3);
+        let copy = stack.clone().await;
+        stack.set_count(7).await;
+        assert_eq!(stack.get_count().await, 7);
+        assert_eq!(copy.get_count().await, 3);
+        assert!(stack.is_similar(copy).await);
+        stack.set_lore(vec![TextComponent::text("hello")]).await;
+        assert_eq!(stack.get_lore().await.len(), 1);
+        let invalid = NbtTree { root: 1, tags: vec![] };
+        assert!(ItemStack::from_nbt(&invalid).is_none());
+        assert!(stack.set_raw_custom_data(invalid).await.is_err());
+        drop(stack);
 """ if name != "forbiddenprobe" else ""
         (sdk / "tests/fixture/component.rs").write_text("""
 use pumpkin_plugin_api::{Context, Plugin, PluginMetadata, Result, register_plugin, host::logging};

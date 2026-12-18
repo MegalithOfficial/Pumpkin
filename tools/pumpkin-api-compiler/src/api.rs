@@ -3,7 +3,7 @@ use crate::{
     events::{Type, types::Names},
     extract_doc_comments,
 };
-use heck::{ToKebabCase, ToSnakeCase};
+use heck::{ToKebabCase, ToSnakeCase, ToUpperCamelCase};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::{fs, path::Path};
@@ -74,7 +74,10 @@ fn attr(attrs: &[Attribute], names: &Names) -> Result<Option<Attr>, String> {
             Ok(())
         })
         .map_err(|e| e.to_string())?;
-        if ((opts.skip || opts.mapped || opts.import.is_some()) && seen.len() != 1)
+        let mapping = seen.len() == 2
+            && ((opts.mapped && opts.resource.is_some())
+                || (opts.import.is_some() && opts.name.is_some()));
+        if ((opts.skip || opts.mapped || opts.import.is_some()) && seen.len() != 1 && !mapping)
             || (opts.constructor && (opts.static_method || opts.name.is_some()))
         {
             return Err("conflicting API options".into());
@@ -155,6 +158,8 @@ pub struct Definition {
 pub struct Interface {
     pub external_wit: bool,
     pub aliases: Vec<Field>,
+    pub mapped_imports: BTreeSet<(String, String)>,
+    pub mapped_resources: BTreeSet<String>,
     pub imported_enums: BTreeMap<String, String>,
     pub handle_imports: BTreeSet<(String, String)>,
     pub since: Option<String>,
@@ -242,7 +247,12 @@ pub fn collect(root: &Path) -> Result<Vec<Interface>, String> {
                                     .any(|f| matches!(f.ty, Value::OwnedField { .. }))
                         }))
             });
-            if !exported && interface.imported_enums.get(ty) != Some(source) {
+            if !exported
+                && interface.imported_enums.get(ty) != Some(source)
+                && !interface
+                    .mapped_imports
+                    .contains(&(source.clone(), ty.clone()))
+            {
                 return Err(format!(
                     "{}: {source} does not export API value {ty}",
                     interface.name
@@ -265,12 +275,26 @@ struct Resolver<'a> {
     handles: BTreeMap<String, String>,
     mapped: BTreeSet<String>,
     aliases: Vec<Field>,
+    mapped_resources: BTreeSet<String>,
+    mapped_imports: BTreeMap<String, (String, String)>,
     imported_enums: BTreeMap<String, String>,
     owned_records: BTreeSet<String>,
     resources: BTreeMap<String, String>,
 }
 
 impl Value {
+    pub(crate) fn owned_handle(&self) -> Option<(&String, &String)> {
+        let element = match self {
+            Self::List(t) | Self::Option(t) => t.as_ref(),
+            _ => self,
+        };
+        if let Self::OwnedField { module, name } = element {
+            Some((module, name))
+        } else {
+            None
+        }
+    }
+
     fn imports(&self, result: &mut BTreeSet<(String, String)>) {
         match self {
             Self::Imported { module, name } => {
@@ -394,6 +418,12 @@ impl Resolver<'_> {
                         return Ok(Value::Scalar(path.into()));
                     }
                     (_, []) => {
+                        if let Some((module, name)) = self.mapped_imports.get(path) {
+                            return Ok(Value::Imported {
+                                module: module.clone(),
+                                name: name.clone(),
+                            });
+                        }
                         if let Some(module) = self.handles.get(path) {
                             return Ok(Value::OwnedField {
                                 module: module.clone(),
@@ -477,6 +507,9 @@ impl Resolver<'_> {
         if opts.resource.is_some() && opts.resource != resource {
             return Err("resource must be declared on the enclosing impl".into());
         }
+        let mapped = resource
+            .as_ref()
+            .is_some_and(|r| self.mapped_resources.contains(r));
         let mut params = Vec::new();
         let mut receiver = None;
         let mut has_context = false;
@@ -552,18 +585,51 @@ impl Resolver<'_> {
         };
         let (host_result, ty) = match &ty {
             Type::Named { path, args } if path == "pumpkin_plugin_host::HostResult" => {
-                let [inner] = args.as_slice() else {
-                    return Err("HostResult requires one return type".into());
-                };
-                (true, inner)
+                match args.as_slice() {
+                    [inner] => (true, inner),
+                    [inner, error] if crate::named(error, "String") => (true, inner),
+                    _ => {
+                        return Err(
+                            "HostResult requires one return type and an optional String error"
+                                .into(),
+                        );
+                    }
+                }
             }
             _ => (false, &ty),
         };
         let result = self.value(ty, owner)?;
-        result.check_output(execution)?;
+        let own_resource =
+            |ty: &Value| matches!(ty,Value::Resource{name,..} if Some(name)==resource.as_ref());
+        let shared = execution == Execution::Async && mapped;
+        if matches!(result, Value::Resource { borrowed: true, .. })
+            || !(shared && (own_resource(&result) || result.owned_handle().is_some()))
+        {
+            result.check_output(execution)?;
+        }
+        if mapped
+            && !shared
+            && params
+                .iter()
+                .any(|p| matches!(p, Parameter::Guest(_, Value::Resource { .. })))
+        {
+            return Err("mapped resource arguments require an async operation".into());
+        }
+        if mapped && (receiver == Some(true) || (receiver.is_some() && !shared)) {
+            return Err("mapped resources require an async shared receiver".into());
+        }
         let mut owned = false;
         for param in &params {
             if let Parameter::Guest(name, ty) = param {
+                if shared && ty.owned_handle().is_some() {
+                    if owned {
+                        return Err(format!(
+                            "{name}: multiple owned handles require a cleanup adapter"
+                        ));
+                    }
+                    owned = true;
+                    continue;
+                }
                 match ty {
                     Value::Mapped(_) | Value::OwnedRecord(_) => {
                         if execution != Execution::Async {
@@ -604,7 +670,15 @@ impl Resolver<'_> {
         {
             return Err("a constructor must synchronously return its own resource".into());
         }
+        if shared
+            && params
+                .iter()
+                .any(|p| matches!(p,Parameter::Guest(_,v@Value::Resource{..}) if !own_resource(v)))
+        {
+            return Err("unmapped resource across an async boundary".into());
+        }
         if execution != Execution::Sync
+            && !shared
             && (receiver.is_some()
                 || params
                     .iter()
@@ -670,6 +744,8 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
         handles: BTreeMap::new(),
         mapped: BTreeSet::new(),
         aliases: Vec::new(),
+        mapped_imports: BTreeMap::new(),
+        mapped_resources: BTreeSet::new(),
         imported_enums: BTreeMap::new(),
         owned_records: BTreeSet::new(),
         resources: BTreeMap::new(),
@@ -711,7 +787,15 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
                     return Err("expected public non-generic API type alias".into());
                 }
                 let id = alias.ident.to_string();
-                if opts.mapped {
+                if let (Some(source), Some(wire)) = (&opts.import, &opts.name) {
+                    resolver.mapped_imports.insert(
+                        format!("{module}::{id}"),
+                        (source.clone(), wire.to_upper_camel_case()),
+                    );
+                } else if opts.mapped {
+                    if opts.resource.is_some() {
+                        return Err("mapped resource requires an impl".into());
+                    }
                     resolver
                         .values
                         .insert(format!("{module}::{id}"), id.clone());
@@ -779,6 +863,9 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
                 let Type::Named { path, args } = resolver.names.lower(&i.self_ty)? else {
                     return Err("expected resource type".into());
                 };
+                if opts.mapped {
+                    resolver.mapped_resources.insert(resource.clone());
+                }
                 if !args.is_empty()
                     || !path.starts_with(&format!("{module}::"))
                     || !seen.insert(resource.clone())
@@ -1023,6 +1110,24 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
             ty.data().map_err(|e| format!("{}.{name}: {e}", def.name))?;
         }
     }
+    for op in &operations {
+        for ty in op
+            .params
+            .iter()
+            .filter_map(|p| {
+                if let Parameter::Guest(_, ty) = p {
+                    Some(ty)
+                } else {
+                    None
+                }
+            })
+            .chain([&op.result])
+        {
+            if let Some((module, name)) = ty.owned_handle() {
+                handles.insert((module.clone(), name.clone()));
+            }
+        }
+    }
     for (_, name) in imports.iter().chain(&handles) {
         if !seen.insert(name.to_kebab_case()) {
             return Err(format!("ambiguous imported value {name}"));
@@ -1035,6 +1140,8 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
     Ok(Interface {
         external_wit,
         aliases: resolver.aliases,
+        mapped_resources: resolver.mapped_resources,
+        mapped_imports: resolver.mapped_imports.into_values().collect(),
         imported_enums: resolver.imported_enums,
         handle_imports: handles,
         imports,

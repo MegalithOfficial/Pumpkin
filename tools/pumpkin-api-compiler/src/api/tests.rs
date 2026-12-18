@@ -334,3 +334,21 @@ fn binary_aliases_preserve_docs_and_list_element_types() {
     assert_eq!(frame.docs.contents.as_deref(), Some("Encoded frame."));
     assert!(matches!(frame.kind, TypeDefKind::List(Type::U8)));
 }
+
+#[test]
+fn shared_resources_cannot_mutably_borrow_or_return_a_store_reference() {
+    for operation in [
+        "pub async fn escape(&self) -> &Self { self }",
+        "pub async fn replace(&mut self) {}",
+        "pub fn alias(other: &Self) {}",
+    ] {
+        let source = format!(
+            r#"
+            pub struct Counter(pub Arc<Mutex<u32>>);
+            #[api(resource="counter",mapped)]
+            impl Counter {{ {operation} }}
+        "#
+        );
+        assert!(discover("counter", &source).is_err(), "{operation}");
+    }
+}

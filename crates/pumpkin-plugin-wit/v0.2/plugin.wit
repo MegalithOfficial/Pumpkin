@@ -54,6 +54,7 @@ world plugin {
     import datapack;
     import i18n;
     import ipc;
+    import item-stack;
     import logging;
     import operators;
     import permission;

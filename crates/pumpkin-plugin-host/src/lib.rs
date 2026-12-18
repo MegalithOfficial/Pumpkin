@@ -7,6 +7,7 @@ pub mod datapack;
 pub mod enchantments;
 pub mod i18n;
 pub mod ipc;
+pub mod item_stack;
 pub mod logging;
 pub mod operators;
 pub mod permission;
@@ -18,7 +19,7 @@ pub mod uuid;
 pub mod whitelist;
 
 /// Failure to access the host traps the call. Guest-visible errors stay inside the result.
-pub type HostResult<T> = Result<T, &'static str>;
+pub type HostResult<T, E = &'static str> = Result<T, E>;
 
 pub struct HostContext<'a> {
     pub server: Option<&'a Arc<Server>>,

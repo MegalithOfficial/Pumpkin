@@ -5,13 +5,11 @@ use pumpkin_protocol::codec::recipe::{
     DynamicRecipe, OwnedCookingRecipe, OwnedCookingRecipeType, OwnedCraftingRecipe,
     OwnedRecipeIngredient, OwnedRecipeResult,
 };
-use std::sync::Arc;
-use tokio::sync::Mutex;
 
 pub const API_SINCE: &str = "0.1.0";
 
 #[api(resource = "item-stack")]
-pub type ItemStack = Arc<Mutex<pumpkin_data::item_stack::ItemStack>>;
+pub type ItemStack = crate::item_stack::SharedStack;
 
 /// Recipe category for the recipe book.
 #[api]

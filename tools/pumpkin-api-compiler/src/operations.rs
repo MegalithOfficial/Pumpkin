@@ -333,7 +333,11 @@ fn conversions(def: &Definition, source: &syn::Path, module: &syn::Ident) -> Tok
     output
 }
 
-fn method(op: &Operation, module: &syn::Ident) -> Result<TokenStream, String> {
+fn method(
+    op: &Operation,
+    module: &syn::Ident,
+    mapped: Option<&syn::Path>,
+) -> Result<TokenStream, String> {
     let name = if op.kind == Kind::Constructor {
         format_ident!("new")
     } else {
@@ -343,10 +347,18 @@ fn method(op: &Operation, module: &syn::Ident) -> Result<TokenStream, String> {
     let mut params = Vec::new();
     let mut args = Vec::new();
     let mut prepare = TokenStream::new();
+    let mut borrow = TokenStream::new();
     if let Kind::Method { mutable } = op.kind {
         let res = format_ident!("{}", op.resource.as_ref().unwrap().to_upper_camel_case());
         params.push(quote!(receiver:Resource<#module::#res>));
-        args.push(if mutable {
+        args.push(if let Some(owner) = mapped {
+            // Clone the shared pointer before the future can suspend.
+            borrow.extend(quote! {
+                let receiver: Arc<_> = accessor.get_res(&receiver)?;
+                let receiver = #owner(receiver);
+            });
+            quote!(&receiver)
+        } else if mutable {
             quote!(self.get_mut(&receiver)?)
         } else {
             quote!(self.get(&receiver)?)
@@ -369,6 +381,29 @@ fn method(op: &Operation, module: &syn::Ident) -> Result<TokenStream, String> {
                 let rust = ty.rust(module);
                 params.push(quote!(#id:#rust));
                 args.push(match ty {
+                    ty if ty.owned_handle().is_some() => {
+                        let take = match ty {
+                            Value::List(_) => {
+                                quote!(accessor.with(|mut host|host.get().take_many(#id))?)
+                            }
+                            Value::Option(_) => {
+                                quote!(#id.map(|item|accessor.take_res(item)).transpose()?)
+                            }
+                            _ => quote!(accessor.take_res(#id)?),
+                        };
+                        prepare.extend(quote!(let #id = #take;));
+                        quote!(#id)
+                    }
+                    Value::Resource { borrowed, .. } if mapped.is_some() => {
+                        let owner = mapped.ok_or("missing resource wrapper")?;
+                        if *borrowed {
+                            borrow.extend(quote!(let #id = #owner(accessor.get_res(&#id)?);));
+                            quote!(&#id)
+                        } else {
+                            prepare.extend(quote!(let #id = #owner(accessor.take_res(#id)?);));
+                            quote!(#id)
+                        }
+                    }
                     Value::OwnedRecord(_) | Value::Mapped(_) => {
                         prepare.extend(
                             quote!(let #id=accessor.with(|mut host|#id.into_host(host.get()))?;),
@@ -389,6 +424,7 @@ fn method(op: &Operation, module: &syn::Ident) -> Result<TokenStream, String> {
             }
         }
     }
+    prepare.extend(borrow);
     let call = quote!(#path(#(#args),*));
     let call = match op.execution {
         Execution::Sync => call,
@@ -408,6 +444,21 @@ fn method(op: &Operation, module: &syn::Ident) -> Result<TokenStream, String> {
         call.clone()
     };
     let result = match &op.result {
+        ty if ty.owned_handle().is_some() => {
+            let add = match ty {
+                Value::List(_) => quote!(accessor.with(|mut host| host.get().add_many(value))),
+                Value::Option(_) => quote!(value.map(|item| accessor.add_res(item)).transpose()),
+                _ => quote!(accessor.add_res(value)),
+            };
+            quote!(let value=#value; #add)
+        }
+        Value::Resource { .. } if mapped.is_some() && op.execution == Execution::Async => {
+            quote!(let value=#value;accessor.add_res(value.0))
+        }
+        Value::Resource { .. } if mapped.is_some() => quote!(let value=#value;self.add(value.0)),
+        Value::Option(inner) if mapped.is_some() && matches!(**inner, Value::Resource { .. }) => {
+            quote!(let value=#value;value.map(|item|self.add(item.0)).transpose())
+        }
         Value::Mapped(_) => {
             quote! {let value=#value; accessor.with(|mut host| #ty::from_host(host.get(),value))}
         }
@@ -446,6 +497,11 @@ pub fn host(api: &Interface) -> Result<TokenStream, String> {
             .unwrap_or_default();
         let sync = format_ident!("Host{label}");
         let concurrent = format_ident!("Host{label}WithStore");
+        let mapped = resource
+            .filter(|(_, name)| api.mapped_resources.contains(name.as_str()))
+            .map(|(path, _)| syn::parse_str::<syn::Path>(path))
+            .transpose()
+            .map_err(|e| e.to_string())?;
         let mut direct = TokenStream::new();
         let mut deferred = TokenStream::new();
         for op in api
@@ -453,7 +509,7 @@ pub fn host(api: &Interface) -> Result<TokenStream, String> {
             .iter()
             .filter(|o| o.resource.as_ref() == resource.map(|(_, n)| n))
         {
-            let tokens = method(op, &module)?;
+            let tokens = method(op, &module, mapped.as_ref())?;
             if op.execution == Execution::Sync {
                 direct.extend(tokens)
             } else {
@@ -463,7 +519,9 @@ pub fn host(api: &Interface) -> Result<TokenStream, String> {
         if let Some((owner, _)) = resource {
             let owner = syn::parse_str::<syn::Path>(owner).map_err(|e| e.to_string())?;
             let id = format_ident!("{label}");
-            code.extend(quote!(impl FromResource for #module::#id {type Internal=#owner;}));
+            if mapped.is_none() {
+                code.extend(quote!(impl FromResource for #module::#id {type Internal=#owner;}));
+            }
             direct.extend(quote!(fn drop(&mut self,rep:Resource<#module::#id>)->wasmtime::Result<()>{self.drop(rep)}));
         }
         code.extend(quote! {impl #module::#sync for PluginHostState {#direct}});
