@@ -22,6 +22,20 @@ impl Plugin for Probe {
         let limit = server.get_max_players();
         let enabled = server.get_datapack_manager().is_enabled("vanilla");
         let worlds = server.get_all_worlds();
+        let world = &worlds[0];
+        if world.get_id() != world.get_name() {
+            return Err("world ID no longer aliases the storage name".into());
+        }
+        let time = world.get_time_of_day();
+        world.set_time_of_day(u64::MAX);
+        let restored_bits = world.get_time_of_day();
+        world.set_time_of_day(time);
+        if restored_bits != u64::MAX {
+            return Err("legacy clock lost its high bit".into());
+        }
+        let id = world.get_uuid();
+        let rain = world.get_weather_duration();
+        let dimension = world.get_dimension();
         let border = worlds[0].get_world_border();
         let chunk = worlds[0].get_chunk_at_async(-3, 1).await;
         if !worlds[0].is_chunk_loaded(-3, 1) {
@@ -42,7 +56,10 @@ impl Plugin for Probe {
         let size = border.get_size();
         logging::log(
             logging::Level::Info,
-            &format!("releasedprobe limit={limit} vanilla={enabled} diameter={size} chunk={x},{z}"),
+            &format!(
+                "releasedprobe limit={limit} vanilla={enabled} diameter={size} chunk={x},{z} world={dimension}/{}/{} rain={rain}",
+                id.high, id.low
+            ),
         );
         Ok(())
     }

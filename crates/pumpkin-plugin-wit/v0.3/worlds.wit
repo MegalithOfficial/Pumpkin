@@ -1,6 +1,7 @@
 // Generated from pumpkin-plugin-host by pumpkin-api-compiler.
 interface worlds {
     use server.{dimension};
+    use uuid.{uuid};
     use player.{player};
     use %world.{%world};
 
@@ -26,4 +27,31 @@ interface worlds {
     /// Saves and unloads a world by name or dimension key. The primary world
     /// and worlds with online players cannot be unloaded.
     unload: async func(name: string) -> result<_, string>;
+
+    /// Returns the storage folder name.
+    name: func(%world: borrow<%world>) -> string;
+
+    /// Identifies this loaded world instance. Reloading the world assigns a new UUID.
+    unique-id: func(%world: borrow<%world>) -> uuid;
+
+    /// Returns the world generation seed with its original signed bit pattern.
+    seed: func(%world: borrow<%world>) -> s64;
+
+    /// Returns the dimension key, for example `minecraft:overworld`.
+    dimension-key: func(%world: borrow<%world>) -> string;
+
+    /// Returns the daylight clock in ticks, without reducing it to a single day.
+    time-of-day: func(%world: borrow<%world>) -> s64;
+
+    /// Changes the daylight clock and synchronizes it with players.
+    set-time-of-day: func(%world: borrow<%world>, time: s64);
+
+    /// Returns the world's age in ticks, independently of the daylight clock.
+    age: func(%world: borrow<%world>) -> s64;
+
+    /// Changes the world age in ticks. Negative values are clamped to zero.
+    set-age: func(%world: borrow<%world>, age: s64);
+
+    /// Saves this world's loaded data without unloading the world.
+    save: async func(%world: borrow<%world>);
 }

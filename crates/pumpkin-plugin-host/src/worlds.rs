@@ -1,3 +1,4 @@
+use crate::uuid::Uuid;
 use crate::{HostContext, HostResult};
 use pumpkin_macros::api;
 use std::sync::Arc;
@@ -59,4 +60,72 @@ pub fn open(
 #[api]
 pub async fn unload(ctx: &HostContext<'_>, name: &str) -> HostResult<Result<(), String>> {
     Ok(ctx.require_server()?.unload_world(name).await)
+}
+
+/// Returns the storage folder name.
+#[api]
+#[must_use]
+pub fn name(world: &World) -> String {
+    world.get_world_name().to_owned()
+}
+
+/// Identifies this loaded world instance. Reloading the world assigns a new UUID.
+#[api]
+#[must_use]
+pub fn unique_id(world: &World) -> Uuid {
+    world.uuid.into()
+}
+
+/// Returns the world generation seed with its original signed bit pattern.
+#[api]
+#[must_use]
+pub fn seed(world: &World) -> i64 {
+    world.level.seed.0 as i64
+}
+
+/// Returns the dimension key, for example `minecraft:overworld`.
+#[api]
+#[must_use]
+pub fn dimension_key(world: &World) -> String {
+    world.dimension.minecraft_name.to_string()
+}
+
+/// Returns the daylight clock in ticks, without reducing it to a single day.
+#[api]
+#[must_use]
+pub fn time_of_day(world: &World) -> i64 {
+    world.get_time_of_day()
+}
+
+/// Changes the daylight clock and synchronizes it with players.
+#[api]
+pub fn set_time_of_day(world: &World, time: i64) {
+    world.set_time_of_day(time);
+}
+
+/// Returns the world's age in ticks, independently of the daylight clock.
+#[api]
+#[must_use]
+pub fn age(world: &World) -> i64 {
+    world.get_world_age()
+}
+
+/// Changes the world age in ticks. Negative values are clamped to zero.
+#[api]
+pub fn set_age(world: &World, age: i64) {
+    let snapshot = {
+        let mut clock = world
+            .level_time
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        clock.world_age = age.max(0);
+        clock.clone()
+    };
+    snapshot.send_time(world);
+}
+
+/// Saves this world's loaded data without unloading the world.
+#[api]
+pub async fn save(world: &World) {
+    world.save().await;
 }

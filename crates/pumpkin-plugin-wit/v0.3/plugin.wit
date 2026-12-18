@@ -63,6 +63,7 @@ world plugin {
     import tags;
     import text;
     import uuid;
+    import weather;
     import whitelist;
     import worlds;
     /// Provides custom enchantment registration and management.

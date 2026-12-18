@@ -79,7 +79,11 @@
       "pumpkin:plugin/world/[method]chunk.set-block-by-id": "chunk_set_block_by_id",
       "pumpkin:plugin/world/[method]chunk.get-block-entity": "chunk_get_block_entity",
       "pumpkin:plugin/world/[method]chunk.get-biome": "chunk_get_biome",
-      "pumpkin:plugin/world/[method]world.get-chunk-at-async": "get_chunk_at_async"
+      "pumpkin:plugin/world/[method]world.get-chunk-at-async": "get_chunk_at_async",
+      "pumpkin:plugin/world/[method]world.get-id": "world_name",
+      "pumpkin:plugin/world/[method]world.get-time-of-day": "day_time",
+      "pumpkin:plugin/world/[method]world.set-time-of-day": "set_day_time",
+      "pumpkin:plugin/world/[method]world.save": "save_world"
     },
     "renames": {
       "pumpkin:plugin/world/[method]chunk-buffer.get-x": "pumpkin:plugin/world/[method]chunk-buffer.x",
@@ -166,7 +170,23 @@
       "pumpkin:plugin/world/[method]world.delete-chunk": "pumpkin:plugin/chunks/delete",
       "pumpkin:plugin/world/[method]world.is-chunk-force-loaded": "pumpkin:plugin/chunks/is-force-loaded",
       "pumpkin:plugin/world/[method]world.set-chunk-force-loaded": "pumpkin:plugin/chunks/set-force-loaded",
-      "pumpkin:plugin/world/[method]world.get-force-loaded-chunks": "pumpkin:plugin/chunks/force-loaded"
+      "pumpkin:plugin/world/[method]world.get-force-loaded-chunks": "pumpkin:plugin/chunks/force-loaded",
+      "pumpkin:plugin/world/[method]world.get-name": "pumpkin:plugin/worlds/name",
+      "pumpkin:plugin/world/[method]world.get-uuid": "pumpkin:plugin/worlds/unique-id",
+      "pumpkin:plugin/world/[method]world.get-seed": "pumpkin:plugin/worlds/seed",
+      "pumpkin:plugin/world/[method]world.get-dimension": "pumpkin:plugin/worlds/dimension-key",
+      "pumpkin:plugin/world/[method]world.get-world-age": "pumpkin:plugin/worlds/age",
+      "pumpkin:plugin/world/[method]world.set-world-age": "pumpkin:plugin/worlds/set-age",
+      "pumpkin:plugin/world/[method]world.is-raining": "pumpkin:plugin/weather/is-raining",
+      "pumpkin:plugin/world/[method]world.set-raining": "pumpkin:plugin/weather/set-raining",
+      "pumpkin:plugin/world/[method]world.is-thundering": "pumpkin:plugin/weather/is-thundering",
+      "pumpkin:plugin/world/[method]world.set-thundering": "pumpkin:plugin/weather/set-thundering",
+      "pumpkin:plugin/world/[method]world.get-weather-duration": "pumpkin:plugin/weather/rain-ticks",
+      "pumpkin:plugin/world/[method]world.set-weather-duration": "pumpkin:plugin/weather/set-rain-ticks",
+      "pumpkin:plugin/world/[method]world.get-thunder-duration": "pumpkin:plugin/weather/thunder-ticks",
+      "pumpkin:plugin/world/[method]world.set-thunder-duration": "pumpkin:plugin/weather/set-thunder-ticks",
+      "pumpkin:plugin/world/[method]world.get-clear-weather-duration": "pumpkin:plugin/weather/clear-ticks",
+      "pumpkin:plugin/world/[method]world.set-clear-weather-duration": "pumpkin:plugin/weather/set-clear-ticks"
     }
   }
 }

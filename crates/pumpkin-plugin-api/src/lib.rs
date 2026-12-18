@@ -93,7 +93,7 @@ pub use wit::pumpkin::plugin::{
     ipc, item_stack, java_dialogs, java_packets, messages, operators, particles, permission,
     player, players, potions as potions_wit, recipe as recipe_wit, scoreboard,
     screens as screens_wit, server, server_control, server_status, statistics as statistics_wit,
-    tags, uuid, whitelist, world, worlds,
+    tags, uuid, weather, whitelist, world, worlds,
 };
 
 // Convenience re-exports of commonly-used plugin types so plugin authors can

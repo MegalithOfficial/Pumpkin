@@ -32,6 +32,7 @@ pub mod server_status;
 pub mod tags;
 pub mod text;
 pub mod uuid;
+pub mod weather;
 pub mod whitelist;
 pub mod world;
 pub mod worlds;

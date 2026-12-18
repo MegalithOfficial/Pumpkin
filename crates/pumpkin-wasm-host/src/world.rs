@@ -1,4 +1,4 @@
-use super::{AccessorExt, in_active_context, run_blocking};
+use super::{AccessorExt, run_blocking};
 use crate::LockIgnorePoison;
 use crate::RequireServer;
 
@@ -290,22 +290,6 @@ impl pumpkin::plugin::particles::Host for PluginHostState {}
 impl pumpkin::plugin::sounds::Host for PluginHostState {}
 
 impl pumpkin::plugin::world::HostWorld for PluginHostState {
-    fn get_id(&mut self, world: Resource<World>) -> wasmtime::Result<String> {
-        Ok(self.get(&world)?.get_world_name().to_string())
-    }
-
-    fn get_uuid(
-        &mut self,
-        world: Resource<World>,
-    ) -> wasmtime::Result<crate::pumpkin::plugin::uuid::Uuid> {
-        let uuid = self.get(&world)?.uuid;
-        Ok(<crate::pumpkin::plugin::uuid::Uuid as crate::uuid::UuidExt>::to_wit(&uuid))
-    }
-
-    fn get_seed(&mut self, world: Resource<World>) -> wasmtime::Result<i64> {
-        Ok(self.get(&world)?.level.seed.0 as i64)
-    }
-
     fn get_spawn_location(
         &mut self,
         world: Resource<World>,
@@ -380,23 +364,6 @@ impl pumpkin::plugin::world::HostWorld for PluginHostState {
         Ok(pumpkin_data::BlockId::from_state_id(state.id).as_u16())
     }
 
-    fn get_time_of_day(&mut self, world: Resource<World>) -> wasmtime::Result<u64> {
-        Ok(self.get(&world)?.get_time_of_day() as u64)
-    }
-
-    fn set_time_of_day(&mut self, world: Resource<World>, time: u64) -> wasmtime::Result<()> {
-        self.get(&world)?.set_time_of_day(time as i64);
-        Ok(())
-    }
-
-    fn get_world_age(&mut self, world: Resource<World>) -> wasmtime::Result<i64> {
-        Ok(self.get(&world)?.get_world_age())
-    }
-
-    fn get_dimension(&mut self, world: Resource<World>) -> wasmtime::Result<String> {
-        Ok(self.get(&world)?.dimension.minecraft_name.to_string())
-    }
-
     fn get_top_block_y(&mut self, world: Resource<World>, x: i32, z: i32) -> wasmtime::Result<i32> {
         Ok(self
             .get(&world)?
@@ -412,65 +379,6 @@ impl pumpkin::plugin::world::HostWorld for PluginHostState {
         Ok(self
             .get(&world)?
             .get_heightmap_height(ChunkHeightmapType::MotionBlocking, x, z))
-    }
-
-    fn is_raining(&mut self, world: Resource<World>) -> wasmtime::Result<bool> {
-        Ok(self.get(&world)?.is_raining())
-    }
-
-    fn is_thundering(&mut self, world: Resource<World>) -> wasmtime::Result<bool> {
-        Ok(self.get(&world)?.is_thundering())
-    }
-
-    fn get_weather_duration(&mut self, world: Resource<World>) -> wasmtime::Result<i32> {
-        let world_ref = self.get(&world)?;
-        let weather = world_ref.weather.lock_ignore_poison();
-        Ok(weather.rain_time)
-    }
-
-    fn set_weather_duration(
-        &mut self,
-        world: Resource<World>,
-        duration: i32,
-    ) -> wasmtime::Result<()> {
-        let world_ref = self.get(&world)?;
-        let mut weather = world_ref.weather.lock_ignore_poison();
-        weather.rain_time = duration;
-        Ok(())
-    }
-
-    fn get_thunder_duration(&mut self, world: Resource<World>) -> wasmtime::Result<i32> {
-        let world_ref = self.get(&world)?;
-        let weather = world_ref.weather.lock_ignore_poison();
-        Ok(weather.thunder_time)
-    }
-
-    fn set_thunder_duration(
-        &mut self,
-        world: Resource<World>,
-        duration: i32,
-    ) -> wasmtime::Result<()> {
-        let world_ref = self.get(&world)?;
-        let mut weather = world_ref.weather.lock_ignore_poison();
-        weather.thunder_time = duration;
-        Ok(())
-    }
-
-    fn get_clear_weather_duration(&mut self, world: Resource<World>) -> wasmtime::Result<i32> {
-        let world_ref = self.get(&world)?;
-        let weather = world_ref.weather.lock_ignore_poison();
-        Ok(weather.clear_weather_time)
-    }
-
-    fn set_clear_weather_duration(
-        &mut self,
-        world: Resource<World>,
-        duration: i32,
-    ) -> wasmtime::Result<()> {
-        let world_ref = self.get(&world)?;
-        let mut weather = world_ref.weather.lock_ignore_poison();
-        weather.clear_weather_time = duration;
-        Ok(())
     }
 
     fn broadcast_system_message(
@@ -1071,10 +979,6 @@ impl pumpkin::plugin::world::HostWorld for PluginHostState {
         Ok(())
     }
 
-    fn get_name(&mut self, world: Resource<World>) -> wasmtime::Result<String> {
-        Ok(self.get(&world)?.get_world_name().to_string())
-    }
-
     fn set_custom_data(
         &mut self,
         world: Resource<World>,
@@ -1141,17 +1045,6 @@ impl pumpkin::plugin::world::HostWorld for PluginHostState {
         let internal_rule = from_wit_game_rule(rule);
         let internal_value = from_wit_game_rule_value(value);
         world_res.set_game_rule(&internal_rule, internal_value);
-        Ok(())
-    }
-
-    fn set_world_age(&mut self, world: Resource<World>, age: i64) -> wasmtime::Result<()> {
-        let world_res = self.get(&world)?;
-        let level_time = {
-            let mut lt = world_res.level_time.lock_ignore_poison();
-            lt.world_age = age.max(0);
-            lt.clone()
-        };
-        level_time.send_time(world_res);
         Ok(())
     }
 
@@ -1411,24 +1304,6 @@ impl pumpkin::plugin::world::HostWorldWithStore<PluginHostState> for HasSelf<Plu
         })
     }
 
-    async fn set_raining(
-        accessor: &Accessor<PluginHostState, Self>,
-        world: Resource<World>,
-        raining: bool,
-    ) -> wasmtime::Result<()> {
-        let world = accessor.with(|mut host| world_from_state(host.get(), &world))?;
-        run_blocking(accessor, move || world.set_raining(raining)).await
-    }
-
-    async fn set_thundering(
-        accessor: &Accessor<PluginHostState, Self>,
-        world: Resource<World>,
-        thundering: bool,
-    ) -> wasmtime::Result<()> {
-        let world = accessor.with(|mut host| world_from_state(host.get(), &world))?;
-        run_blocking(accessor, move || world.set_thundering(thundering)).await
-    }
-
     async fn create_explosion(
         accessor: &Accessor<PluginHostState, Self>,
         world: Resource<World>,
@@ -1480,15 +1355,6 @@ impl pumpkin::plugin::world::HostWorldWithStore<PluginHostState> for HasSelf<Plu
         let world = accessor.with(|mut host| world_from_state(host.get(), &world))?;
         let pos = super::events::from_wasm_position(pos);
         run_blocking(accessor, move || world.strike_lightning(pos, effect_only)).await
-    }
-
-    async fn save(
-        accessor: &Accessor<PluginHostState, Self>,
-        world: Resource<World>,
-    ) -> wasmtime::Result<Result<(), String>> {
-        let world = accessor.with(|mut host| world_from_state(host.get(), &world))?;
-        in_active_context(accessor, world.save()).await?;
-        Ok(Ok(()))
     }
 
     async fn set_block(

@@ -363,6 +363,39 @@ pub(super) fn delete_by_id(state: &PluginHostState, id: i32) -> wasmtime::Result
     Ok(())
 }
 
+// The old ID was an alias for the storage name, not the UUID.
+pub(super) fn world_name(
+    state: &mut PluginHostState,
+    world: Resource<World>,
+) -> wasmtime::Result<String> {
+    worlds::Host::name(state, world)
+}
+
+// Preserve the released unsigned representation of the signed daylight clock.
+pub(super) fn day_time(
+    state: &mut PluginHostState,
+    world: Resource<World>,
+) -> wasmtime::Result<u64> {
+    worlds::Host::time_of_day(state, world).map(i64::cast_unsigned)
+}
+
+pub(super) fn set_day_time(
+    state: &mut PluginHostState,
+    world: Resource<World>,
+    time: u64,
+) -> wasmtime::Result<()> {
+    worlds::Host::set_time_of_day(state, world, time.cast_signed())
+}
+
+pub(super) async fn save_world(
+    accessor: &Accessor<PluginHostState, HasSelf<PluginHostState>>,
+    world: Resource<World>,
+) -> wasmtime::Result<Result<(), String>> {
+    <HasSelf<PluginHostState> as worlds::HostWithStore<PluginHostState>>::save(accessor, world)
+        .await?;
+    Ok(Ok(()))
+}
+
 pub(super) async fn get_chunk_at_async(
     accessor: &Accessor<PluginHostState, HasSelf<PluginHostState>>,
     world: Resource<World>,

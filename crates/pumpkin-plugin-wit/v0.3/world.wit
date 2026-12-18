@@ -761,15 +761,6 @@ interface %world {
 
     /// Represents a Minecraft world (dimension).
     resource %world {
-        /// Returns the unique identifier of this world.
-        get-id: func() -> string;
-
-        /// Returns the unique UUID of this world.
-        get-uuid: func() -> uuid;
-
-        /// Returns the world generation seed of this world.
-        get-seed: func() -> s64;
-
         /// Gets the block state ID at the specified position.
         get-block-state-id: func(pos: block-pos) -> u16;
 
@@ -814,18 +805,6 @@ interface %world {
         /// Returns true if the block was recognized and set.
         set-block-by-name: async func(pos: block-pos, name: string, update-flags: block-flags) -> bool;
 
-        /// Returns the current time of day in ticks.
-        get-time-of-day: func() -> u64;
-
-        /// Sets the current time of day in ticks.
-        set-time-of-day: func(time: u64);
-
-        /// Returns the total age of the world in ticks.
-        get-world-age: func() -> s64;
-
-        /// Returns the dimension type (e.g., \"minecraft:overworld\").
-        get-dimension: func() -> string;
-
         /// Returns the configured shared spawn location for this world.
         get-spawn-location: func() -> world-spawn-location;
 
@@ -837,36 +816,6 @@ interface %world {
 
         /// Gets the highest motion-blocking block Y coordinate.
         get-motion-blocking-height: func(x: s32, z: s32) -> s32;
-
-        /// Returns whether it is currently raining or snowing.
-        is-raining: func() -> bool;
-
-        /// Sets whether it should be raining or snowing.
-        set-raining: async func(raining: bool);
-
-        /// Returns whether there is currently a thunderstorm.
-        is-thundering: func() -> bool;
-
-        /// Sets whether there should be a thunderstorm.
-        set-thundering: async func(thundering: bool);
-
-        /// Returns the remaining duration of the current rain/weather state in ticks.
-        get-weather-duration: func() -> s32;
-
-        /// Sets the remaining duration of the current rain/weather state in ticks.
-        set-weather-duration: func(duration: s32);
-
-        /// Returns the remaining duration of the current thunder state in ticks.
-        get-thunder-duration: func() -> s32;
-
-        /// Sets the remaining duration of the current thunder state in ticks.
-        set-thunder-duration: func(duration: s32);
-
-        /// Returns the remaining duration of clear weather in ticks.
-        get-clear-weather-duration: func() -> s32;
-
-        /// Sets the remaining duration of clear weather in ticks.
-        set-clear-weather-duration: func(duration: s32);
 
         /// Broadcasts a system message to all players in this world.
         broadcast-system-message: func(message: text-component, overlay: bool);
@@ -976,12 +925,6 @@ interface %world {
         /// The NBT must contain a valid "id" field (e.g. "minecraft:chest").
         set-block-entity-nbt: func(pos: block-pos, nbt-data: list<u8>) -> result<_, string>;
 
-        /// Returns the name of this world (e.g. "world", "world_nether", "arena_1").
-        get-name: func() -> string;
-
-        /// Saves all chunk data, block entities, and entities for this world to disk.
-        save: async func() -> result<_, string>;
-
         /// Sets a custom chunk generator for this world using a registered generator ID.
         set-chunk-generator: func(generator-id: u32);
 
@@ -1025,9 +968,6 @@ interface %world {
         get-game-rule: func(rule: game-rule) -> game-rule-value;
         /// Sets the value of a game rule in this world.
         set-game-rule: func(rule: game-rule, value: game-rule-value);
-
-        /// Sets the total age of the world in ticks.
-        set-world-age: func(age: s64);
 
         /// Returns this world's difficulty level.
         get-difficulty: func() -> world-difficulty;

@@ -1,0 +1,34 @@
+// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+interface weather {
+    use %world.{%world};
+
+    /// Returns whether precipitation is active. The local biome determines rain or snow.
+    is-raining: func(%world: borrow<%world>) -> bool;
+
+    /// Requests a change in precipitation. A weather change handler can cancel it.
+    set-raining: async func(%world: borrow<%world>, raining: bool);
+
+    /// Returns whether a thunderstorm is active.
+    is-thundering: func(%world: borrow<%world>) -> bool;
+
+    /// Requests a change in thunder. A thunder change handler can cancel it.
+    set-thundering: async func(%world: borrow<%world>, thundering: bool);
+
+    /// Returns the remaining ticks on the rain cycle.
+    rain-ticks: func(%world: borrow<%world>) -> s32;
+
+    /// Sets the rain cycle timer in ticks without immediately changing the weather.
+    set-rain-ticks: func(%world: borrow<%world>, duration: s32);
+
+    /// Returns the remaining ticks on the thunder cycle.
+    thunder-ticks: func(%world: borrow<%world>) -> s32;
+
+    /// Sets the thunder cycle timer in ticks without immediately changing the weather.
+    set-thunder-ticks: func(%world: borrow<%world>, duration: s32);
+
+    /// Returns the remaining ticks on the clear weather override.
+    clear-ticks: func(%world: borrow<%world>) -> s32;
+
+    /// Sets the clear weather override timer in ticks without immediately changing the weather.
+    set-clear-ticks: func(%world: borrow<%world>, duration: s32);
+}

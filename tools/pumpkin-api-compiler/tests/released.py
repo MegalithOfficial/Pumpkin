@@ -31,7 +31,7 @@ def check(server, binary):
     assert "Plugins (2)" in text, text
     observations = {}
     for name in ("releasedprobe", "currentprobe"):
-        result = re.search(rf"{name} limit=(\d+) vanilla=(true|false) diameter=([\d.]+) chunk=-3,1", text)
+        result = re.search(rf"{name} limit=(\d+) vanilla=(true|false) diameter=([\d.]+) chunk=-3,1 world=(\S+/\d+/\d+) rain=-?\d+", text)
         assert result and float(result[3]) > 0, text
         observations[name] = result.groups()
     assert observations["releasedprobe"] == observations["currentprobe"], text
@@ -55,7 +55,7 @@ def run(work):
     build_guest(old, work / "target", "0.2", plugins / "releasedprobe.wasm")
     current = work / "current"
     copy_workspace(current)
-    build_guest(current, work / "target", "0.3", plugins / "currentprobe.wasm")
+    build_guest(current, work / "current-target", "0.3", plugins / "currentprobe.wasm")
     subprocess.run(["cargo", "build", "--locked", "-p", "pumpkin", "--target-dir",
                     ROOT / "target"], cwd=ROOT, check=True)
     check(server, ROOT / "target/debug/pumpkin")
