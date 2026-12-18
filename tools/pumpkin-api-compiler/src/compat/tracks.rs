@@ -244,7 +244,8 @@ pub(super) fn wrappers<'a>(
                         old,
                         p.ty,
                         quote!(#arg),
-                        Some(&route.layout),
+                        &route.layout,
+                        defs,
                     )?);
                 }
                 let check = if f.kind.is_async() {

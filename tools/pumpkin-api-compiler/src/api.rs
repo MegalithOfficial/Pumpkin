@@ -75,7 +75,7 @@ fn attr(attrs: &[Attribute], names: &Names) -> Result<Option<Attr>, String> {
         })
         .map_err(|e| e.to_string())?;
         let mapping = seen.len() == 2
-            && ((opts.mapped && opts.resource.is_some())
+            && ((opts.mapped && (opts.resource.is_some() || opts.import.is_some()))
                 || (opts.import.is_some() && opts.name.is_some()));
         if ((opts.skip || opts.mapped || opts.import.is_some()) && seen.len() != 1 && !mapping)
             || (opts.constructor && (opts.static_method || opts.name.is_some()))
@@ -109,12 +109,27 @@ pub enum Value {
     Named(String),
     Alias(String),
     Pair(Box<Value>, Box<Value>),
-    OwnedField { module: String, name: String },
-    BorrowedField { module: String, name: String },
-    Mapped(String),
+    OwnedField {
+        module: String,
+        name: String,
+    },
+    BorrowedField {
+        module: String,
+        name: String,
+    },
+    Mapped {
+        module: Option<String>,
+        name: String,
+    },
     OwnedRecord(String),
-    Imported { module: String, name: String },
-    Resource { name: String, borrowed: bool },
+    Imported {
+        module: String,
+        name: String,
+    },
+    Resource {
+        name: String,
+        borrowed: bool,
+    },
     List(Box<Value>),
     Slice(Box<Value>),
     Option(Box<Value>),
@@ -298,7 +313,11 @@ impl Value {
 
     fn imports(&self, result: &mut BTreeSet<(String, String)>) {
         match self {
-            Self::Imported { module, name } => {
+            Self::Mapped {
+                module: Some(module),
+                name,
+            }
+            | Self::Imported { module, name } => {
                 result.insert((module.clone(), name.clone()));
             }
             Self::List(t) | Self::Option(t) => t.imports(result),
@@ -322,7 +341,7 @@ impl Value {
                 a.data()?;
                 b.data()
             }
-            Self::Mapped(_) | Self::OwnedRecord(_) | Self::OwnedField { .. } => {
+            Self::Mapped { .. } | Self::OwnedRecord(_) | Self::OwnedField { .. } => {
                 Err("nested mapped values require a cleanup adapter".into())
             }
             Self::Unit => Err("unit is only valid as a return or result arm".into()),
@@ -355,8 +374,8 @@ impl Value {
                 }
                 Ok(())
             }
-            Self::Mapped(_) if execution != Execution::Blocking => Ok(()),
-            Self::Option(t) if matches!(**t, Self::Mapped(_) | Self::OwnedRecord(_)) => {
+            Self::Mapped { .. } if execution != Execution::Blocking => Ok(()),
+            Self::Option(t) if matches!(**t, Self::Mapped { .. } | Self::OwnedRecord(_)) => {
                 t.check_output(execution)
             }
             Self::Unit => Ok(()),
@@ -433,6 +452,12 @@ impl Resolver<'_> {
                     }
                     (_, []) => {
                         if let Some((module, name)) = self.mapped_imports.get(path) {
+                            if self.mapped.contains(path) {
+                                return Ok(Value::Mapped {
+                                    module: Some(module.clone()),
+                                    name: name.clone(),
+                                });
+                            }
                             return Ok(Value::Imported {
                                 module: module.clone(),
                                 name: name.clone(),
@@ -457,8 +482,11 @@ impl Resolver<'_> {
                             if self.owned_records.contains(name) {
                                 return Ok(Value::OwnedRecord(name.clone()));
                             }
-                            if self.mapped.contains(name) {
-                                return Ok(Value::Mapped(name.clone()));
+                            if self.mapped.contains(path) {
+                                return Ok(Value::Mapped {
+                                    module: None,
+                                    name: name.clone(),
+                                });
                             }
                             return Ok(Value::Named(name.clone()));
                         }
@@ -654,7 +682,15 @@ impl Resolver<'_> {
                     continue;
                 }
                 match ty {
-                    Value::Mapped(_) | Value::OwnedRecord(_) => {
+                    Value::List(inner) if matches!(**inner, Value::Mapped { .. }) => {
+                        if execution != Execution::Sync || receiver.is_some() || owned {
+                            return Err(format!(
+                                "{name}: mapped lists require a sync function with a single owned argument"
+                            ));
+                        }
+                        owned = true;
+                    }
+                    Value::Mapped { .. } | Value::OwnedRecord(_) => {
                         if execution != Execution::Async {
                             return Err(format!(
                                 "{name}: resource conversion requires an async function"
@@ -767,6 +803,7 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
     }
     let module = format!("pumpkin_plugin_host::{name}");
     let names = Names::new(&module, items);
+    let mut external_wit = false;
     let mut resolver = Resolver {
         names,
         module: &module,
@@ -829,7 +866,14 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
                     resolver
                         .values
                         .insert(format!("{module}::{id}"), id.clone());
-                    resolver.mapped.insert(id);
+                    if let Some(source) = opts.import {
+                        resolver
+                            .mapped_imports
+                            .insert(format!("{module}::{id}"), (source, id.clone()));
+                    } else {
+                        external_wit = true;
+                    }
+                    resolver.mapped.insert(format!("{module}::{id}"));
                 } else if let Some(owner) = opts.resource
                     && !opts.blocking
                     && opts.name.is_none()
@@ -1170,7 +1214,7 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
             return Err(format!("ambiguous imported value {name}"));
         }
     }
-    let external_wit = !resolver.mapped.is_empty();
+
     if external_wit && (!types.is_empty() || !resolver.resources.is_empty()) {
         return Err("an externally defined interface cannot also generate types".into());
     }

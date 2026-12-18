@@ -1,5 +1,6 @@
 // Generated from pumpkin-plugin-host by pumpkin-api-compiler.
 interface server-control {
+    use player.{server-link};
     use server-status.{difficulty};
     use server-status.{game-mode};
     use player.{player};
@@ -40,4 +41,8 @@ interface server-control {
     /// Dispatches a command using the player's position and permissions.
     /// The caller keeps the player handle.
     execute-as-player: async func(player: borrow<player>, command: string);
+
+    /// Replaces the pause menu links for all connected players. An empty list clears the links.
+    /// Each custom label transfers its text component to the host.
+    broadcast-links: func(links: list<server-link>);
 }

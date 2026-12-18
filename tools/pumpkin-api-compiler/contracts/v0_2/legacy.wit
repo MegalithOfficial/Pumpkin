@@ -118,6 +118,32 @@ interface text {
 interface player {
     use text.{text-component};
     resource player;
+    /// Built-in known server link types displayed in the client Escape pause menu.
+    enum known-server-link {
+        bug-report,
+        community-guidelines,
+        support,
+        status,
+        feedback,
+        community,
+        website,
+        forums,
+        news,
+        announcements,
+    }
+
+    /// Label for a server link: either a built-in standard link type or a custom text component.
+    variant server-link-label {
+        known(known-server-link),
+        custom(text-component),
+    }
+
+    /// Represents a server link entry with a label and destination URL.
+    record server-link {
+        label: server-link-label,
+        url: string,
+    }
+
     record ban-player-options {
         /// Ban reason displayed to the player and stored in the ban list.
         reason: option<text-component>,
@@ -198,7 +224,7 @@ interface server {
     use common.{game-mode};
     use recipe.{recipe-manager};
     use enchantments.{enchantment-manager, custom-enchantment};
-    use player.{player, ban-player-options, ban-ip-options};
+    use player.{player, ban-player-options, ban-ip-options, server-link};
     use datapack.{datapack-manager};
     use permission.{permission-level, permission};
     use uuid.{uuid};
@@ -345,6 +371,7 @@ interface server {
     }
 
     resource server {
+        set-server-links: func(links: list<server-link>);
         execute-command: async func(command: string, sender: command-sender);
 
         broadcast-message: async func(message: text-component, sender: text-component);

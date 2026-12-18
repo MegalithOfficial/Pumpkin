@@ -108,3 +108,29 @@ pub fn dispatch(ctx: &HostContext<'_>, command: &str, sender: CommandSender) -> 
         .handle_command(&sender.into_source(server), command);
     Ok(())
 }
+
+#[api(import = "player", mapped)]
+pub type ServerLink = (pumpkin_protocol::Label, String);
+
+/// Replaces the pause menu links for all connected players. An empty list clears the links.
+/// Each custom label transfers its text component to the host.
+#[api]
+pub fn broadcast_links(ctx: &HostContext<'_>, links: Vec<ServerLink>) -> HostResult<()> {
+    let server = ctx.require_server()?;
+    with_protocol_links(links, |view| server.broadcast_server_links(view));
+    Ok(())
+}
+
+/// Packet labels are moved into the view while the destination URLs stay alive.
+pub fn with_protocol_links(
+    links: Vec<ServerLink>,
+    send: impl FnOnce(&[pumpkin_protocol::Link<'_>]),
+) {
+    let (labels, urls): (Vec<_>, Vec<_>) = links.into_iter().unzip();
+    let view: Vec<_> = labels
+        .into_iter()
+        .zip(&urls)
+        .map(|(label, url)| pumpkin_protocol::Link::new(label, url))
+        .collect();
+    send(&view);
+}

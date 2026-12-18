@@ -47,6 +47,7 @@
       "pumpkin:plugin/server/[method]ban-manager.ban-ip": "ban_ip"
     },
     "renames": {
+      "pumpkin:plugin/server/[method]server.set-server-links": "pumpkin:plugin/server-control/broadcast-links",
       "pumpkin:plugin/server/[method]server.unload-world": "pumpkin:plugin/worlds/unload",
       "pumpkin:plugin/server/[method]server.get-players-in-world": "pumpkin:plugin/worlds/players",
       "pumpkin:plugin/server/[method]server.get-player-count-in-world": "pumpkin:plugin/worlds/player-count",

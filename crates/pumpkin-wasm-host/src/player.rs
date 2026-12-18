@@ -76,35 +76,61 @@ const fn from_wit_client_game_event(
     }
 }
 
-pub(crate) fn from_wit_server_link(
-    state: &mut PluginHostState,
-    link: pumpkin::plugin::player::ServerLink,
-) -> wasmtime::Result<(pumpkin_protocol::Label, String)> {
-    use pumpkin::plugin::player::{KnownServerLink, ServerLinkLabel};
-    let label = match link.label {
-        ServerLinkLabel::Known(known) => {
-            let link_type = match known {
-                KnownServerLink::BugReport => pumpkin_protocol::LinkType::BugReport,
-                KnownServerLink::CommunityGuidelines => {
-                    pumpkin_protocol::LinkType::CommunityGuidelines
+impl pumpkin::plugin::player::ServerLink {
+    pub(crate) fn into_host_list(
+        state: &mut PluginHostState,
+        links: Vec<Self>,
+    ) -> wasmtime::Result<Vec<pumpkin_plugin_host::server_control::ServerLink>> {
+        let mut converted = Vec::with_capacity(links.len());
+        let mut links = links.into_iter();
+        while let Some(link) = links.next() {
+            match link.into_host(state) {
+                Ok(link) => converted.push(link),
+                Err(error) => {
+                    for remaining in links {
+                        if let pumpkin::plugin::player::ServerLinkLabel::Custom(text) =
+                            remaining.label
+                        {
+                            state.discard(text);
+                        }
+                    }
+                    return Err(error);
                 }
-                KnownServerLink::Support => pumpkin_protocol::LinkType::Support,
-                KnownServerLink::Status => pumpkin_protocol::LinkType::Status,
-                KnownServerLink::Feedback => pumpkin_protocol::LinkType::Feedback,
-                KnownServerLink::Community => pumpkin_protocol::LinkType::Community,
-                KnownServerLink::Website => pumpkin_protocol::LinkType::Website,
-                KnownServerLink::Forums => pumpkin_protocol::LinkType::Forums,
-                KnownServerLink::News => pumpkin_protocol::LinkType::News,
-                KnownServerLink::Announcements => pumpkin_protocol::LinkType::Announcements,
-            };
-            pumpkin_protocol::Label::BuiltIn(link_type)
+            }
         }
-        ServerLinkLabel::Custom(text) => {
-            let text_res = state.take(text)?;
-            pumpkin_protocol::Label::TextComponent(Box::new(text_res))
-        }
-    };
-    Ok((label, link.url))
+        Ok(converted)
+    }
+
+    fn into_host(
+        self,
+        state: &mut PluginHostState,
+    ) -> wasmtime::Result<pumpkin_plugin_host::server_control::ServerLink> {
+        use pumpkin::plugin::player::{KnownServerLink, ServerLinkLabel};
+        let label = match self.label {
+            ServerLinkLabel::Known(known) => {
+                let link_type = match known {
+                    KnownServerLink::BugReport => pumpkin_protocol::LinkType::BugReport,
+                    KnownServerLink::CommunityGuidelines => {
+                        pumpkin_protocol::LinkType::CommunityGuidelines
+                    }
+                    KnownServerLink::Support => pumpkin_protocol::LinkType::Support,
+                    KnownServerLink::Status => pumpkin_protocol::LinkType::Status,
+                    KnownServerLink::Feedback => pumpkin_protocol::LinkType::Feedback,
+                    KnownServerLink::Community => pumpkin_protocol::LinkType::Community,
+                    KnownServerLink::Website => pumpkin_protocol::LinkType::Website,
+                    KnownServerLink::Forums => pumpkin_protocol::LinkType::Forums,
+                    KnownServerLink::News => pumpkin_protocol::LinkType::News,
+                    KnownServerLink::Announcements => pumpkin_protocol::LinkType::Announcements,
+                };
+                pumpkin_protocol::Label::BuiltIn(link_type)
+            }
+            ServerLinkLabel::Custom(text) => {
+                let text_res = state.take(text)?;
+                pumpkin_protocol::Label::TextComponent(Box::new(text_res))
+            }
+        };
+        Ok((label, self.url))
+    }
 }
 
 pub(crate) const fn to_wasm_java_version(
@@ -1764,16 +1790,11 @@ impl pumpkin::plugin::player::HostPlayer for PluginHostState {
         player: Resource<Player>,
         links: Vec<pumpkin::plugin::player::ServerLink>,
     ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?.clone();
-        let mut converted = Vec::new();
-        for link in links {
-            converted.push(from_wit_server_link(self, link)?);
-        }
-        let protocol_links: Vec<pumpkin_protocol::Link<'_>> = converted
-            .iter()
-            .map(|(label, url)| pumpkin_protocol::Link::new(label.clone(), url))
-            .collect();
-        player.set_server_links(&protocol_links);
+        let links = pumpkin::plugin::player::ServerLink::into_host_list(self, links)?;
+        let player = self.get(&player)?;
+        pumpkin_plugin_host::server_control::with_protocol_links(links, |view| {
+            player.set_server_links(view);
+        });
         Ok(())
     }
 

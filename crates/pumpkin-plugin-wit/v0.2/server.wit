@@ -1,6 +1,5 @@
 @since(version = 0.1.0)
 interface server {
-    use player.{server-link};
     use %world.{%world, generator-phases};
 
     /// Represents the difficulty setting of a Minecraft server.
@@ -36,8 +35,5 @@ interface server {
             config: list<u8>,
             phases: generator-phases,
         ) -> result<%world, string>;
-
-        /// Broadcasts custom server links to all connected players (displayed in the client Esc pause menu in 1.21+).
-        set-server-links: func(links: list<server-link>);
     }
 }

@@ -19,7 +19,7 @@ impl Value {
             Self::Pair(a, b) => format!("tuple<{}, {}>", a.wire(), b.wire()),
             Self::OwnedField { name, .. }
             | Self::OwnedRecord(name)
-            | Self::Mapped(name)
+            | Self::Mapped { name, .. }
             | Self::Alias(name)
             | Self::Named(name)
             | Self::Imported { name, .. }
@@ -48,7 +48,11 @@ impl Value {
                 quote!(#ty)
             }
             Self::Str => quote!(String),
-            Self::Imported { module, name } => {
+            Self::Mapped {
+                module: Some(module),
+                name,
+            }
+            | Self::Imported { module, name } => {
                 let module = format_ident!("{}", module.to_snake_case());
                 let ty = format_ident!("{}", name.to_upper_camel_case());
                 quote!(crate::pumpkin::plugin::#module::#ty)
@@ -64,7 +68,7 @@ impl Value {
                 quote!(Resource<crate::pumpkin::plugin::#owner::#name>)
             }
             Self::OwnedRecord(name)
-            | Self::Mapped(name)
+            | Self::Mapped { module: None, name }
             | Self::Alias(name)
             | Self::Named(name) => {
                 let ty = format_ident!("{}", name.to_upper_camel_case());
@@ -405,7 +409,12 @@ fn method(
                             quote!(#id)
                         }
                     }
-                    Value::OwnedRecord(_) | Value::Mapped(_) => {
+                    Value::List(inner) if matches!(**inner, Value::Mapped { .. }) => {
+                        let element = inner.rust(module);
+                        prepare.extend(quote!(let #id = #element::into_host_list(self,#id)?;));
+                        quote!(#id)
+                    }
+                    Value::OwnedRecord(_) | Value::Mapped { .. } => {
                         prepare.extend(
                             quote!(let #id=accessor.with(|mut host|#id.into_host(host.get()))?;),
                         );
@@ -486,13 +495,13 @@ fn method(
         Value::Option(inner) if mapped.is_some() && matches!(**inner, Value::Resource { .. }) => {
             quote!(let value=#value;value.map(|item|self.add(item.0)).transpose())
         }
-        Value::Mapped(_) if op.execution == Execution::Sync => {
+        Value::Mapped { .. } if op.execution == Execution::Sync => {
             quote! {let value=#value; #ty::from_host(self,value)}
         }
-        Value::Mapped(_) => {
+        Value::Mapped { .. } => {
             quote! {let value=#value; accessor.with(|mut host| #ty::from_host(host.get(),value))}
         }
-        Value::Option(inner) if matches!(**inner, Value::Mapped(_)) => {
+        Value::Option(inner) if matches!(**inner, Value::Mapped { .. }) => {
             let ty = inner.rust(module);
             if op.execution == Execution::Sync {
                 quote! {let value=#value; value.map(|item|#ty::from_host(self,item)).transpose()}

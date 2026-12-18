@@ -1,5 +1,4 @@
 use super::{AccessorExt, run_blocking};
-use crate::RequireServer;
 
 use wasmtime::component::{Accessor, HasSelf, Resource};
 
@@ -12,24 +11,6 @@ use crate::state::PluginHostState;
 impl pumpkin::plugin::server::Host for PluginHostState {}
 
 impl pumpkin::plugin::server::HostServer for PluginHostState {
-    fn set_server_links(
-        &mut self,
-        _rep: Resource<Server>,
-        links: Vec<pumpkin::plugin::player::ServerLink>,
-    ) -> wasmtime::Result<()> {
-        let server = self.require_server().cloned()?;
-        let mut converted = Vec::new();
-        for link in links {
-            converted.push(super::player::from_wit_server_link(self, link)?);
-        }
-        let protocol_links: Vec<pumpkin_protocol::Link<'_>> = converted
-            .iter()
-            .map(|(label, url)| pumpkin_protocol::Link::new(label.clone(), url))
-            .collect();
-        server.broadcast_server_links(&protocol_links);
-        Ok(())
-    }
-
     fn drop(&mut self, rep: Resource<Server>) -> wasmtime::Result<()> {
         self.drop(rep)
     }

@@ -287,3 +287,22 @@ fn advancement_display_transfers_two_independent_text_handles() -> wasmtime::Res
     }
     Ok(())
 }
+
+#[test]
+fn failed_link_conversion_consumes_all_owned_labels() -> wasmtime::Result<()> {
+    use pumpkin_wasm_host::pumpkin::plugin::{
+        player::{ServerLink, ServerLinkLabel},
+        server_control::Host,
+    };
+    let mut state = PluginHostState::new();
+    let link = |text| ServerLink {
+        label: ServerLinkLabel::Custom(text),
+        url: "https://example.org".into(),
+    };
+    let first = state.add(pumpkin_util::text::TextComponent::text("one"))?;
+    let last = state.add(pumpkin_util::text::TextComponent::text("three"))?;
+    let links = vec![link(first), link(Resource::new_own(u32::MAX)), link(last)];
+    assert!(Host::broadcast_links(&mut state, links).is_err());
+    assert!(state.resource_table.is_empty());
+    Ok(())
+}
