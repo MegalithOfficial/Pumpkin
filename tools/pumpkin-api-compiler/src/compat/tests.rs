@@ -618,3 +618,25 @@ fn nested_enum_requires_only_the_directions_used_by_the_guest() -> Result<(), St
     assert!(plan_for(&both, &rules).unwrap_err().contains("to_current"));
     Ok(())
 }
+
+#[test]
+fn moved_function_keeps_the_identity_of_an_imported_alias() -> Result<(), String> {
+    let old = contract(
+        2,
+        "interface ids { record key { value: u32 } }
+        interface hub { use ids.{key as player-id}; find: func(id: player-id); }",
+    )?;
+    let new = contract(
+        3,
+        "interface ids { record key { value: u32 } }
+        interface players { use ids.{key}; find: func(id: key); }",
+    )?;
+    let mut rules = Rules::default();
+    rules.renames.insert(
+        "fixture:api/hub/find".into(),
+        "fixture:api/players/find".into(),
+    );
+    let routes = plan(&[&old, &new], &[rules])?;
+    assert_eq!(routes[0].args, [Argument::Input(0)]);
+    Ok(())
+}

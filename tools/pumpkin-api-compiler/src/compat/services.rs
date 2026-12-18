@@ -129,7 +129,10 @@ pub(super) fn expand(
             // Only local value declarations can move with their interface.
             // Imported aliases keep the identity of their original definition.
             for (ty, id) in &interface.types {
-                if matches!(old.types[*id].kind, Kind::Resource) {
+                let def = &old.types[*id];
+                if matches!(def.kind, Kind::Resource)
+                    || matches!(def.kind, Kind::Type(Type::Id(inner)) if def.owner != old.types[inner].owner)
+                {
                     continue;
                 }
                 let key = format!("{owner}/type:{ty}");

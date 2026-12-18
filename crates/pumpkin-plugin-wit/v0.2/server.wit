@@ -3,7 +3,6 @@ interface server {
     use player.{player, server-link, known-server-link, server-link-label};
     use %world.{%world, generator-phases};
     use text.{text-component};
-    use uuid.{uuid};
     use advancement.{advancement-info};
 
     /// Represents the difficulty setting of a Minecraft server.
@@ -32,21 +31,6 @@ interface server {
 
     /// Represents the global server instance.
     resource server {
-        /// Returns a list of all online players across all worlds.
-        get-all-players: func() -> list<player>;
-
-        /// Searches for a player by their exact name.
-        get-player-by-name: func(name: string) -> option<player>;
-
-        /// Searches for a player by their UUID string.
-        get-player-by-uuid: func(id: uuid) -> option<player>;
-
-        /// Returns a list of all worlds on this server.
-        get-all-worlds: func() -> list<%world>;
-
-        /// Gets a world by its dimension name (e.g., "minecraft:overworld") or custom world name (e.g., "world", "arena_1").
-        get-world-by-name: func(name: string) -> option<%world>;
-
         execute-command: async func(command: string, sender: command-sender);
 
         /// Creates or loads a world by its name and dimension.

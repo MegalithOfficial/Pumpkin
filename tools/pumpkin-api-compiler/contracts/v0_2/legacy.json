@@ -38,6 +38,11 @@
       "pumpkin:plugin/server/[method]ban-manager.ban-ip": "ban_ip"
     },
     "renames": {
+      "pumpkin:plugin/server/[method]server.get-all-players": "pumpkin:plugin/players/online",
+      "pumpkin:plugin/server/[method]server.get-player-by-name": "pumpkin:plugin/players/by-name",
+      "pumpkin:plugin/server/[method]server.get-player-by-uuid": "pumpkin:plugin/players/by-uuid",
+      "pumpkin:plugin/server/[method]server.get-all-worlds": "pumpkin:plugin/worlds/loaded",
+      "pumpkin:plugin/server/[method]server.get-world-by-name": "pumpkin:plugin/worlds/by-name",
       "pumpkin:plugin/server/[method]server.get-allow-nether": "pumpkin:plugin/server-status/is-nether-allowed",
       "pumpkin:plugin/server/[method]server.get-allow-end": "pumpkin:plugin/server-status/is-end-allowed",
       "pumpkin:plugin/server/[method]server.set-idle-timeout": "pumpkin:plugin/server-control/set-idle-timeout",

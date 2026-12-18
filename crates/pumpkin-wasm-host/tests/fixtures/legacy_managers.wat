@@ -26,6 +26,9 @@
     (export "[method]enchantment-manager.has-enchantment"
       (func async (param "self" (borrow $ench)) (param "id" string) (result bool)))))
   (alias export $enchantment "enchantment-manager" (type $enchantment))
+  (import "pumpkin:plugin/player@0.2.0" (instance $players
+    (export "player" (type (sub resource)))))
+  (alias export $players "player" (type $player))
   (import "pumpkin:plugin/server@0.2.0" (instance $server
     (export "server" (type $s (sub resource)))
     (export "[method]server.get-recipe-manager"
@@ -53,12 +56,16 @@
       (func (param "self" (borrow $whitelist)) (param "name" string)
        (param "id" $uuid) (result bool)))
     (export "[method]server.has-whitelist" (func (param "self" (borrow $s)) (result bool)))
+    (export "[method]server.get-player-by-uuid"
+      (func (param "self" (borrow $s)) (param "id" $uuid) (result (option (own $player)))))
     (export "[method]server.get-player-count" (func (param "self" (borrow $s)) (result u32)))
     (export "[method]server.get-datapack-manager"
       (func (param "self" (borrow $s)) (result (own $manager))))))
   (alias export $server "server" (type $s))
   (core module $data (memory (export "memory") 1) (data (i32.const 0) "vanilla"))
   (core instance $data (instantiate $data))
+  (core func $lookup (canon lower (func $server "[method]server.get-player-by-uuid")
+    (memory (core memory $data "memory"))))
   (core func $count (canon lower (func $server "[method]server.get-player-count")))
   (core func $whitelisted (canon lower (func $server "[method]server.has-whitelist")))
   (core func $recipe (canon lower (func $server "[method]server.get-recipe-manager")))
@@ -84,6 +91,8 @@
   (core func $drop (canon resource.drop $manager))
   (core func $release (canon resource.drop $s))
   (core module $probe
+    (import "" "memory" (memory 1))
+    (import "" "lookup" (func $lookup (param i32 i64 i64 i32)))
     (import "" "count" (func $count (param i32) (result i32)))
     (import "" "whitelisted" (func $whitelisted (param i32) (result i32)))
     (import "" "recipe" (func $recipe (param i32) (result i32)))
@@ -108,6 +117,10 @@
       local.get 0 call $get local.tee $manager
       i32.const 0 i32.const 7 call $enabled
       local.get $manager call $drop
+      ;; The operator is offline. The call must write none over the sentinel.
+      i32.const 8 i32.const 1 i32.store8
+      local.get 0 i64.const 17 i64.const 31 i32.const 8 call $lookup
+      i32.const 8 i32.load8_u i32.eqz i32.and
       local.get 0 call $count i32.eqz i32.and
       local.get 0 call $whitelisted i32.and
       local.get 0 call $list local.tee $manager call $active i32.and
@@ -123,6 +136,7 @@
       local.get 0 call $enchantment call $drop-enchantment
       local.get 0 call $release))
   (core instance $probe (instantiate $probe (with "" (instance
+    (export "memory" (memory $data "memory")) (export "lookup" (func $lookup))
     (export "count" (func $count)) (export "whitelisted" (func $whitelisted))
     (export "recipe" (func $recipe)) (export "drop-recipe" (func $drop-recipe))
     (export "enchantment" (func $enchantment)) (export "drop-enchantment" (func $drop-enchantment))

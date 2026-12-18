@@ -1,0 +1,10 @@
+// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+interface worlds {
+    use %world.{%world};
+
+    /// Returns a snapshot of the loaded worlds without loading any additional worlds.
+    loaded: func() -> list<%world>;
+
+    /// Looks up a loaded world by dimension key or custom world name.
+    by-name: func(name: string) -> option<%world>;
+}

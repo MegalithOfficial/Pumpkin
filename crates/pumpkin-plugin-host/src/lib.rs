@@ -11,12 +11,14 @@ pub mod item_stack;
 pub mod logging;
 pub mod operators;
 pub mod permission;
+pub mod players;
 pub mod recipe;
 pub mod scheduler;
 pub mod server_control;
 pub mod server_status;
 pub mod uuid;
 pub mod whitelist;
+pub mod worlds;
 
 /// Failure to access the host traps the call. Guest-visible errors stay inside the result.
 pub type HostResult<T, E = &'static str> = Result<T, E>;

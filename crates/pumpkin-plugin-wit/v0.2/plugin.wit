@@ -58,12 +58,14 @@ world plugin {
     import logging;
     import operators;
     import permission;
+    import players;
     import recipe;
     import scheduler;
     import server-control;
     import server-status;
     import uuid;
     import whitelist;
+    import worlds;
     /// Provides custom enchantment registration and management.
     import enchantments;
     /// Provides damage types.

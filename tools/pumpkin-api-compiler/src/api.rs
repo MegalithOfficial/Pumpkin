@@ -602,9 +602,18 @@ impl Resolver<'_> {
         let own_resource =
             |ty: &Value| matches!(ty,Value::Resource{name,..} if Some(name)==resource.as_ref());
         let shared = execution == Execution::Async && mapped;
-        if matches!(result, Value::Resource { borrowed: true, .. })
-            || !(shared && (own_resource(&result) || result.owned_handle().is_some()))
-        {
+        let shared_output = shared
+            && own_resource(&result)
+            && matches!(
+                result,
+                Value::Resource {
+                    borrowed: false,
+                    ..
+                }
+            );
+        let handle_output =
+            (shared || execution == Execution::Sync) && result.owned_handle().is_some();
+        if !shared_output && !handle_output {
             result.check_output(execution)?;
         }
         if mapped

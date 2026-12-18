@@ -117,6 +117,7 @@ interface text {
 
 interface player {
     use text.{text-component};
+    resource player;
     record ban-player-options {
         /// Ban reason displayed to the player and stored in the ban list.
         reason: option<text-component>,
@@ -156,11 +157,14 @@ interface common {
     }
 }
 
+interface %world { resource %world; }
+
 interface server {
+    use %world.{%world};
     use common.{game-mode};
     use recipe.{recipe-manager};
     use enchantments.{enchantment-manager, custom-enchantment};
-    use player.{ban-player-options, ban-ip-options};
+    use player.{player, ban-player-options, ban-ip-options};
     use datapack.{datapack-manager};
     use permission.{permission-level, permission};
     use uuid.{uuid};
@@ -296,6 +300,11 @@ interface server {
     }
 
     resource server {
+        get-all-players: func() -> list<player>;
+        get-player-by-name: func(name: string) -> option<player>;
+        get-player-by-uuid: func(id: uuid) -> option<player>;
+        get-all-worlds: func() -> list<%world>;
+        get-world-by-name: func(name: string) -> option<%world>;
         /// Returns the current difficulty level of the server.
         get-difficulty: func() -> difficulty;
         /// Sets the difficulty level of the server and broadcasts the change to all worlds.

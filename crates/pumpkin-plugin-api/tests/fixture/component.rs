@@ -133,10 +133,8 @@ impl Plugin for Fixture {
         context
             .register_command(ping.then(node), "fixture.ping".to_string())
             .await;
-        let player = context
-            .get_server()
-            .get_player_by_name("fixture")
-            .ok_or("missing fixture player")?;
+        let player =
+            pumpkin_plugin_api::players::by_name("fixture").ok_or("missing fixture player")?;
         assert_eq!(player.get_cooldown_ticks("diamond"), Some(12));
         player
             .set_all_ender_chest_items([Some(ItemStack::new("minecraft:diamond", 2))])

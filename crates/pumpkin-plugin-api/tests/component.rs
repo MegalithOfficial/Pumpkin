@@ -477,16 +477,15 @@ fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
             Ok((400 + id,))
         })
         .expect("schedule repeating task");
-    let mut server = interface!("server", "server" => ServerResource);
-    server
-        .func_wrap(
-            "[method]server.get-player-by-name",
-            |_, (_server, name): (Resource<ServerResource>, String)| {
-                assert_eq!(name, "fixture");
-                Ok((Some(Resource::<PlayerResource>::new_own(0)),))
-            },
-        )
+    linker
+        .instance("pumpkin:plugin/players@0.2.1")
+        .expect("players")
+        .func_wrap("by-name", |_, (name,): (String,)| {
+            assert_eq!(name, "fixture");
+            Ok((Some(Resource::<PlayerResource>::new_own(0)),))
+        })
         .expect("fixture player");
+    let mut server = interface!("server", "server" => ServerResource);
     server
         .func_wrap_concurrent(
             "[method]server.broadcast-message",

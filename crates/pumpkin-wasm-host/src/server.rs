@@ -6,92 +6,15 @@ use wasmtime::component::{Accessor, HasSelf, Resource};
 use pumpkin::plugin::server::CommandSender as WasmCommandSender;
 use pumpkin_core::command::CommandSender;
 
-use crate::state::PluginHostState;
-use crate::{
-    pumpkin::{
-        self,
-        plugin::{
-            player::Player,
-            server::{Dimension, Server},
-            uuid::Uuid as WitUuid,
-        },
-    },
-    uuid::UuidExt,
+use crate::pumpkin::{
+    self,
+    plugin::server::{Dimension, Server},
 };
+use crate::state::PluginHostState;
 
 impl pumpkin::plugin::server::Host for PluginHostState {}
 
 impl pumpkin::plugin::server::HostServer for PluginHostState {
-    fn get_all_players(
-        &mut self,
-        _res: Resource<Server>,
-    ) -> wasmtime::Result<Vec<Resource<Player>>> {
-        let server = self.require_server()?;
-
-        Ok(server
-            .get_all_players()
-            .into_iter()
-            .map(|player| self.add(player).expect("failed to add player resource"))
-            .collect())
-    }
-
-    fn get_player_by_name(
-        &mut self,
-        _rep: Resource<Server>,
-        name: String,
-    ) -> wasmtime::Result<Option<Resource<Player>>> {
-        let server = self.require_server()?;
-
-        server
-            .get_player_by_name(&name)
-            .map(|player| self.add(player))
-            .transpose()
-    }
-
-    fn get_player_by_uuid(
-        &mut self,
-        _rep: Resource<Server>,
-        id: WitUuid,
-    ) -> wasmtime::Result<Option<Resource<Player>>> {
-        let uuid = WitUuid::from_wit(&id);
-
-        let server = self.require_server()?;
-
-        server
-            .get_player_by_uuid(uuid)
-            .map(|player| self.add(player))
-            .transpose()
-    }
-
-    fn get_all_worlds(
-        &mut self,
-        _rep: Resource<Server>,
-    ) -> wasmtime::Result<Vec<Resource<pumpkin::plugin::world::World>>> {
-        let server = self.require_server()?;
-
-        Ok(server
-            .worlds
-            .load()
-            .iter()
-            .map(|world| {
-                self.add(world.clone())
-                    .expect("failed to add world resource")
-            })
-            .collect())
-    }
-
-    fn get_world_by_name(
-        &mut self,
-        _rep: Resource<Server>,
-        name: String,
-    ) -> wasmtime::Result<Option<Resource<pumpkin::plugin::world::World>>> {
-        let server = self.require_server()?;
-
-        Ok(server
-            .get_world_by_name(&name)
-            .map(|world| self.add(world).expect("failed to add world resource")))
-    }
-
     fn get_players_in_world(
         &mut self,
         _rep: Resource<Server>,

@@ -77,7 +77,8 @@ impl Graph<'_> {
         }
         let def = &self.resolve.types[id];
         if let Kind::Type(Type::Id(inner)) = def.kind
-            && def.name == self.resolve.types[inner].name
+            && (def.name == self.resolve.types[inner].name
+                || def.owner != self.resolve.types[inner].owner)
         {
             return self.ty(Type::Id(inner));
         }

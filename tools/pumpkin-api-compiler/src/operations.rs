@@ -444,6 +444,14 @@ fn method(
         call.clone()
     };
     let result = match &op.result {
+        ty if ty.owned_handle().is_some() && op.execution == Execution::Sync => {
+            let add = match ty {
+                Value::List(_) => quote!(self.add_many(value)),
+                Value::Option(_) => quote!(value.map(|item| self.add(item)).transpose()),
+                _ => quote!(self.add(value)),
+            };
+            quote!(let value=#value; #add)
+        }
         ty if ty.owned_handle().is_some() => {
             let add = match ty {
                 Value::List(_) => quote!(accessor.with(|mut host| host.get().add_many(value))),
