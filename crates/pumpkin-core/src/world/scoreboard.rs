@@ -893,8 +893,8 @@ pub struct Team {
 }
 
 impl Team {
-    pub(crate) const ALLOW_FRIENDLY_FIRE: i8 = 0x01;
-    pub(crate) const SEE_FRIENDLY_INVISIBLES: i8 = 0x02;
+    pub const ALLOW_FRIENDLY_FIRE: i8 = 0x01;
+    pub const SEE_FRIENDLY_INVISIBLES: i8 = 0x02;
 
     #[must_use]
     pub const fn is_allow_friendly_fire(&self) -> bool {
@@ -1277,7 +1277,7 @@ impl BedrockScoreboard {
             .get(&(entity_s.clone(), obj_s.clone()))
             .copied()
             .unwrap_or(0);
-        let new_val = current + delta;
+        let new_val = current.wrapping_add(delta);
         self.update_score(player, &entity_s, &obj_s, new_val);
         new_val
     }

@@ -106,8 +106,13 @@ impl Value {
         match self {
             Self::Named(_) | Self::Imported { .. } => Some(quote!(#expr.into())),
             Self::Pair(a, b) => {
-                let left = a.convert(quote!(left));
-                let right = b.convert(quote!(right));
+                let left = a.transformed(quote!(left));
+                let right = b.transformed(quote!(right));
+                if left.is_none() && right.is_none() {
+                    return None;
+                }
+                let left = left.unwrap_or_else(|| quote!(left));
+                let right = right.unwrap_or_else(|| quote!(right));
                 Some(quote!({let (left,right)=#expr; (#left,#right)}))
             }
             Self::Str => Some(quote!(&#expr)),
@@ -277,7 +282,96 @@ pub(crate) fn append_functions(api: &Interface, mut wit: String) -> String {
     wit
 }
 
-fn conversions(def: &Definition, source: &syn::Path, module: &syn::Ident) -> TokenStream {
+fn owned_conversions(
+    api: &Interface,
+    def: &Definition,
+    host: &TokenStream,
+    guest: &TokenStream,
+) -> TokenStream {
+    let mut lift = TokenStream::new();
+    let mut lower = TokenStream::new();
+    let mut transferred = Vec::new();
+    let mut inputs = Vec::new();
+    let mut outputs = Vec::new();
+    for Field { name, ty, .. } in &def.fields {
+        let id = format_ident!("{name}");
+        let wire = format_ident!("{}", name.to_snake_case());
+        let owned = matches!(ty, Value::OwnedField { .. });
+        if def.variant {
+            let case = format_ident!("{}", name.to_upper_camel_case());
+            if *ty == Value::Unit {
+                inputs.push(quote!(Self::#case => #host::#id));
+                outputs.push(quote!(#host::#id => Self::#case));
+            } else {
+                let (take, add) = if owned {
+                    (quote!(state.take(item)?), quote!(state.add(item)?))
+                } else {
+                    let item = ty.convert(quote!(item));
+                    (item.clone(), item)
+                };
+                inputs.push(quote!(Self::#case(item) => #host::#id(#take)));
+                outputs.push(quote!(#host::#id(item) => Self::#case(#add)));
+            }
+        } else if owned {
+            // Take all fields before propagating errors. Roll back earlier allocations on failure.
+            let local = format_ident!("field_{id}");
+            lift.extend(quote!(let #local = state.take(self.#wire);));
+            lower.extend(quote! {
+                let #local = match state.add(value.#id) {
+                    Ok(handle) => handle,
+                    Err(error) => {
+                        #(state.discard(#transferred);)*
+                        return Err(error);
+                    }
+                };
+            });
+            inputs.push(quote!(#id: #local?));
+            outputs.push(quote!(#wire: #local));
+            transferred.push(local);
+        } else {
+            let take = ty.convert(quote!(self.#wire));
+            let add = ty.convert(quote!(value.#id));
+            inputs.push(quote!(#id:#take));
+            outputs.push(quote!(#wire:#add));
+        }
+    }
+    let (input, output) = if def.variant {
+        (
+            quote!(match self {#(#inputs),*}),
+            quote!(match value {#(#outputs),*}),
+        )
+    } else {
+        (quote!(#host {#(#inputs),*}), quote!(Self {#(#outputs),*}))
+    };
+    let used = |ty: &Value| ty.owned_aggregate() == Some(def.name.as_str());
+    let mut methods = TokenStream::new();
+    if api.operations.iter().any(|op| {
+        op.params
+            .iter()
+            .any(|p| matches!(p,Parameter::Guest(_,ty) if used(ty)))
+    }) {
+        methods.extend(quote! {
+            fn into_host(self,state:&mut PluginHostState)->wasmtime::Result<#host>{
+                #lift Ok(#input)
+            }
+        });
+    }
+    if api.operations.iter().any(|op| used(&op.result)) {
+        methods.extend(quote! {
+            fn from_host(state:&mut PluginHostState,value:#host)->wasmtime::Result<Self>{
+                #lower Ok(#output)
+            }
+        });
+    }
+    quote!(impl #guest {#methods})
+}
+
+fn conversions(
+    api: &Interface,
+    def: &Definition,
+    source: &syn::Path,
+    module: &syn::Ident,
+) -> TokenStream {
     let name = format_ident!("{}", def.name);
     let wire = format_ident!("{}", def.name.to_upper_camel_case());
     let host = quote!(#source::#name);
@@ -287,22 +381,7 @@ fn conversions(def: &Definition, source: &syn::Path, module: &syn::Ident) -> Tok
         .iter()
         .any(|f| matches!(f.ty, Value::OwnedField { .. }))
     {
-        let fields = def.fields.iter().map(|f| {
-            let id = format_ident!("{}", f.name);
-            let value = if matches!(f.ty, Value::OwnedField { .. }) {
-                quote!(state.take(self.#id)?)
-            } else {
-                f.ty.convert(quote!(self.#id))
-            };
-            quote!(#id:#value)
-        });
-        return quote! {
-            impl #guest {
-                fn into_host(self,state:&mut PluginHostState)->wasmtime::Result<#host>{
-                    Ok(#host{#(#fields),*})
-                }
-            }
-        };
+        return owned_conversions(api, def, &host, &guest);
     }
     let mut output = TokenStream::new();
     for (from, to, to_guest) in [(&host, &guest, true), (&guest, &host, false)] {
@@ -417,8 +496,13 @@ fn method(
                             _ => quote!(state.take(#id)),
                         };
                         let take = with_state(op.execution, take);
-                        prepare.extend(quote!(let #id = #take?;));
-                        quote!(#id)
+                        if op.execution == Execution::Sync {
+                            prepare.extend(quote!(let #id = #take;));
+                            quote!(#id?)
+                        } else {
+                            prepare.extend(quote!(let #id = #take?;));
+                            quote!(#id)
+                        }
                     }
                     Value::Resource { borrowed, .. } if mapped.is_some() => {
                         let owner = mapped.ok_or("missing resource wrapper")?;
@@ -434,6 +518,16 @@ fn method(
                         let element = inner.rust(module);
                         prepare.extend(quote!(let #id = #element::into_host_list(self,#id)?;));
                         quote!(#id)
+                    }
+                    Value::OwnedRecord(_) if op.execution == Execution::Sync => {
+                        prepare.extend(quote!(let #id = #id.into_host(self);));
+                        quote!(#id?)
+                    }
+                    Value::Option(inner) if matches!(**inner, Value::OwnedRecord(_)) => {
+                        prepare.extend(
+                            quote!(let #id = #id.map(|item|item.into_host(self)).transpose();),
+                        );
+                        quote!(#id?)
                     }
                     Value::OwnedRecord(_) | Value::Mapped { .. } => {
                         prepare.extend(
@@ -522,13 +616,13 @@ fn method(
         {
             quote!(let value=#value;value.map(|item|self.add(item.0)).transpose())
         }
-        Value::Mapped { .. } if op.execution == Execution::Sync => {
+        Value::Mapped { .. } | Value::OwnedRecord(_) if op.execution == Execution::Sync => {
             quote! {let value=#value; #ty::from_host(self,value)}
         }
-        Value::Mapped { .. } => {
+        Value::Mapped { .. } | Value::OwnedRecord(_) => {
             quote! {let value=#value; accessor.with(|mut host| #ty::from_host(host.get(),value))}
         }
-        Value::Option(inner) if matches!(**inner, Value::Mapped { .. }) => {
+        Value::Option(inner) if matches!(**inner, Value::Mapped { .. } | Value::OwnedRecord(_)) => {
             let ty = inner.rust(module);
             if op.execution == Execution::Sync {
                 quote! {let value=#value; value.map(|item|#ty::from_host(self,item)).transpose()}
@@ -559,7 +653,7 @@ pub fn host(api: &Interface) -> Result<TokenStream, String> {
     let source = syn::parse_str::<syn::Path>(&api.module).map_err(|e| e.to_string())?;
     let mut code = TokenStream::new();
     for def in &api.types {
-        code.extend(conversions(def, &source, &module));
+        code.extend(conversions(api, def, &source, &module));
     }
     for resource in std::iter::once(None).chain(api.resources.iter().map(Some)) {
         let label = resource

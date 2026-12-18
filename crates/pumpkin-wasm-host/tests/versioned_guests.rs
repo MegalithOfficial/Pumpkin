@@ -557,3 +557,181 @@ async fn player_storage_excludes_equipment_and_cursor() -> wasmtime::Result<()> 
     assert!(inv.get_off_hand().is_none() && inv.get_cursor_item().is_some());
     Ok(())
 }
+
+#[tokio::test]
+async fn scoreboard_transfers_clean_up_failed_arguments_and_results() -> wasmtime::Result<()> {
+    use pumpkin_data::dimension::Dimension;
+    use pumpkin_wasm_host::{
+        pumpkin::plugin::{
+            common::NamedColor,
+            scoreboard::{
+                CollisionRule, HostScoreboard, NametagVisibility, NumberFormat, RenderType,
+                Scoreboard, TeamSettings,
+            },
+            text::HostTextComponent,
+        },
+        state::ScoreboardProvider,
+    };
+
+    let (_dir, server) = test_server().await?;
+    let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
+    let mut state = PluginHostState::new();
+    let board = state.add::<Scoreboard>(ScoreboardProvider::World(world))?;
+    let borrow = || Resource::new_borrow(board.rep());
+    let fixed = state.text("fixed".into())?;
+    assert!(
+        HostScoreboard::add_objective(
+            &mut state,
+            borrow(),
+            "score".into(),
+            Resource::new_own(u32::MAX),
+            RenderType::Integer,
+            Some(NumberFormat::Fixed(fixed))
+        )
+        .is_err()
+    );
+    assert_eq!(state.resource_table.len(), 1);
+
+    let settings = |state: &mut PluginHostState, prefix| -> wasmtime::Result<_> {
+        Ok(TeamSettings {
+            display_name: state.text("Team".into())?,
+            friendly_fire: false,
+            see_friendly_invisibles: true,
+            nametag_visibility: NametagVisibility::Always,
+            collision_rule: CollisionRule::Never,
+            color: NamedColor::Red,
+            prefix,
+            suffix: state.text("!".into())?,
+        })
+    };
+    let invalid = settings(&mut state, Resource::new_own(u32::MAX))?;
+    assert!(HostScoreboard::create_team(&mut state, borrow(), "red".into(), invalid).is_err());
+    assert_eq!(state.resource_table.len(), 1);
+    let prefix = state.text("prefix".into())?;
+    let valid = settings(&mut state, prefix)?;
+    HostScoreboard::create_team(&mut state, borrow(), "red".into(), valid)?;
+    assert_eq!(state.resource_table.len(), 1);
+    // Retain one of the three free slots so only the final allocation fails.
+    let retained = state.text("retained".into())?;
+    state.resource_table.set_max_capacity(4);
+    assert!(HostScoreboard::get_team(&mut state, borrow(), "red".into()).is_err());
+    HostTextComponent::drop(&mut state, retained)?;
+    HostScoreboard::drop(&mut state, board)?;
+    assert!(state.resource_table.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn scoreboard_updates_preserve_criteria_and_membership() -> wasmtime::Result<()> {
+    use pumpkin_core::world::scoreboard::{NoTarget, ScoreboardObjective};
+    use pumpkin_data::dimension::Dimension;
+    use pumpkin_plugin_host::scoreboard::{
+        CollisionRule, NametagVisibility, NumberFormat, RenderType, Scoreboard, ScoreboardProvider,
+        TeamSettings,
+    };
+    use pumpkin_util::text::{TextComponent, color::NamedColor};
+    let (_dir, server) = test_server().await?;
+    let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
+    let sb = Scoreboard(ScoreboardProvider::World(world.clone()));
+    world
+        .scoreboard
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .add_objective(
+            &NoTarget,
+            ScoreboardObjective::new(
+                "vote",
+                TextComponent::text("Vote"),
+                pumpkin_protocol::java::client::play::RenderType::Integer,
+                None,
+                "trigger",
+            ),
+        );
+    sb.update_score("alex".into(), "vote".into(), 7, None);
+    sb.update_objective(
+        "vote".into(),
+        TextComponent::text("Votes"),
+        RenderType::Integer,
+        Some(NumberFormat::Blank),
+    );
+    assert_eq!(sb.get_score("alex", "vote"), Some(7));
+    assert_eq!(
+        world
+            .scoreboard
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get_objective("vote")
+            .ok_or_else(|| wasmtime::Error::msg("missing vote objective"))?
+            .criterion,
+        "trigger"
+    );
+    let settings = TeamSettings {
+        display_name: TextComponent::text("Red"),
+        friendly_fire: true,
+        see_friendly_invisibles: false,
+        nametag_visibility: NametagVisibility::Always,
+        collision_rule: CollisionRule::Never,
+        color: NamedColor::Red,
+        prefix: TextComponent::text(""),
+        suffix: TextComponent::text(""),
+    };
+    sb.create_team("red".into(), settings)
+        .map_err(wasmtime::Error::msg)?;
+    sb.add_player_to_team("red", "alex".into());
+    let mut updated = sb
+        .get_team("red")
+        .ok_or_else(|| wasmtime::Error::msg("missing red team"))?;
+    updated.friendly_fire = false;
+    sb.update_team("red".into(), updated);
+    assert!(
+        !sb.get_team("red")
+            .ok_or_else(|| wasmtime::Error::msg("missing red team"))?
+            .friendly_fire
+    );
+    assert_eq!(sb.get_team_players("red"), ["alex"]);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn private_scoreboard_reads_do_not_replace_the_active_board() -> wasmtime::Result<()> {
+    use pumpkin_data::dimension::Dimension;
+    use pumpkin_plugin_host::scoreboard::{BedrockScoreboard, Scoreboard, ScoreboardProvider};
+    use pumpkin_util::{GameMode, math::vector3::Vector3};
+    let (_dir, server) = test_server().await?;
+    let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
+    let player = server
+        .spawn_simulated_player(
+            &world,
+            "Private",
+            Vector3::new(0., 64., 0.),
+            GameMode::Survival,
+        )
+        .await
+        .map_err(wasmtime::Error::msg)?;
+    let java = Scoreboard(ScoreboardProvider::Player(player.player().clone()));
+    let bedrock = BedrockScoreboard(player.player().clone());
+    assert!(java.get_objectives().is_empty() && bedrock.get_objectives().is_empty());
+    assert!(
+        player
+            .player()
+            .custom_scoreboard
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_none()
+    );
+    bedrock
+        .update_score("entry", "score", i32::MAX)
+        .map_err(wasmtime::Error::msg)?;
+    assert_eq!(
+        bedrock
+            .add_score("entry".into(), "score".into(), 1)
+            .map_err(wasmtime::Error::msg)?,
+        i32::MIN
+    );
+    assert_eq!(java.get_score("entry", "score"), None);
+    assert_eq!(
+        bedrock.get_score("entry".into(), "score".into()),
+        Some(i32::MIN)
+    );
+    Ok(())
+}

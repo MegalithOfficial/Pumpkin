@@ -20,6 +20,7 @@ pub mod permission;
 pub mod players;
 pub mod recipe;
 pub mod scheduler;
+pub mod scoreboard;
 pub mod server_control;
 pub mod server_status;
 pub mod text;

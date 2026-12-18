@@ -274,7 +274,7 @@ fn shared_types_resolve_across_modules_in_any_order() {
 }
 
 #[test]
-fn owned_fields_require_one_direct_transfer_before_await() {
+fn owned_fields_transfer_before_await_and_reject_unsupported_nesting() {
     let declaration = r#"
         #[api(resource = "cache")] pub type Entry = Internal;
         #[api] pub struct Request { pub entry: self::Entry, pub keys: Vec<(String,u32)> }
@@ -300,14 +300,33 @@ fn owned_fields_require_one_direct_transfer_before_await() {
     for invalid in [
         "#[api] pub async fn bad(a: Request,b: Request) {}",
         "#[api] pub async fn bad(a: Vec<Request>) {}",
-        "#[api] pub async fn bad() -> Option<Request> { None }",
-        "#[api] pub struct Bad { pub first: Entry, pub second: Entry }",
+        "#[api] pub async fn bad() -> Vec<Request> { vec![] }",
+        "#[api] pub struct Bad { pub entries: Vec<Entry> }",
     ] {
         assert!(
             discover("lookup", &format!("{declaration}{invalid}")).is_err(),
             "{invalid}"
         );
     }
+}
+
+#[test]
+fn owned_aggregates_generate_only_the_required_conversions() {
+    let api = discover(
+        "lookup",
+        r#"
+        #[api(resource = "cache")] pub type Entry = Internal;
+        #[api] pub enum Filter { All, Only(Entry) }
+        #[api] pub struct Hit { pub key: Entry, pub value: Entry }
+        #[api] pub async fn lookup(filter:Filter) -> Option<Hit> { None }
+    "#,
+    )
+    .unwrap();
+    let host = operations::host(&api).unwrap().to_string();
+    assert_eq!(host.matches("fn into_host").count(), 1);
+    assert_eq!(host.matches("fn from_host").count(), 1);
+    assert!(host.contains("state . discard (field_key)"));
+    assert!(host.contains("Hit :: from_host"));
 }
 
 #[test]

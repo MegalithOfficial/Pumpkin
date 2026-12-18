@@ -302,6 +302,16 @@ struct Resolver<'a> {
 }
 
 impl Value {
+    pub(crate) fn owned_aggregate(&self) -> Option<&str> {
+        match self {
+            Self::OwnedRecord(name) => Some(name),
+            Self::Option(inner) if matches!(**inner, Self::OwnedRecord(_)) => {
+                inner.owned_aggregate()
+            }
+            _ => None,
+        }
+    }
+
     pub(crate) fn owned_handle(&self) -> Option<(&String, &String)> {
         let element = match self {
             Self::List(t) => match t.as_ref() {
@@ -372,9 +382,7 @@ impl Value {
 
     fn check_output(&self, execution: Execution) -> Result<(), String> {
         match self {
-            Self::OwnedRecord(_) => {
-                Err("returning an owned record requires an explicit adapter".into())
-            }
+            Self::OwnedRecord(_) => Ok(()),
             Self::Result(ok, err) if matches!(**ok, Self::OwnedField { .. }) => {
                 if **err != Self::Unit {
                     err.data()?;
@@ -688,6 +696,7 @@ impl Resolver<'_> {
             return Err("mapped resources require an async or blocking shared receiver".into());
         }
         let mut owned = false;
+        let mut sync_aggregate = false;
         for param in &params {
             if let Parameter::Guest(name, ty) = param {
                 if (shared || execution == Execution::Sync) && ty.owned_handle().is_some() {
@@ -700,6 +709,9 @@ impl Resolver<'_> {
                     continue;
                 }
                 match ty {
+                    ty if execution == Execution::Sync && ty.owned_aggregate().is_some() => {
+                        sync_aggregate = true;
+                    }
                     Value::List(inner) if matches!(**inner, Value::Mapped { .. }) => {
                         if execution != Execution::Sync || receiver.is_some() || owned {
                             return Err(format!(
@@ -747,6 +759,20 @@ impl Resolver<'_> {
                     _ => ty.data().map_err(|e| format!("{name}: {e}"))?,
                 }
             }
+        }
+        if sync_aggregate
+            && params.iter().any(|param| match param {
+                Parameter::Guest(
+                    _,
+                    Value::Resource {
+                        borrowed: false, ..
+                    },
+                ) => true,
+                Parameter::Guest(_, Value::List(inner)) => matches!(**inner, Value::Mapped { .. }),
+                _ => false,
+            })
+        {
+            return Err("mixed resource conversions require a cleanup adapter".into());
         }
         if kind == Kind::Constructor
             && (execution != Execution::Sync
@@ -1023,19 +1049,25 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
             ));
         }
     }
-    // A record with a transferred field must be lifted before the async call.
+    // Mark aggregates that transfer resource handles before resolving signatures.
     for item in items {
-        if let Item::Struct(s) = item
-            && resolver
-                .values
-                .contains_key(&format!("{module}::{}", s.ident))
-        {
-            for field in &s.fields {
-                if let Type::Named { path, .. } = resolver.names.lower(&field.ty)?
-                    && resolver.handles.contains_key(&path)
-                {
-                    resolver.owned_records.insert(s.ident.to_string());
-                }
+        let (ident, fields): (_, Vec<_>) = match item {
+            Item::Struct(s) => (&s.ident, s.fields.iter().collect()),
+            Item::Enum(e) => (
+                &e.ident,
+                e.variants.iter().flat_map(|v| &v.fields).collect(),
+            ),
+            _ => continue,
+        };
+        if !resolver.values.contains_key(&format!("{module}::{ident}")) {
+            continue;
+        }
+        for field in fields {
+            if let Type::Named { path, .. } = resolver.names.lower(&field.ty)?
+                && resolver.handles.contains_key(&path)
+            {
+                resolver.owned_records.insert(ident.to_string());
+                break;
             }
         }
     }
@@ -1191,16 +1223,11 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
     }
     let mut handles = BTreeSet::new();
     for def in &types {
-        let mut owned = false;
         for Field { name, ty, .. } in &def.fields {
             if def.variant && *ty == Value::Unit {
                 continue;
             }
             if let Value::OwnedField { module, name } = ty {
-                if def.variant || owned {
-                    return Err(format!("{}: expected one owned record field", def.name));
-                }
-                owned = true;
                 handles.insert((module.clone(), name.clone()));
                 continue;
             }

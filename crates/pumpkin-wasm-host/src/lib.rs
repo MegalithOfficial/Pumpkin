@@ -56,7 +56,6 @@ pub mod player;
 pub mod plugin;
 mod runtime;
 pub mod scheduler;
-pub mod scoreboard;
 pub mod server;
 pub mod signature;
 pub mod state;

@@ -11,7 +11,7 @@ use wasmtime_wasi_http::{
 };
 
 use crate::plugin::WasmPlugin;
-use pumpkin_core::{entity::player::Player, server::Server, world::World};
+use pumpkin_core::server::Server;
 use pumpkin_plugin_host::HostContext;
 
 pub struct WasmCommand {
@@ -97,13 +97,8 @@ impl WasmCommandNode {
     }
 }
 
-#[derive(Clone)]
-pub enum ScoreboardProvider {
-    World(Arc<World>),
-    Player(Arc<Player>),
-}
-
 pub use pumpkin_plugin_host::inventory::InventoryProvider;
+pub use pumpkin_plugin_host::scoreboard::ScoreboardProvider;
 
 #[derive(Clone)]
 pub struct ContainerBlockEntity {
