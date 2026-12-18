@@ -45,8 +45,8 @@ pub mod events;
 pub mod forms;
 pub mod gametest;
 pub mod generated_packets;
-pub mod gui;
-pub mod inventory;
+#[cfg(test)]
+mod gui;
 pub mod item_stack;
 pub mod java_dialogs;
 pub mod living_entity;

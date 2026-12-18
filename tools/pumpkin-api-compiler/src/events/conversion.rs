@@ -246,14 +246,6 @@ fn value_conversion(
             },
         ),
         Conversion::Option(inner)
-            if **inner == Conversion::Enum && field.ty == Wit::option(Wit::named("screen")) =>
-        {
-            (
-                quote!(#value.map(crate::gui::to_wit_screen)),
-                quote!(#input.map(crate::gui::from_wit_screen)),
-            )
-        }
-        Conversion::Option(inner)
             if **inner == Conversion::Enum
                 && field.ty == Wit::option(Wit::named("block-direction")) =>
         {
@@ -262,6 +254,10 @@ fn value_conversion(
                 quote!(#input.map(crate::mob::from_wit_block_direction)),
             )
         }
+        Conversion::Option(inner) if **inner == Conversion::Enum => (
+            quote!(#value.map(Into::into)),
+            quote!(#input.map(Into::into)),
+        ),
         Conversion::Enum => {
             let Wit::Named(name) = &field.ty else {
                 return Err(format!("invalid enum {}", field.name));

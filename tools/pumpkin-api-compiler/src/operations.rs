@@ -342,6 +342,14 @@ fn conversions(def: &Definition, source: &syn::Path, module: &syn::Ident) -> Tok
     output
 }
 
+fn with_state(execution: Execution, body: TokenStream) -> TokenStream {
+    if execution == Execution::Sync {
+        quote!({ let state = &mut *self; #body })
+    } else {
+        quote!(accessor.with(|mut host| { let state = host.get(); #body }))
+    }
+}
+
 fn method(
     op: &Operation,
     module: &syn::Ident,
@@ -368,9 +376,9 @@ fn method(
                 quote!(self.get(&receiver)?.into())
             }
         } else if let Some(owner) = mapped {
-            // Clone the shared pointer before the future can suspend.
+            // Clone the shared provider before the future can suspend.
             borrow.extend(quote! {
-                let receiver: Arc<_> = accessor.get_res(&receiver)?;
+                let receiver = accessor.get_res(&receiver)?;
                 let receiver = #owner(receiver);
             });
             quote!(&receiver)
@@ -397,28 +405,19 @@ fn method(
                 let rust = ty.rust(module);
                 params.push(quote!(#id:#rust));
                 args.push(match ty {
-                    ty if ty.owned_handle().is_some() && op.execution == Execution::Sync => {
-                        let take = match ty {
-                            Value::List(_) => quote!(self.take_many(#id)?),
-                            Value::Option(_) => {
-                                quote!(#id.map(|item| self.take(item)).transpose()?)
-                            }
-                            _ => quote!(self.take(#id)?),
-                        };
-                        prepare.extend(quote!(let #id = #take;));
-                        quote!(#id)
-                    }
                     ty if ty.owned_handle().is_some() => {
                         let take = match ty {
-                            Value::List(_) => {
-                                quote!(accessor.with(|mut host|host.get().take_many(#id))?)
+                            Value::List(inner) if matches!(**inner, Value::Option(_)) => {
+                                quote!(state.take_optional_many(#id))
                             }
+                            Value::List(_) => quote!(state.take_many(#id)),
                             Value::Option(_) => {
-                                quote!(#id.map(|item|accessor.take_res(item)).transpose()?)
+                                quote!(#id.map(|item| state.take(item)).transpose())
                             }
-                            _ => quote!(accessor.take_res(#id)?),
+                            _ => quote!(state.take(#id)),
                         };
-                        prepare.extend(quote!(let #id = #take;));
+                        let take = with_state(op.execution, take);
+                        prepare.extend(quote!(let #id = #take?;));
                         quote!(#id)
                     }
                     Value::Resource { borrowed, .. } if mapped.is_some() => {
@@ -499,20 +498,16 @@ fn method(
                 Err(error)=>Ok(Err(#error)),
             })
         }
-        ty if ty.owned_handle().is_some() && op.execution == Execution::Sync => {
-            let add = match ty {
-                Value::List(_) => quote!(self.add_many(value)),
-                Value::Option(_) => quote!(value.map(|item| self.add(item)).transpose()),
-                _ => quote!(self.add(value)),
-            };
-            quote!(let value=#value; #add)
-        }
         ty if ty.owned_handle().is_some() => {
             let add = match ty {
-                Value::List(_) => quote!(accessor.with(|mut host| host.get().add_many(value))),
-                Value::Option(_) => quote!(value.map(|item| accessor.add_res(item)).transpose()),
-                _ => quote!(accessor.add_res(value)),
+                Value::List(inner) if matches!(**inner, Value::Option(_)) => {
+                    quote!(state.add_optional_many(value))
+                }
+                Value::List(_) => quote!(state.add_many(value)),
+                Value::Option(_) => quote!(value.map(|item| state.add(item)).transpose()),
+                _ => quote!(state.add(value)),
             };
+            let add = with_state(op.execution, add);
             quote!(let value=#value; #add)
         }
         Value::Resource { name, .. }

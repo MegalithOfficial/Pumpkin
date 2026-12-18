@@ -304,7 +304,11 @@ struct Resolver<'a> {
 impl Value {
     pub(crate) fn owned_handle(&self) -> Option<(&String, &String)> {
         let element = match self {
-            Self::List(t) | Self::Option(t) => t.as_ref(),
+            Self::List(t) => match t.as_ref() {
+                Self::Option(inner) => inner.as_ref(),
+                other => other,
+            },
+            Self::Option(t) => t.as_ref(),
             _ => self,
         };
         if let Self::OwnedField { module, name } = element {

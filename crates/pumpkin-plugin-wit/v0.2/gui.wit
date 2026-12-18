@@ -1,40 +1,35 @@
+// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
 @since(version = 0.1.0)
 interface gui {
-    use text.{text-component};
-    use common.{click-type};
-    use item-stack.{item-stack};
     use screens.{screen};
     use inventory.{inventory};
+    use item-stack.{item-stack};
+    use text.{text-component};
 
     resource gui {
-        constructor(%type: screen, title: text-component);
-        /// Returns the underlying inventory handle for this GUI.
+        /// Creates an empty screen. Players may take and place items by default.
+        constructor(screen: screen, title: text-component);
+        /// Returns a live inventory view that can outlive this GUI handle.
         get-inventory: async func() -> inventory;
+        /// Consumes the stack and replaces the slot if it exists.
         set-item: async func(slot: u32, item: item-stack);
+        /// Copies a stack, returning none for an empty or out-of-range slot.
         get-item: async func(slot: u32) -> option<item-stack>;
-        
-        /// Returns the type of this GUI.
+        /// Returns the screen layout chosen at construction.
         get-type: async func() -> screen;
-        
-        /// Returns the title of this GUI.
+        /// Returns a copy of the title.
         get-title: async func() -> text-component;
-        
-        /// Returns the number of slots in this GUI.
+        /// Returns the number of GUI slots, excluding the player's inventory.
         get-size: async func() -> u32;
-        
-        /// Clears all items from the GUI.
+        /// Empties the GUI and all live views of its inventory.
         clear-items: async func();
-
-        /// Sets whether players can grab items out of the inventory.
+        /// Controls whether players may take items from this GUI.
         set-allow-grab-items: async func(allow: bool);
-
-        /// Returns whether players can grab items out of the inventory.
+        /// Returns whether players may take items.
         get-allow-grab-items: async func() -> bool;
-
-        /// Sets whether players can put items into the inventory from their own.
+        /// Controls whether players may place items into this GUI.
         set-allow-put-items: async func(allow: bool);
-
-        /// Returns whether players can put items into the inventory from their own.
+        /// Returns whether players may place items.
         get-allow-put-items: async func() -> bool;
     }
 }

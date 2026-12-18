@@ -326,33 +326,37 @@ pub(super) const fn from_wasm_entity_interaction_action(
     }
 }
 
-pub(super) const fn to_wasm_click_type(click_type: ClickType) -> pumpkin::plugin::gui::ClickType {
+pub(super) const fn to_wasm_click_type(
+    click_type: ClickType,
+) -> pumpkin::plugin::common::ClickType {
     match click_type {
-        ClickType::Left => pumpkin::plugin::gui::ClickType::Left,
-        ClickType::Right => pumpkin::plugin::gui::ClickType::Right,
-        ClickType::ShiftLeft => pumpkin::plugin::gui::ClickType::ShiftLeft,
-        ClickType::ShiftRight => pumpkin::plugin::gui::ClickType::ShiftRight,
-        ClickType::Middle => pumpkin::plugin::gui::ClickType::Middle,
-        ClickType::Drop => pumpkin::plugin::gui::ClickType::Drop,
-        ClickType::ControlDrop => pumpkin::plugin::gui::ClickType::ControlDrop,
-        ClickType::DoubleClick => pumpkin::plugin::gui::ClickType::DoubleClick,
-        ClickType::NumberKey(_) => pumpkin::plugin::gui::ClickType::NumberKey,
-        ClickType::Unknown => pumpkin::plugin::gui::ClickType::Unknown,
+        ClickType::Left => pumpkin::plugin::common::ClickType::Left,
+        ClickType::Right => pumpkin::plugin::common::ClickType::Right,
+        ClickType::ShiftLeft => pumpkin::plugin::common::ClickType::ShiftLeft,
+        ClickType::ShiftRight => pumpkin::plugin::common::ClickType::ShiftRight,
+        ClickType::Middle => pumpkin::plugin::common::ClickType::Middle,
+        ClickType::Drop => pumpkin::plugin::common::ClickType::Drop,
+        ClickType::ControlDrop => pumpkin::plugin::common::ClickType::ControlDrop,
+        ClickType::DoubleClick => pumpkin::plugin::common::ClickType::DoubleClick,
+        ClickType::NumberKey(_) => pumpkin::plugin::common::ClickType::NumberKey,
+        ClickType::Unknown => pumpkin::plugin::common::ClickType::Unknown,
     }
 }
 
-pub(super) const fn from_wasm_click_type(click_type: pumpkin::plugin::gui::ClickType) -> ClickType {
+pub(super) const fn from_wasm_click_type(
+    click_type: pumpkin::plugin::common::ClickType,
+) -> ClickType {
     match click_type {
-        pumpkin::plugin::gui::ClickType::Left => ClickType::Left,
-        pumpkin::plugin::gui::ClickType::Right => ClickType::Right,
-        pumpkin::plugin::gui::ClickType::ShiftLeft => ClickType::ShiftLeft,
-        pumpkin::plugin::gui::ClickType::ShiftRight => ClickType::ShiftRight,
-        pumpkin::plugin::gui::ClickType::Middle => ClickType::Middle,
-        pumpkin::plugin::gui::ClickType::Drop => ClickType::Drop,
-        pumpkin::plugin::gui::ClickType::ControlDrop => ClickType::ControlDrop,
-        pumpkin::plugin::gui::ClickType::DoubleClick => ClickType::DoubleClick,
-        pumpkin::plugin::gui::ClickType::NumberKey => ClickType::NumberKey(0), // Default to 0
-        pumpkin::plugin::gui::ClickType::Unknown => ClickType::Unknown,
+        pumpkin::plugin::common::ClickType::Left => ClickType::Left,
+        pumpkin::plugin::common::ClickType::Right => ClickType::Right,
+        pumpkin::plugin::common::ClickType::ShiftLeft => ClickType::ShiftLeft,
+        pumpkin::plugin::common::ClickType::ShiftRight => ClickType::ShiftRight,
+        pumpkin::plugin::common::ClickType::Middle => ClickType::Middle,
+        pumpkin::plugin::common::ClickType::Drop => ClickType::Drop,
+        pumpkin::plugin::common::ClickType::ControlDrop => ClickType::ControlDrop,
+        pumpkin::plugin::common::ClickType::DoubleClick => ClickType::DoubleClick,
+        pumpkin::plugin::common::ClickType::NumberKey => ClickType::NumberKey(0), // Default to 0
+        pumpkin::plugin::common::ClickType::Unknown => ClickType::Unknown,
     }
 }
 

@@ -15,8 +15,6 @@ world plugin {
 
     // --- Host-provided imports ---
 
-    /// Provides GUI creation and management.
-    import gui;
     /// Provides scoreboard management.
     import scoreboard;
     /// Provides global server information and player lookup.
@@ -43,8 +41,6 @@ world plugin {
     import player;
     /// Provides advancement definitions and progress types.
     import advancement;
-    /// Provides inventory manipulation and management.
-    import inventory;
     // Generated declarations
     /// Provides custom enchantment registration and management.
     import enchantments;

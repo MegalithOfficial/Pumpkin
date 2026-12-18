@@ -488,3 +488,72 @@ async fn invalid_display_block_ids_do_not_wrap() -> wasmtime::Result<()> {
     assert!(state.resource_table.is_empty());
     Ok(())
 }
+
+#[test]
+fn inventory_snapshot_rolls_back_across_empty_slots() -> wasmtime::Result<()> {
+    use pumpkin_core::plugin::api::gui::PluginInventory;
+    use pumpkin_data::{item::Item, item_stack::ItemStack};
+    use pumpkin_inventory::Inventory as _;
+    use pumpkin_wasm_host::{
+        pumpkin::plugin::inventory::{HostInventory, Inventory},
+        state::InventoryProvider,
+    };
+
+    let mut state = PluginHostState::new();
+    state.resource_table.set_max_capacity(2);
+    let slots = Arc::new(PluginInventory::new(3));
+    for slot in [0, 2] {
+        slots.set_stack(slot, ItemStack::new(1, &Item::STONE));
+    }
+    let handle = state.add::<Inventory>(InventoryProvider::Generic(slots))?;
+    assert!(
+        HostInventory::get_storage_contents(&mut state, Resource::new_borrow(handle.rep()))
+            .is_err()
+    );
+    HostInventory::drop(&mut state, handle)?;
+    assert!(state.resource_table.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn player_storage_excludes_equipment_and_cursor() -> wasmtime::Result<()> {
+    use pumpkin_data::{dimension::Dimension, item::Item, item_stack::ItemStack};
+    use pumpkin_plugin_host::inventory::PlayerInventory;
+    use pumpkin_util::{GameMode, math::vector3::Vector3};
+
+    let (_dir, server) = test_server().await?;
+    let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
+    let player = server
+        .spawn_simulated_player(
+            &world,
+            "Storage",
+            Vector3::new(0., 64., 0.),
+            GameMode::Survival,
+        )
+        .await
+        .map_err(wasmtime::Error::msg)?;
+    let inv = PlayerInventory(player.player().clone());
+    let stone = || {
+        Some(Arc::new(tokio::sync::Mutex::new(ItemStack::new(
+            1,
+            &Item::STONE,
+        ))))
+    };
+    inv.set_selected_slot(3);
+    inv.set_selected_slot(9);
+    inv.set_main_hand(stone()).await;
+    assert_eq!(inv.as_inventory().first_by_id("stone"), Some(3));
+    inv.set_helmet(stone()).await;
+    inv.set_armor_contents(vec![stone(), None, stone()]).await;
+    inv.set_off_hand(stone()).await;
+    inv.set_cursor_item(stone()).await;
+    inv.clear_main();
+    assert!(inv.get_main_hand().is_none());
+    assert!(inv.get_boots().is_some() && inv.get_chestplate().is_some());
+    assert!(inv.get_leggings().is_none() && inv.get_helmet().is_none());
+    assert!(inv.get_off_hand().is_some());
+    inv.clear_all().await;
+    assert!(inv.get_armor_contents().iter().all(Option::is_none));
+    assert!(inv.get_off_hand().is_none() && inv.get_cursor_item().is_some());
+    Ok(())
+}

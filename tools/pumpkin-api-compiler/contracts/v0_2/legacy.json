@@ -49,6 +49,8 @@
       "pumpkin:plugin/server/[method]ban-manager.ban-ip": "ban_ip"
     },
     "renames": {
+      "pumpkin:plugin/inventory/[method]inventory.get-all-items": "pumpkin:plugin/inventory/[method]inventory.get-storage-contents",
+      "pumpkin:plugin/inventory/[method]inventory.set-all-items": "pumpkin:plugin/inventory/[method]inventory.set-storage-contents",
       "pumpkin:plugin/server/[method]server.set-server-links": "pumpkin:plugin/server-control/broadcast-links",
       "pumpkin:plugin/server/[method]server.unload-world": "pumpkin:plugin/worlds/unload",
       "pumpkin:plugin/server/[method]server.get-players-in-world": "pumpkin:plugin/worlds/players",

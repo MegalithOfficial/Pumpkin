@@ -15,8 +15,6 @@ world plugin {
 
     // --- Host-provided imports ---
 
-    /// Provides GUI creation and management.
-    import gui;
     /// Provides scoreboard management.
     import scoreboard;
     /// Provides global server information and player lookup.
@@ -43,14 +41,14 @@ world plugin {
     import player;
     /// Provides advancement definitions and progress types.
     import advancement;
-    /// Provides inventory manipulation and management.
-    import inventory;
     import bans;
     import biome-registry;
     import boss-bar;
     import datapack;
     import display;
+    import gui;
     import i18n;
+    import inventory;
     import ipc;
     import item-stack;
     import logging;

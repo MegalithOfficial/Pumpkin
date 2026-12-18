@@ -176,4 +176,19 @@ mod tests {
         assert!(state.add_many::<TextComponent>(lines).is_err());
         assert!(state.resource_table.is_empty());
     }
+
+    #[test]
+    fn invalid_sparse_slot_consumes_owned_siblings() -> wasmtime::Result<()> {
+        let mut state = PluginHostState::new();
+        let first = HostItemStack::new(&mut state, "minecraft:stone".into(), 1)?;
+        let last = HostItemStack::new(&mut state, "minecraft:stone".into(), 1)?;
+        let invalid = Resource::new_own(u32::MAX);
+        assert!(
+            state
+                .take_optional_many(vec![Some(first), None, Some(invalid), Some(last)])
+                .is_err()
+        );
+        assert!(state.resource_table.is_empty());
+        Ok(())
+    }
 }

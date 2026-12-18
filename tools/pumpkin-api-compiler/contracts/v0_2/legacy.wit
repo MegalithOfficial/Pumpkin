@@ -452,6 +452,14 @@ interface server {
 
 interface item-stack { resource item-stack; }
 
+interface inventory {
+    use item-stack.{item-stack};
+    resource inventory {
+        get-all-items: func() -> list<option<item-stack>>;
+        set-all-items: async func(items: list<option<item-stack>>);
+    }
+}
+
 interface recipe {
     use item-stack.{item-stack};
 

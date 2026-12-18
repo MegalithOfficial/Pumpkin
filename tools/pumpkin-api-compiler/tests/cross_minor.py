@@ -74,7 +74,19 @@ pub fn round_trip(entries: Vec<Option<Entry>>) -> Vec<Option<Entry>> {
         let invalid = NbtTree { root: 1, tags: vec![] };
         assert!(ItemStack::from_nbt(&invalid).is_none());
         assert!(stack.set_raw_custom_data(invalid).await.is_err());
-        drop(stack);
+        use pumpkin_plugin_api::{Screen, host::gui::Gui};
+        let gui = Gui::new(Screen::Generic9x1, TextComponent::text("Storage"));
+        let inventory = gui.get_inventory().await;
+        inventory.set_storage_contents(vec![None, Some(stack), None]).await;
+        assert_eq!(gui.get_item(1).await.unwrap().get_count().await, 7);
+        let slots = inventory.get_storage_contents();
+        assert_eq!(slots.len(), 9);
+        assert!(slots[0].is_none() && slots[2].is_none());
+        gui.clear_items().await;
+        drop(gui);
+        assert!(inventory.is_empty());
+        inventory.set_storage_contents(slots).await;
+        assert_eq!(inventory.count_item("stone"), 7);
 """ if name != "forbiddenprobe" else ""
         if name == "midprobe":
             check = check.replace("id:", "stamp: 7, serial:")
