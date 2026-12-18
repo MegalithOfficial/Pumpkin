@@ -1,4 +1,4 @@
-use super::{AccessorExt, in_active_context, run_blocking};
+use super::{AccessorExt, run_blocking};
 use crate::RequireServer;
 
 use wasmtime::component::{Accessor, HasSelf, Resource};
@@ -15,41 +15,6 @@ use crate::state::PluginHostState;
 impl pumpkin::plugin::server::Host for PluginHostState {}
 
 impl pumpkin::plugin::server::HostServer for PluginHostState {
-    fn delete_message_by_signature(
-        &mut self,
-        _rep: Resource<Server>,
-        signature: Vec<u8>,
-    ) -> wasmtime::Result<()> {
-        let server = self.require_server()?;
-        let packet = pumpkin_protocol::java::client::play::CDeleteChat::from_signature(&signature);
-        server.broadcast_packet_all(&packet);
-        Ok(())
-    }
-
-    fn delete_message_by_id(
-        &mut self,
-        _rep: Resource<Server>,
-        signature_id: i32,
-    ) -> wasmtime::Result<()> {
-        let server = self.require_server()?;
-        let packet = pumpkin_protocol::java::client::play::CDeleteChat::from_cache_id(signature_id);
-        server.broadcast_packet_all(&packet);
-        Ok(())
-    }
-
-    fn broadcast_tab_list_header_footer(
-        &mut self,
-        _rep: Resource<Server>,
-        header: Resource<pumpkin::plugin::text::TextComponent>,
-        footer: Resource<pumpkin::plugin::text::TextComponent>,
-    ) -> wasmtime::Result<()> {
-        let header = self.take(header)?;
-        let footer = self.take(footer)?;
-        let server = self.require_server()?;
-        server.broadcast_tab_list_header_footer(&header, &footer);
-        Ok(())
-    }
-
     fn get_advancement(
         &mut self,
         _rep: Resource<Server>,
@@ -85,36 +50,6 @@ impl pumpkin::plugin::server::HostServer for PluginHostState {
 }
 
 impl pumpkin::plugin::server::HostServerWithStore<PluginHostState> for HasSelf<PluginHostState> {
-    async fn create_world(
-        accessor: &Accessor<PluginHostState, Self>,
-        rep: Resource<Server>,
-        name: String,
-        dimension: Dimension,
-    ) -> wasmtime::Result<Resource<pumpkin::plugin::world::World>> {
-        Self::create_world_with_seed(accessor, rep, name, dimension, None).await
-    }
-
-    async fn create_world_with_seed(
-        accessor: &Accessor<PluginHostState, Self>,
-        _rep: Resource<Server>,
-        name: String,
-        dimension: Dimension,
-        seed: Option<i64>,
-    ) -> wasmtime::Result<Resource<pumpkin::plugin::world::World>> {
-        let server = accessor.server()?;
-
-        let internal_dim = to_internal_dimension(dimension);
-        let world = run_blocking(accessor, move || {
-            server.try_create_world_with_seed(name, internal_dim, seed)
-        })
-        .await?
-        .map_err(wasmtime::Error::msg)?;
-
-        accessor
-            .add_res(world)
-            .map_err(|_| wasmtime::Error::msg("failed to add world resource"))
-    }
-
     async fn create_world_with_worker(
         accessor: &Accessor<PluginHostState, Self>,
         _rep: Resource<Server>,
@@ -126,7 +61,7 @@ impl pumpkin::plugin::server::HostServerWithStore<PluginHostState> for HasSelf<P
         phases: pumpkin::plugin::world::GeneratorPhases,
     ) -> wasmtime::Result<Result<Resource<pumpkin::plugin::world::World>, String>> {
         let server = accessor.server()?;
-        let internal_dim = to_internal_dimension(dimension);
+        let internal_dim = dimension.into();
         let cache_dir = accessor.with(|mut host| host.get().cache_dir.clone());
 
         let world = run_blocking(accessor, move || {
@@ -148,35 +83,6 @@ impl pumpkin::plugin::server::HostServerWithStore<PluginHostState> for HasSelf<P
                 .map_err(|_| wasmtime::Error::msg("failed to add world resource"))?)),
             Err(err) => Ok(Err(err)),
         }
-    }
-
-    async fn unload_world(
-        accessor: &Accessor<PluginHostState, Self>,
-        _rep: Resource<Server>,
-        name: String,
-    ) -> wasmtime::Result<Result<(), String>> {
-        let server = accessor.server()?;
-
-        in_active_context(accessor, server.unload_world(&name)).await
-    }
-
-    async fn broadcast_message(
-        accessor: &Accessor<PluginHostState, Self>,
-        _rep: Resource<Server>,
-        message: Resource<pumpkin::plugin::text::TextComponent>,
-        sender: Resource<pumpkin::plugin::text::TextComponent>,
-    ) -> wasmtime::Result<()> {
-        let (server, message, sender) = accessor.with(|mut host| -> wasmtime::Result<_> {
-            let state = host.get();
-            let server = state.require_server()?.clone();
-            let message = state.take(message)?;
-            let sender = state.take(sender)?;
-            Ok((server, message, sender))
-        })?;
-        run_blocking(accessor, move || {
-            server.broadcast_message(&message, &sender, 0, None);
-        })
-        .await
     }
 
     async fn execute_command(
@@ -206,10 +112,12 @@ impl pumpkin::plugin::server::HostServerWithStore<PluginHostState> for HasSelf<P
     }
 }
 
-const fn to_internal_dimension(dimension: Dimension) -> pumpkin_data::dimension::Dimension {
-    match dimension {
-        Dimension::Overworld => pumpkin_data::dimension::Dimension::OVERWORLD,
-        Dimension::Nether => pumpkin_data::dimension::Dimension::THE_NETHER,
-        Dimension::End => pumpkin_data::dimension::Dimension::THE_END,
+impl From<Dimension> for pumpkin_data::dimension::Dimension {
+    fn from(dimension: Dimension) -> Self {
+        match dimension {
+            Dimension::Overworld => Self::OVERWORLD,
+            Dimension::Nether => Self::THE_NETHER,
+            Dimension::End => Self::THE_END,
+        }
     }
 }

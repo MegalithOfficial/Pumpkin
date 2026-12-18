@@ -90,9 +90,10 @@ pub use wit::pumpkin::plugin::{
     entity_statuses as entity_statuses_wit,
     entity_types::EntityType,
     event as events_wit, game_events as game_events_wit, gui, i18n, inventory as inventory_wit,
-    ipc, item_stack, java_dialogs, java_packets, operators, particles, permission, player, players,
-    potions as potions_wit, recipe as recipe_wit, scoreboard, screens as screens_wit, server,
-    server_control, server_status, statistics as statistics_wit, uuid, whitelist, world, worlds,
+    ipc, item_stack, java_dialogs, java_packets, messages, operators, particles, permission,
+    player, players, potions as potions_wit, recipe as recipe_wit, scoreboard,
+    screens as screens_wit, server, server_control, server_status, statistics as statistics_wit,
+    uuid, whitelist, world, worlds,
 };
 
 // Convenience re-exports of commonly-used plugin types so plugin authors can

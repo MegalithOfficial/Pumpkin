@@ -160,6 +160,7 @@ interface common {
 interface %world { resource %world; }
 
 interface server {
+    use text.{text-component};
     use %world.{%world};
     use common.{game-mode};
     use recipe.{recipe-manager};
@@ -299,7 +300,20 @@ interface server {
         hard,
     }
 
+    enum dimension {
+        overworld,
+        nether,
+        end,
+    }
+
     resource server {
+        broadcast-message: async func(message: text-component, sender: text-component);
+        delete-message-by-signature: func(signature: list<u8>);
+        delete-message-by-id: func(signature-id: s32);
+        broadcast-tab-list-header-footer: func(header: text-component, footer: text-component);
+        create-world: async func(name: string, dimension: dimension) -> %world;
+        create-world-with-seed: async func(name: string, dimension: dimension, seed: option<s64>) -> %world;
+        unload-world: async func(name: string) -> result<_, string>;
         get-players-in-world: func(world-ref: %world) -> list<player>;
         get-player-count-in-world: func(world-ref: %world) -> u32;
         get-all-players: func() -> list<player>;

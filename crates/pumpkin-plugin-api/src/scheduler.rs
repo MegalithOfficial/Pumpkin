@@ -100,13 +100,12 @@ pub(crate) async fn dispatch(handler_id: u32, server: Server) {
 /// # Examples
 ///
 /// ```rust,ignore
-/// scheduler::schedule_delayed_task(20, |server| async move {
-///     server
-///         .broadcast_message(
-///             TextComponent::text("one second later"),
-///             TextComponent::text("Server"),
-///         )
-///         .await;
+/// scheduler::schedule_delayed_task(20, |_server| async move {
+///     pumpkin_plugin_api::messages::broadcast(
+///         &TextComponent::text("one second later"),
+///         &TextComponent::text("Server"),
+///     )
+///     .await;
 /// });
 /// ```
 pub fn schedule_delayed_task<F, Fut>(delay_ticks: u64, handler: F) -> u32
@@ -134,13 +133,12 @@ where
 /// # Examples
 ///
 /// ```rust,ignore
-/// let task = scheduler::schedule_repeating_task(20, 20 * 60, |server| async move {
-///     server
-///         .broadcast_message(
-///             TextComponent::text("another minute"),
-///             TextComponent::text("Server"),
-///         )
-///         .await;
+/// let task = scheduler::schedule_repeating_task(20, 20 * 60, |_server| async move {
+///     pumpkin_plugin_api::messages::broadcast(
+///         &TextComponent::text("another minute"),
+///         &TextComponent::text("Server"),
+///     )
+///     .await;
 /// });
 /// ```
 pub fn schedule_repeating_task<F, Fut>(delay_ticks: u64, period_ticks: u64, handler: F) -> u32

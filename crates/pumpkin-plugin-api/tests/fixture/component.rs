@@ -162,21 +162,19 @@ impl Plugin for Fixture {
             let _ = test.succeed_when(done);
         });
         let message = std::cell::Cell::new("fixture task ran".to_string());
-        schedule_delayed_task(20, move |server| async move {
-            server
-                .broadcast_message(
-                    TextComponent::text(&message.into_inner()),
-                    TextComponent::text("Server"),
-                )
-                .await;
+        schedule_delayed_task(20, move |_server| async move {
+            pumpkin_plugin_api::messages::broadcast(
+                &TextComponent::text(&message.into_inner()),
+                &TextComponent::text("Server"),
+            )
+            .await;
         });
-        schedule_repeating_task(20, 40, |server| async move {
-            server
-                .broadcast_message(
-                    TextComponent::text("fixture repeating task ran"),
-                    TextComponent::text("Server"),
-                )
-                .await;
+        schedule_repeating_task(20, 40, |_server| async move {
+            pumpkin_plugin_api::messages::broadcast(
+                &TextComponent::text("fixture repeating task ran"),
+                &TextComponent::text("Server"),
+            )
+            .await;
         });
         Ok(())
     }

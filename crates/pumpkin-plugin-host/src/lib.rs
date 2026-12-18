@@ -9,6 +9,7 @@ pub mod i18n;
 pub mod ipc;
 pub mod item_stack;
 pub mod logging;
+pub mod messages;
 pub mod operators;
 pub mod permission;
 pub mod players;

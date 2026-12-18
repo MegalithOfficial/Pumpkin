@@ -349,6 +349,12 @@ impl Value {
             Self::OwnedRecord(_) => {
                 Err("returning an owned record requires an explicit adapter".into())
             }
+            Self::Result(ok, err) if matches!(**ok, Self::OwnedField { .. }) => {
+                if **err != Self::Unit {
+                    err.data()?;
+                }
+                Ok(())
+            }
             Self::Mapped(_) if execution == Execution::Async => Ok(()),
             Self::Option(t) if matches!(**t, Self::Mapped(_) | Self::OwnedRecord(_)) => {
                 t.check_output(execution)
@@ -662,10 +668,10 @@ impl Resolver<'_> {
                         owned = true;
                     }
                     Value::BorrowedField { .. }
-                        if execution == Execution::Sync && receiver != Some(true) => {}
+                        if execution != Execution::Async && receiver != Some(true) => {}
                     Value::BorrowedField { .. } => {
                         return Err(format!(
-                            "{name}: borrowed imports require a synchronous call without a mutable receiver"
+                            "{name}: borrowed imports require a sync or blocking call without a mutable receiver"
                         ));
                     }
                     Value::Resource { borrowed: true, .. } if receiver == Some(true) => {
@@ -1149,6 +1155,9 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
         {
             let imported = match ty {
                 Value::BorrowedField { module, name } => Some((module, name)),
+                Value::Result(ok, _) if matches!(**ok, Value::OwnedField { .. }) => {
+                    ok.owned_handle()
+                }
                 _ => ty.owned_handle(),
             };
             if let Some((module, name)) = imported {

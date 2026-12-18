@@ -411,6 +411,10 @@ fn method(
                         );
                         quote!(#id)
                     }
+                    Value::BorrowedField { .. } if op.execution == Execution::Blocking => {
+                        prepare.extend(quote!(let #id=accessor.get_res(&#id)?;));
+                        quote!(&#id)
+                    }
                     Value::BorrowedField { .. } | Value::Resource { borrowed: true, .. } => {
                         quote!(self.get(&#id)?)
                     }
@@ -447,6 +451,18 @@ fn method(
         call.clone()
     };
     let result = match &op.result {
+        Value::Result(ok, err) if matches!(**ok, Value::OwnedField { .. }) => {
+            let add = if op.execution == Execution::Sync {
+                quote!(self.add(item))
+            } else {
+                quote!(accessor.add_res(item))
+            };
+            let error = err.convert(quote!(error));
+            quote!(match #value {
+                Ok(item)=>#add.map(Ok),
+                Err(error)=>Ok(Err(#error)),
+            })
+        }
         ty if ty.owned_handle().is_some() && op.execution == Execution::Sync => {
             let add = match ty {
                 Value::List(_) => quote!(self.add_many(value)),

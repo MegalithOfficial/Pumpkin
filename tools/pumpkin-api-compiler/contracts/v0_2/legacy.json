@@ -34,12 +34,19 @@
       }
     },
     "adapters": {
+      "pumpkin:plugin/server/[method]server.broadcast-message": "broadcast_message",
+      "pumpkin:plugin/server/[method]server.broadcast-tab-list-header-footer": "set_tab_list",
+      "pumpkin:plugin/server/[method]server.delete-message-by-signature": "delete_by_signature",
+      "pumpkin:plugin/server/[method]server.delete-message-by-id": "delete_by_id",
+      "pumpkin:plugin/server/[method]server.create-world": "create_world",
+      "pumpkin:plugin/server/[method]server.create-world-with-seed": "create_world_with_seed",
       "pumpkin:plugin/server/[method]server.get-players-in-world": "world_players",
       "pumpkin:plugin/server/[method]server.get-player-count-in-world": "world_player_count",
       "pumpkin:plugin/server/[method]ban-manager.ban-player": "ban_player",
       "pumpkin:plugin/server/[method]ban-manager.ban-ip": "ban_ip"
     },
     "renames": {
+      "pumpkin:plugin/server/[method]server.unload-world": "pumpkin:plugin/worlds/unload",
       "pumpkin:plugin/server/[method]server.get-players-in-world": "pumpkin:plugin/worlds/players",
       "pumpkin:plugin/server/[method]server.get-player-count-in-world": "pumpkin:plugin/worlds/player-count",
       "pumpkin:plugin/server/[method]server.get-all-players": "pumpkin:plugin/players/online",

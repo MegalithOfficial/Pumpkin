@@ -1,0 +1,15 @@
+// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+interface messages {
+    use text.{text-component};
+
+    /// Broadcasts a formatted message to all players. The sender is its display name.
+    /// The caller can reuse both text components after the call.
+    broadcast: async func(message: borrow<text-component>, sender: borrow<text-component>);
+
+    /// Replaces the player list header and footer for everyone currently connected.
+    set-tab-list: func(header: borrow<text-component>, footer: borrow<text-component>);
+
+    /// Asks all clients to delete a signed chat message. Supply the full 256-byte
+    /// signature. Cache indices are local to a single connection.
+    delete: func(signature: list<u8>) -> result<_, string>;
+}

@@ -1,14 +1,100 @@
 //! Semantic conversions for legacy guest operations.
 use crate::{
+    RequireServer,
     pumpkin::plugin::{
         bans::{BanOptions, HostWithStore},
         player::{BanIpOptions, BanPlayerOptions, Player},
+        server::Dimension,
+        text::TextComponent,
         uuid::Uuid,
         world::World,
+        worlds,
     },
+    run_blocking,
     state::PluginHostState,
 };
 use wasmtime::component::{Accessor, HasSelf, Resource};
+
+// The released signatures transfer both text handles, even on failure.
+fn take_texts(
+    state: &mut PluginHostState,
+    first: Resource<TextComponent>,
+    second: Resource<TextComponent>,
+) -> wasmtime::Result<(
+    pumpkin_util::text::TextComponent,
+    pumpkin_util::text::TextComponent,
+)> {
+    let first = state.take(first);
+    let second = state.take(second);
+    Ok((first?, second?))
+}
+
+pub(super) async fn broadcast_message(
+    accessor: &Accessor<PluginHostState, HasSelf<PluginHostState>>,
+    message: Resource<TextComponent>,
+    sender: Resource<TextComponent>,
+) -> wasmtime::Result<()> {
+    let (ctx, texts) = accessor.with(|mut host| {
+        let state = host.get();
+        (state.api_snapshot(), take_texts(state, message, sender))
+    });
+    let (message, sender) = texts?;
+    run_blocking(accessor, move || {
+        pumpkin_plugin_host::messages::broadcast(&ctx.context(), &message, &sender)
+    })
+    .await?
+    .map_err(wasmtime::Error::msg)
+}
+
+pub(super) fn set_tab_list(
+    state: &mut PluginHostState,
+    header: Resource<TextComponent>,
+    footer: Resource<TextComponent>,
+) -> wasmtime::Result<()> {
+    let (header, footer) = take_texts(state, header, footer)?;
+    pumpkin_plugin_host::messages::set_tab_list(&state.api_context(), &header, &footer)
+        .map_err(wasmtime::Error::msg)
+}
+
+pub(super) fn delete_by_signature(
+    state: &mut PluginHostState,
+    signature: Vec<u8>,
+) -> wasmtime::Result<()> {
+    crate::pumpkin::plugin::messages::Host::delete(state, signature)?.map_err(wasmtime::Error::msg)
+}
+
+// Only old guests can request a global broadcast of a connection-local ID.
+pub(super) fn delete_by_id(state: &PluginHostState, id: i32) -> wasmtime::Result<()> {
+    if !(0..i32::from(pumpkin_core::entity::player::MAX_CACHED_SIGNATURES)).contains(&id) {
+        wasmtime::bail!("Invalid message cache index");
+    }
+    state.require_server()?.broadcast_packet_all(
+        &pumpkin_protocol::java::client::play::CDeleteChat::from_cache_id(id),
+    );
+    Ok(())
+}
+
+// Both released constructors trapped on failure and returned an owned handle.
+pub(super) async fn create_world(
+    accessor: &Accessor<PluginHostState, HasSelf<PluginHostState>>,
+    name: String,
+    dimension: Dimension,
+) -> wasmtime::Result<Resource<World>> {
+    create_world_with_seed(accessor, name, dimension, None).await
+}
+
+pub(super) async fn create_world_with_seed(
+    accessor: &Accessor<PluginHostState, HasSelf<PluginHostState>>,
+    name: String,
+    dimension: Dimension,
+    seed: Option<i64>,
+) -> wasmtime::Result<Resource<World>> {
+    <HasSelf<PluginHostState> as worlds::HostWithStore<PluginHostState>>::open(
+        accessor, name, dimension, seed,
+    )
+    .await?
+    .map_err(wasmtime::Error::msg)
+}
 
 pub(super) async fn ban_player(
     accessor: &Accessor<PluginHostState, HasSelf<PluginHostState>>,
@@ -102,6 +188,16 @@ pub(super) fn world_player_count(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn invalid_first_text_does_not_leak_the_second() -> wasmtime::Result<()> {
+        let mut state = PluginHostState::new();
+        let second = state.add(pumpkin_util::text::TextComponent::text("footer"))?;
+        let missing = Resource::new_own(u32::MAX);
+        assert!(set_tab_list(&mut state, missing, second).is_err());
+        assert!(state.resource_table.is_empty());
+        Ok(())
+    }
+
     #[test]
     fn failed_conversion_consumes_the_owned_reason() -> wasmtime::Result<()> {
         let mut state = PluginHostState::new();

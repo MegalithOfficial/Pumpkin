@@ -33,3 +33,30 @@ pub fn players(world: &World) -> Vec<Player> {
 pub fn player_count(world: &World) -> u32 {
     world.players.load().len() as u32
 }
+
+#[api(import = "server", name = "dimension")]
+pub type Dimension = pumpkin_data::dimension::Dimension;
+
+/// Opens a world by storage name and dimension, creating it if necessary.
+///
+/// The seed only applies to new worlds. Reopening a loaded world returns
+/// another handle to the same instance. Invalid names and storage failures
+/// are reported to the caller.
+#[api(blocking)]
+pub fn open(
+    ctx: &HostContext<'_>,
+    name: String,
+    dimension: Dimension,
+    seed: Option<i64>,
+) -> HostResult<Result<World, String>> {
+    Ok(ctx
+        .require_server()?
+        .try_create_world_with_seed(name, dimension, seed))
+}
+
+/// Saves and unloads a world by name or dimension key. The primary world
+/// and worlds with online players cannot be unloaded.
+#[api]
+pub async fn unload(ctx: &HostContext<'_>, name: &str) -> HostResult<Result<(), String>> {
+    Ok(ctx.require_server()?.unload_world(name).await)
+}

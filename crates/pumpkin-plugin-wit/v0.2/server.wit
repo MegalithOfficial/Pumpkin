@@ -2,7 +2,6 @@
 interface server {
     use player.{player, server-link, known-server-link, server-link-label};
     use %world.{%world, generator-phases};
-    use text.{text-component};
     use advancement.{advancement-info};
 
     /// Represents the difficulty setting of a Minecraft server.
@@ -33,14 +32,6 @@ interface server {
     resource server {
         execute-command: async func(command: string, sender: command-sender);
 
-        /// Creates or loads a world by its name and dimension.
-        /// If a world with the given name already exists, it will be returned.
-        create-world: async func(name: string, dimension: dimension) -> %world;
-
-        /// Creates or loads a world by its name, dimension, and optional custom seed.
-        /// If a world with the given name already exists, it will be returned.
-        create-world-with-seed: async func(name: string, dimension: dimension, seed: option<s64>) -> %world;
-
         /// Opens or creates a world and attaches a hybrid worldgen worker before it generates chunks.
         /// A saved world supplies its vanilla noise settings and seed. An explicit seed overrides
         /// the saved one. Returns an error if the same world and dimension are already loaded.
@@ -53,22 +44,6 @@ interface server {
             config: list<u8>,
             phases: generator-phases,
         ) -> result<%world, string>;
-
-        /// Unloads and saves a world by its name or dimension.
-        /// Returns an error if the world cannot be found, is the primary/default world, or still has players inside.
-        unload-world: async func(name: string) -> result<_, string>;
-
-        /// Broadcasts a formatted chat message to all players.
-        broadcast-message: async func(message: text-component, sender: text-component);
-
-        /// Deletes a signed chat message from all players' chat windows using its 256-byte signature.
-        delete-message-by-signature: func(signature: list<u8>);
-
-        /// Deletes a signed chat message from all players' chat windows using its signature cache ID.
-        delete-message-by-id: func(signature-id: s32);
-
-        /// Broadcasts a tab list header and footer to all players.
-        broadcast-tab-list-header-footer: func(header: text-component, footer: text-component);
 
         /// Returns detailed information about an advancement by its ID (e.g., "minecraft:story/mine_stone" or "story/mine_stone").
         get-advancement: func(id: string) -> option<advancement-info>;

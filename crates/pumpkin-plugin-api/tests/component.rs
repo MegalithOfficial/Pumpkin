@@ -485,16 +485,14 @@ fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
             Ok((Some(Resource::<PlayerResource>::new_own(0)),))
         })
         .expect("fixture player");
-    let mut server = interface!("server", "server" => ServerResource);
-    server
+    interface!("server", "server" => ServerResource);
+    linker
+        .instance("pumpkin:plugin/messages@0.2.1")
+        .expect("messages")
         .func_wrap_concurrent(
-            "[method]server.broadcast-message",
+            "broadcast",
             |accessor: &Accessor<Arc<State>>,
-             (_server, message, _sender): (
-                Resource<ServerResource>,
-                Resource<TextResource>,
-                Resource<TextResource>,
-            )| {
+             (message, _sender): (Resource<TextResource>, Resource<TextResource>)| {
                 Box::pin(async move {
                     accessor.with(|mut store| {
                         let text = store

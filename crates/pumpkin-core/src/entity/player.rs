@@ -397,7 +397,8 @@ use super::living::{LivingEntity, prevents_equipment_drop};
 use super::mob::warden_spawn_tracker::WardenSpawnTracker;
 use super::{Entity, EntityBase, GearDamage, MoverType, NBTStorage, NBTStorageInit, RemovalReason};
 use pumpkin_data::potion::Effect;
-const MAX_CACHED_SIGNATURES: u8 = 128; // Vanilla: 128
+/// Number of signed chat messages addressable by cache index per connection.
+pub const MAX_CACHED_SIGNATURES: u8 = 128;
 const MAX_PREVIOUS_MESSAGES: u8 = 20; // Vanilla: 20
 /// Upper bound of Bedrock's `minecraft:player.level` attribute.
 const BEDROCK_MAX_LEVEL: i32 = 24_791;
