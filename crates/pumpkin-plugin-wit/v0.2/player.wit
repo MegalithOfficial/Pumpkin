@@ -1587,6 +1587,4 @@ interface player {
         kick: async func(options: bedrock-kick-options);
     }
 
-    /// Returns a list of all players in a specific world.
-    get-world-players: func(world-ref: %world) -> list<player>;
 }

@@ -1094,21 +1094,8 @@ const fn from_wasm_bedrock_disconnect_reason(
     }
 }
 
-impl pumpkin::plugin::player::Host for PluginHostState {
-    fn get_world_players(
-        &mut self,
-        world: Resource<pumpkin::plugin::world::World>,
-    ) -> wasmtime::Result<Vec<Resource<pumpkin::plugin::player::Player>>> {
-        let world = self.take(world)?;
+impl pumpkin::plugin::player::Host for PluginHostState {}
 
-        let mut players = Vec::new();
-        for player in world.players.load().iter() {
-            players.push(self.add(player.clone())?);
-        }
-
-        Ok(players)
-    }
-}
 use crate::events::from_wasm_hand;
 use pumpkin_inventory::Clearable;
 use pumpkin_inventory::Inventory;

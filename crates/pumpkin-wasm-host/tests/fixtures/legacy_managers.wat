@@ -26,12 +26,14 @@
     (export "[method]enchantment-manager.has-enchantment"
       (func async (param "self" (borrow $ench)) (param "id" string) (result bool)))))
   (alias export $enchantment "enchantment-manager" (type $enchantment))
-  (import "pumpkin:plugin/player@0.2.0" (instance $players
-    (export "player" (type (sub resource)))))
-  (alias export $players "player" (type $player))
   (import "pumpkin:plugin/world@0.2.0" (instance $worlds
-    (export "world" (type (sub resource)))))
+    (export "world" (type (sub resource)))
+    (export "is-block-in-tag" (func (param "block-name" string) (param "tag" string) (result bool)))))
   (alias export $worlds "world" (type $world))
+  (import "pumpkin:plugin/player@0.2.0" (instance $players
+    (export "player" (type $p (sub resource)))
+    (export "get-world-players" (func (param "world-ref" (own $world)) (result (list (own $p)))))))
+  (alias export $players "player" (type $player))
   (import "pumpkin:plugin/server@0.2.0" (instance $server
     (export "server" (type $s (sub resource)))
     (export "[method]server.get-recipe-manager"
@@ -67,10 +69,18 @@
     (export "[method]server.get-datapack-manager"
       (func (param "self" (borrow $s)) (result (own $manager))))))
   (alias export $server "server" (type $s))
-  (core module $data (memory (export "memory") 1) (data (i32.const 0) "vanilla"))
+  (core module $data (memory (export "memory") 1) (data (i32.const 0) "vanilla")
+    (data (i32.const 128) "oak_log#logs")
+    ;; The test world has no players, so the returned list needs no storage.
+    (func (export "realloc") (param i32 i32 i32 i32) (result i32)
+      local.get 3 if unreachable end i32.const 0))
   (core instance $data (instantiate $data))
   (core func $lookup (canon lower (func $server "[method]server.get-player-by-uuid")
     (memory (core memory $data "memory"))))
+  (core func $tag (canon lower (func $worlds "is-block-in-tag")
+    (memory (core memory $data "memory"))))
+  (core func $players (canon lower (func $players "get-world-players")
+    (memory (core memory $data "memory")) (realloc (core func $data "realloc"))))
   (core func $count-world (canon lower (func $server "[method]server.get-player-count-in-world")))
   (core func $count (canon lower (func $server "[method]server.get-player-count")))
   (core func $whitelisted (canon lower (func $server "[method]server.has-whitelist")))
@@ -99,6 +109,8 @@
   (core module $probe
     (import "" "memory" (memory 1))
     (import "" "lookup" (func $lookup (param i32 i64 i64 i32)))
+    (import "" "tag" (func $tag (param i32 i32 i32 i32) (result i32)))
+    (import "" "players" (func $players (param i32 i32)))
     (import "" "count-world" (func $count-world (param i32 i32) (result i32)))
     (import "" "count" (func $count (param i32) (result i32)))
     (import "" "whitelisted" (func $whitelisted (param i32) (result i32)))
@@ -120,7 +132,7 @@
     (import "" "enabled" (func $enabled (param i32 i32 i32) (result i32)))
     (import "" "drop" (func $drop (param i32)))
     (import "" "release" (func $release (param i32)))
-    (func (export "probe") (param i32 i32) (result i32) (local $manager i32)
+    (func (export "probe") (param i32 i32 i32) (result i32) (local $manager i32)
       local.get 0 call $get local.tee $manager
       i32.const 0 i32.const 7 call $enabled
       local.get $manager call $drop
@@ -128,6 +140,10 @@
       i32.const 8 i32.const 1 i32.store8
       local.get 0 i64.const 17 i64.const 31 i32.const 8 call $lookup
       i32.const 8 i32.load8_u i32.eqz i32.and
+      i32.const 128 i32.const 7 i32.const 135 i32.const 5 call $tag i32.and
+      i32.const 68 i32.const -1 i32.store
+      local.get 2 i32.const 64 call $players
+      i32.const 68 i32.load i32.eqz i32.and
       local.get 0 call $count i32.eqz i32.and
       local.get 0 local.get 1 call $count-world i32.eqz i32.and
       local.get 0 call $whitelisted i32.and
@@ -145,6 +161,7 @@
       local.get 0 call $release))
   (core instance $probe (instantiate $probe (with "" (instance
     (export "memory" (memory $data "memory")) (export "lookup" (func $lookup))
+    (export "tag" (func $tag)) (export "players" (func $players))
     (export "count-world" (func $count-world))
     (export "count" (func $count)) (export "whitelisted" (func $whitelisted))
     (export "recipe" (func $recipe)) (export "drop-recipe" (func $drop-recipe))
@@ -156,5 +173,6 @@
     (export "drop-list" (func $drop-list))
     (export "get" (func $get)) (export "enabled" (func $enabled))
     (export "drop" (func $drop)) (export "release" (func $release))))))
-  (func (export "probe") (param "server" (borrow $s)) (param "world" (own $world)) (result bool)
+  (func (export "probe") (param "server" (borrow $s)) (param "world" (own $world))
+    (param "players-world" (own $world)) (result bool)
     (canon lift (core func $probe "probe"))))

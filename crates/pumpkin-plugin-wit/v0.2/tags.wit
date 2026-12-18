@@ -1,0 +1,29 @@
+// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+interface tags {
+    /// Tests a block name against a tag such as `#minecraft:logs`.
+    /// Unknown blocks and tags return false.
+    contains-block: func(block-name: string, tag: string) -> bool;
+
+    /// Tests a numeric block ID without converting it to a registry name.
+    contains-block-id: func(block-id: u16, tag: string) -> bool;
+
+    /// Lists block registry keys in a tag. Unknown tags return an empty list.
+    blocks: func(tag: string) -> list<string>;
+
+    /// Lists numeric block IDs in a tag. Both the leading `#` and the
+    /// `minecraft:` namespace are optional for vanilla tags.
+    block-ids: func(tag: string) -> list<u16>;
+
+    /// Lists all tags containing a block. Unknown names return an empty list.
+    for-block: func(block-name: string) -> list<string>;
+
+    /// Tests an entity type against a registry tag. This does not inspect
+    /// scoreboard tags attached to individual entities.
+    contains-entity-type: func(entity-type-name: string, tag: string) -> bool;
+
+    /// Lists entity type registry keys in a tag. Unknown tags return an empty list.
+    entity-types: func(tag: string) -> list<string>;
+
+    /// Lists all tags containing an entity type, with or without the vanilla namespace.
+    for-entity-type: func(entity-type-name: string) -> list<string>;
+}

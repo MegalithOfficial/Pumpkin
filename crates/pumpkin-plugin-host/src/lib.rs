@@ -27,6 +27,7 @@ pub mod scheduler;
 pub mod scoreboard;
 pub mod server_control;
 pub mod server_status;
+pub mod tags;
 pub mod text;
 pub mod uuid;
 pub mod whitelist;

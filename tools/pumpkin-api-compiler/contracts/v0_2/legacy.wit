@@ -116,8 +116,12 @@ interface text {
 }
 
 interface player {
+    use %world.{%world};
     use text.{text-component};
     resource player;
+
+    /// Returns a list of all players in a specific world.
+    get-world-players: func(world-ref: %world) -> list<player>;
     /// Built-in known server link types displayed in the client Escape pause menu.
     enum known-server-link {
         bug-report,
@@ -183,7 +187,33 @@ interface common {
     }
 }
 
-interface %world { resource %world; }
+interface %world {
+    resource %world;
+
+    /// Returns whether the block with `block-name` (e.g. `"minecraft:diamond_ore"` or `"diamond_ore"`) belongs to `tag` (e.g. `"#c:ores"`, `"c:ores"`, or `"minecraft:mineable/pickaxe"`).
+    is-block-in-tag: func(block-name: string, tag: string) -> bool;
+
+    /// Returns whether the block with numerical `block-id` belongs to `tag`.
+    is-block-id-in-tag: func(block-id: u16, tag: string) -> bool;
+
+    /// Returns the registry keys of all blocks in `tag` (e.g. `"c:ores"` or `"minecraft:mineable/pickaxe"`).
+    get-blocks-in-tag: func(tag: string) -> list<string>;
+
+    /// Returns the numerical block IDs of all blocks in `tag`.
+    get-block-ids-in-tag: func(tag: string) -> list<u16>;
+
+    /// Returns all block tags that the block with `block-name` belongs to.
+    get-block-tags: func(block-name: string) -> list<string>;
+
+    /// Returns whether the entity type with `entity-type-name` (e.g. `"minecraft:skeleton"` or `"skeleton"`) belongs to `tag` (e.g. `"#minecraft:undead"` or `"minecraft:skeletons"`).
+    is-entity-type-in-tag: func(entity-type-name: string, tag: string) -> bool;
+
+    /// Returns the registry keys of all entity types in `tag`.
+    get-entity-types-in-tag: func(tag: string) -> list<string>;
+
+    /// Returns all entity type tags that `entity-type-name` belongs to.
+    get-entity-type-tags: func(entity-type-name: string) -> list<string>;
+}
 
 interface advancement {
     use text.{text-component};

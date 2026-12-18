@@ -266,12 +266,18 @@ mod tests {
         let borrow = || Resource::new_borrow(world.rep());
         assert!(worlds::Host::players(&mut state, borrow())?.is_empty());
         assert_eq!(worlds::Host::player_count(&mut state, borrow())?, 0);
+        let players_world = state.add::<World>(state.get(&world)?.clone())?;
         let mut store = Store::new(&engine, state);
         let guest = linker.instantiate_async(&mut store, &component).await?;
         let probe = guest
-            .get_typed_func::<(Resource<Server>, Resource<World>), (bool,)>(&mut store, "probe")?;
+            .get_typed_func::<(Resource<Server>, Resource<World>, Resource<World>), (bool,)>(
+                &mut store, "probe",
+            )?;
         let (enabled,) = probe
-            .call_async(&mut store, (Resource::new_borrow(handle.rep()), world))
+            .call_async(
+                &mut store,
+                (Resource::new_borrow(handle.rep()), world, players_world),
+            )
             .await?;
         assert!(enabled);
         store.data_mut().drop(handle)?;
