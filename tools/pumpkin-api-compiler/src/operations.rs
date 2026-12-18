@@ -27,7 +27,8 @@ impl Value {
                 name,
                 borrowed: false,
             } => wire_name(name),
-            Self::Resource {
+            Self::BorrowedField { name, .. }
+            | Self::Resource {
                 name,
                 borrowed: true,
             } => format!("borrow<{}>", wire_name(name)),
@@ -57,7 +58,7 @@ impl Value {
                 let b = b.rust(module);
                 quote!((#a,#b))
             }
-            Self::OwnedField { module, name } => {
+            Self::BorrowedField { module, name } | Self::OwnedField { module, name } => {
                 let owner = format_ident!("{}", module.to_snake_case());
                 let name = format_ident!("{name}");
                 quote!(Resource<crate::pumpkin::plugin::#owner::#name>)
@@ -410,7 +411,9 @@ fn method(
                         );
                         quote!(#id)
                     }
-                    Value::Resource { borrowed: true, .. } => quote!(self.get(&#id)?),
+                    Value::BorrowedField { .. } | Value::Resource { borrowed: true, .. } => {
+                        quote!(self.get(&#id)?)
+                    }
                     Value::Resource {
                         borrowed: false, ..
                     } => {

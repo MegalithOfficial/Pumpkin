@@ -34,10 +34,14 @@
       }
     },
     "adapters": {
+      "pumpkin:plugin/server/[method]server.get-players-in-world": "world_players",
+      "pumpkin:plugin/server/[method]server.get-player-count-in-world": "world_player_count",
       "pumpkin:plugin/server/[method]ban-manager.ban-player": "ban_player",
       "pumpkin:plugin/server/[method]ban-manager.ban-ip": "ban_ip"
     },
     "renames": {
+      "pumpkin:plugin/server/[method]server.get-players-in-world": "pumpkin:plugin/worlds/players",
+      "pumpkin:plugin/server/[method]server.get-player-count-in-world": "pumpkin:plugin/worlds/player-count",
       "pumpkin:plugin/server/[method]server.get-all-players": "pumpkin:plugin/players/online",
       "pumpkin:plugin/server/[method]server.get-player-by-name": "pumpkin:plugin/players/by-name",
       "pumpkin:plugin/server/[method]server.get-player-by-uuid": "pumpkin:plugin/players/by-uuid",

@@ -352,3 +352,17 @@ fn shared_resources_cannot_mutably_borrow_or_return_a_store_reference() {
         assert!(discover("counter", &source).is_err(), "{operation}");
     }
 }
+
+#[test]
+fn imported_handle_borrows_cannot_escape_the_store_call() {
+    for signature in [
+        "pub async fn consume(item: &Item) {}",
+        "pub fn leak() -> &Item { unreachable!() }",
+        "pub fn nested(items: Vec<&Item>) {}",
+    ] {
+        let source = format!(
+            r#"#[api(resource = "items")] pub type Item = std::sync::Arc<ItemData>; #[api] {signature}"#
+        );
+        assert!(discover("inventory", &source).is_err(), "{signature}");
+    }
+}

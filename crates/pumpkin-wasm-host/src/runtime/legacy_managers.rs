@@ -88,7 +88,7 @@ async fn run_service<T: Send + 'static>(
 mod tests {
     use super::*;
     use crate::pumpkin::plugin::{
-        operators, permission::PermissionLevel, server::Server, uuid::Uuid,
+        operators, permission::PermissionLevel, server::Server, uuid::Uuid, world::World, worlds,
     };
     use crate::runtime::{new_engine, setup_linker};
     use wasmtime::{Store, component::Component};
@@ -155,11 +155,22 @@ mod tests {
         };
         assert!(entry.bypasses_player_limit);
         assert!(matches!(entry.level, PermissionLevel::Three));
+        let mut loaded = worlds::Host::loaded(&mut state)?;
+        let world = loaded
+            .pop()
+            .ok_or_else(|| wasmtime::Error::msg("missing test world"))?;
+        for other in loaded {
+            state.drop(other)?;
+        }
+        let borrow = || Resource::new_borrow(world.rep());
+        assert!(worlds::Host::players(&mut state, borrow())?.is_empty());
+        assert_eq!(worlds::Host::player_count(&mut state, borrow())?, 0);
         let mut store = Store::new(&engine, state);
         let guest = linker.instantiate_async(&mut store, &component).await?;
-        let probe = guest.get_typed_func::<(Resource<Server>,), (bool,)>(&mut store, "probe")?;
+        let probe = guest
+            .get_typed_func::<(Resource<Server>, Resource<World>), (bool,)>(&mut store, "probe")?;
         let (enabled,) = probe
-            .call_async(&mut store, (Resource::new_borrow(handle.rep()),))
+            .call_async(&mut store, (Resource::new_borrow(handle.rep()), world))
             .await?;
         assert!(enabled);
         store.data_mut().drop(handle)?;

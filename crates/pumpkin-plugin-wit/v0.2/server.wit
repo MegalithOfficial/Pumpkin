@@ -58,12 +58,6 @@ interface server {
         /// Returns an error if the world cannot be found, is the primary/default world, or still has players inside.
         unload-world: async func(name: string) -> result<_, string>;
 
-        /// Returns a list of all online players in a specific world.
-        get-players-in-world: func(world-ref: %world) -> list<player>;
-
-        /// Returns the number of online players in a specific world.
-        get-player-count-in-world: func(world-ref: %world) -> u32;
-
         /// Broadcasts a formatted chat message to all players.
         broadcast-message: async func(message: text-component, sender: text-component);
 

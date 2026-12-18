@@ -300,6 +300,8 @@ interface server {
     }
 
     resource server {
+        get-players-in-world: func(world-ref: %world) -> list<player>;
+        get-player-count-in-world: func(world-ref: %world) -> u32;
         get-all-players: func() -> list<player>;
         get-player-by-name: func(name: string) -> option<player>;
         get-player-by-uuid: func(id: uuid) -> option<player>;

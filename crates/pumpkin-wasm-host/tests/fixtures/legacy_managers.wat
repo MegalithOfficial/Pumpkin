@@ -29,6 +29,9 @@
   (import "pumpkin:plugin/player@0.2.0" (instance $players
     (export "player" (type (sub resource)))))
   (alias export $players "player" (type $player))
+  (import "pumpkin:plugin/world@0.2.0" (instance $worlds
+    (export "world" (type (sub resource)))))
+  (alias export $worlds "world" (type $world))
   (import "pumpkin:plugin/server@0.2.0" (instance $server
     (export "server" (type $s (sub resource)))
     (export "[method]server.get-recipe-manager"
@@ -58,6 +61,8 @@
     (export "[method]server.has-whitelist" (func (param "self" (borrow $s)) (result bool)))
     (export "[method]server.get-player-by-uuid"
       (func (param "self" (borrow $s)) (param "id" $uuid) (result (option (own $player)))))
+    (export "[method]server.get-player-count-in-world"
+      (func (param "self" (borrow $s)) (param "world-ref" (own $world)) (result u32)))
     (export "[method]server.get-player-count" (func (param "self" (borrow $s)) (result u32)))
     (export "[method]server.get-datapack-manager"
       (func (param "self" (borrow $s)) (result (own $manager))))))
@@ -66,6 +71,7 @@
   (core instance $data (instantiate $data))
   (core func $lookup (canon lower (func $server "[method]server.get-player-by-uuid")
     (memory (core memory $data "memory"))))
+  (core func $count-world (canon lower (func $server "[method]server.get-player-count-in-world")))
   (core func $count (canon lower (func $server "[method]server.get-player-count")))
   (core func $whitelisted (canon lower (func $server "[method]server.has-whitelist")))
   (core func $recipe (canon lower (func $server "[method]server.get-recipe-manager")))
@@ -93,6 +99,7 @@
   (core module $probe
     (import "" "memory" (memory 1))
     (import "" "lookup" (func $lookup (param i32 i64 i64 i32)))
+    (import "" "count-world" (func $count-world (param i32 i32) (result i32)))
     (import "" "count" (func $count (param i32) (result i32)))
     (import "" "whitelisted" (func $whitelisted (param i32) (result i32)))
     (import "" "recipe" (func $recipe (param i32) (result i32)))
@@ -113,7 +120,7 @@
     (import "" "enabled" (func $enabled (param i32 i32 i32) (result i32)))
     (import "" "drop" (func $drop (param i32)))
     (import "" "release" (func $release (param i32)))
-    (func (export "probe") (param i32) (result i32) (local $manager i32)
+    (func (export "probe") (param i32 i32) (result i32) (local $manager i32)
       local.get 0 call $get local.tee $manager
       i32.const 0 i32.const 7 call $enabled
       local.get $manager call $drop
@@ -122,6 +129,7 @@
       local.get 0 i64.const 17 i64.const 31 i32.const 8 call $lookup
       i32.const 8 i32.load8_u i32.eqz i32.and
       local.get 0 call $count i32.eqz i32.and
+      local.get 0 local.get 1 call $count-world i32.eqz i32.and
       local.get 0 call $whitelisted i32.and
       local.get 0 call $list local.tee $manager call $active i32.and
       local.get $manager i64.const 17 i64.const 31 call $remove i32.eqz i32.and
@@ -137,6 +145,7 @@
       local.get 0 call $release))
   (core instance $probe (instantiate $probe (with "" (instance
     (export "memory" (memory $data "memory")) (export "lookup" (func $lookup))
+    (export "count-world" (func $count-world))
     (export "count" (func $count)) (export "whitelisted" (func $whitelisted))
     (export "recipe" (func $recipe)) (export "drop-recipe" (func $drop-recipe))
     (export "enchantment" (func $enchantment)) (export "drop-enchantment" (func $drop-enchantment))
@@ -147,5 +156,5 @@
     (export "drop-list" (func $drop-list))
     (export "get" (func $get)) (export "enabled" (func $enabled))
     (export "drop" (func $drop)) (export "release" (func $release))))))
-  (func (export "probe") (param "server" (borrow $s)) (result bool)
+  (func (export "probe") (param "server" (borrow $s)) (param "world" (own $world)) (result bool)
     (canon lift (core func $probe "probe"))))

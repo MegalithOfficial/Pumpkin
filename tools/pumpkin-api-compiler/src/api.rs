@@ -110,6 +110,7 @@ pub enum Value {
     Alias(String),
     Pair(Box<Value>, Box<Value>),
     OwnedField { module: String, name: String },
+    BorrowedField { module: String, name: String },
     Mapped(String),
     OwnedRecord(String),
     Imported { module: String, name: String },
@@ -325,7 +326,9 @@ impl Value {
                 Err("nested mapped values require a cleanup adapter".into())
             }
             Self::Unit => Err("unit is only valid as a return or result arm".into()),
-            Self::Resource { .. } => Err("nested resource ownership requires an adapter".into()),
+            Self::BorrowedField { .. } | Self::Resource { .. } => {
+                Err("nested resource ownership requires an adapter".into())
+            }
             Self::Slice(_) => Err("borrowed slices are only valid as input parameters".into()),
             Self::Str => Err("borrowed strings are supported only as input parameters".into()),
             Self::Option(inner) | Self::List(inner) => inner.data(),
@@ -388,15 +391,20 @@ impl Resolver<'_> {
                     }
                     return Ok(Value::Slice(value));
                 }
-                if let Value::Resource {
-                    name,
-                    borrowed: false,
-                } = self.value(target, owner)?
-                {
-                    return Ok(Value::Resource {
+                match self.value(target, owner)? {
+                    Value::OwnedField { module, name } => {
+                        return Ok(Value::BorrowedField { module, name });
+                    }
+                    Value::Resource {
                         name,
-                        borrowed: true,
-                    });
+                        borrowed: false,
+                    } => {
+                        return Ok(Value::Resource {
+                            name,
+                            borrowed: true,
+                        });
+                    }
+                    _ => {}
                 }
             }
             Type::Named { path, args } => {
@@ -652,6 +660,13 @@ impl Resolver<'_> {
                             ));
                         }
                         owned = true;
+                    }
+                    Value::BorrowedField { .. }
+                        if execution == Execution::Sync && receiver != Some(true) => {}
+                    Value::BorrowedField { .. } => {
+                        return Err(format!(
+                            "{name}: borrowed imports require a synchronous call without a mutable receiver"
+                        ));
                     }
                     Value::Resource { borrowed: true, .. } if receiver == Some(true) => {
                         return Err(format!(
@@ -1132,7 +1147,11 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
             })
             .chain([&op.result])
         {
-            if let Some((module, name)) = ty.owned_handle() {
+            let imported = match ty {
+                Value::BorrowedField { module, name } => Some((module, name)),
+                _ => ty.owned_handle(),
+            };
+            if let Some((module, name)) = imported {
                 handles.insert((module.clone(), name.clone()));
             }
         }

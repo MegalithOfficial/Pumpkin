@@ -15,30 +15,6 @@ use crate::state::PluginHostState;
 impl pumpkin::plugin::server::Host for PluginHostState {}
 
 impl pumpkin::plugin::server::HostServer for PluginHostState {
-    fn get_players_in_world(
-        &mut self,
-        _rep: Resource<Server>,
-        world: Resource<pumpkin::plugin::world::World>,
-    ) -> wasmtime::Result<Vec<Resource<pumpkin::plugin::player::Player>>> {
-        let world_res = self.take(world)?;
-        let players = world_res.players.load();
-        let mut player_resources = Vec::with_capacity(players.len());
-        for p in players.iter() {
-            let res = self.add(p.clone())?;
-            player_resources.push(res);
-        }
-        Ok(player_resources)
-    }
-
-    fn get_player_count_in_world(
-        &mut self,
-        _rep: Resource<Server>,
-        world: Resource<pumpkin::plugin::world::World>,
-    ) -> wasmtime::Result<u32> {
-        let world_res = self.take(world)?;
-        Ok(world_res.players.load().len() as u32)
-    }
-
     fn delete_message_by_signature(
         &mut self,
         _rep: Resource<Server>,

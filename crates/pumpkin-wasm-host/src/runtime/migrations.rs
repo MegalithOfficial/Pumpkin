@@ -2,12 +2,13 @@
 use crate::{
     pumpkin::plugin::{
         bans::{BanOptions, HostWithStore},
-        player::{BanIpOptions, BanPlayerOptions},
+        player::{BanIpOptions, BanPlayerOptions, Player},
         uuid::Uuid,
+        world::World,
     },
     state::PluginHostState,
 };
-use wasmtime::component::{Accessor, HasSelf};
+use wasmtime::component::{Accessor, HasSelf, Resource};
 
 pub(super) async fn ban_player(
     accessor: &Accessor<PluginHostState, HasSelf<PluginHostState>>,
@@ -79,6 +80,23 @@ fn ban_ip_options(
             log_to_console: options.log_to_console,
         },
     )
+}
+
+// The released methods transfer ownership of the world even for a query.
+pub(super) fn world_players(
+    state: &mut PluginHostState,
+    world: Resource<World>,
+) -> wasmtime::Result<Vec<Resource<Player>>> {
+    let world = state.take(world)?;
+    state.add_many(pumpkin_plugin_host::worlds::players(&world))
+}
+
+pub(super) fn world_player_count(
+    state: &mut PluginHostState,
+    world: Resource<World>,
+) -> wasmtime::Result<u32> {
+    let world = state.take(world)?;
+    Ok(pumpkin_plugin_host::worlds::player_count(&world))
 }
 
 #[cfg(test)]
