@@ -28,57 +28,6 @@ use crate::pumpkin::plugin::world::{
 use crate::pumpkin::{self, plugin::world::World};
 use crate::state::ChunkBuffer;
 use crate::state::PluginHostState;
-use pumpkin_core::block::entities::banner::BannerBlockEntity as InternalBannerBlockEntity;
-use pumpkin_core::block::entities::barrel::BarrelBlockEntity as InternalBarrelBlockEntity;
-use pumpkin_core::block::entities::beacon::BeaconBlockEntity as InternalBeaconBlockEntity;
-use pumpkin_core::block::entities::bed::BedBlockEntity as InternalBedBlockEntity;
-use pumpkin_core::block::entities::beehive::BeehiveBlockEntity as InternalBeehiveBlockEntity;
-use pumpkin_core::block::entities::bell::BellBlockEntity as InternalBellBlockEntity;
-use pumpkin_core::block::entities::blasting_furnace::BlastingFurnaceBlockEntity as InternalBlastingFurnaceBlockEntity;
-use pumpkin_core::block::entities::brewing_stand::BrewingStandBlockEntity as InternalBrewingStandBlockEntity;
-use pumpkin_core::block::entities::brushable_block::BrushableBlockBlockEntity as InternalBrushableBlockBlockEntity;
-use pumpkin_core::block::entities::calibrated_sculk_sensor::CalibratedSculkSensorBlockEntity as InternalCalibratedSculkSensorBlockEntity;
-use pumpkin_core::block::entities::campfire::CampfireBlockEntity as InternalCampfireBlockEntity;
-use pumpkin_core::block::entities::chest::ChestBlockEntity as InternalChestBlockEntity;
-use pumpkin_core::block::entities::chiseled_bookshelf::ChiseledBookshelfBlockEntity as InternalChiseledBookshelfBlockEntity;
-use pumpkin_core::block::entities::command_block::CommandBlockEntity as InternalCommandBlockEntity;
-use pumpkin_core::block::entities::comparator::ComparatorBlockEntity as InternalComparatorBlockEntity;
-use pumpkin_core::block::entities::conduit::ConduitBlockEntity as InternalConduitBlockEntity;
-use pumpkin_core::block::entities::copper_golem_statue::CopperGolemStatueBlockEntity as InternalCopperGolemStatueBlockEntity;
-use pumpkin_core::block::entities::crafter::CrafterBlockEntity as InternalCrafterBlockEntity;
-use pumpkin_core::block::entities::creaking_heart::CreakingHeartBlockEntity as InternalCreakingHeartBlockEntity;
-use pumpkin_core::block::entities::daylight_detector::DaylightDetectorBlockEntity as InternalDaylightDetectorBlockEntity;
-use pumpkin_core::block::entities::decorated_pot::DecoratedPotBlockEntity as InternalDecoratedPotBlockEntity;
-use pumpkin_core::block::entities::dispenser::DispenserBlockEntity as InternalDispenserBlockEntity;
-use pumpkin_core::block::entities::dropper::DropperBlockEntity as InternalDropperBlockEntity;
-use pumpkin_core::block::entities::enchanting_table::EnchantingTableBlockEntity as InternalEnchantingTableBlockEntity;
-use pumpkin_core::block::entities::end_gateway::EndGatewayBlockEntity as InternalEndGatewayBlockEntity;
-use pumpkin_core::block::entities::end_portal::EndPortalBlockEntity as InternalEndPortalBlockEntity;
-use pumpkin_core::block::entities::ender_chest::EnderChestBlockEntity as InternalEnderChestBlockEntity;
-use pumpkin_core::block::entities::furnace::FurnaceBlockEntity as InternalFurnaceBlockEntity;
-use pumpkin_core::block::entities::hanging_sign::HangingSignBlockEntity as InternalHangingSignBlockEntity;
-use pumpkin_core::block::entities::hopper::HopperBlockEntity as InternalHopperBlockEntity;
-use pumpkin_core::block::entities::jigsaw_block::JigsawBlockEntity as InternalJigsawBlockEntity;
-use pumpkin_core::block::entities::jukebox::JukeboxBlockEntity as InternalJukeboxBlockEntity;
-use pumpkin_core::block::entities::lectern::LecternBlockEntity as InternalLecternBlockEntity;
-use pumpkin_core::block::entities::map::MapBlockEntity as InternalMapBlockEntity;
-use pumpkin_core::block::entities::mob_spawner::MobSpawnerBlockEntity as InternalMobSpawnerBlockEntity;
-use pumpkin_core::block::entities::piston::PistonBlockEntity as InternalPistonBlockEntity;
-use pumpkin_core::block::entities::potent_sulfur::PotentSulfurBlockEntity as InternalPotentSulfurBlockEntity;
-use pumpkin_core::block::entities::sculk_catalyst::SculkCatalystBlockEntity as InternalSculkCatalystBlockEntity;
-use pumpkin_core::block::entities::sculk_sensor::SculkSensorBlockEntity as InternalSculkSensorBlockEntity;
-use pumpkin_core::block::entities::sculk_shrieker::SculkShriekerBlockEntity as InternalSculkShriekerBlockEntity;
-use pumpkin_core::block::entities::shelf::ShelfBlockEntity as InternalShelfBlockEntity;
-use pumpkin_core::block::entities::shulker_box::ShulkerBoxBlockEntity as InternalShulkerBoxBlockEntity;
-use pumpkin_core::block::entities::sign::SignBlockEntity as InternalSignBlockEntity;
-use pumpkin_core::block::entities::skull::SkullBlockEntity as InternalSkullBlockEntity;
-use pumpkin_core::block::entities::smoker::SmokerBlockEntity as InternalSmokerBlockEntity;
-use pumpkin_core::block::entities::structure_block::StructureBlockBlockEntity as InternalStructureBlockBlockEntity;
-use pumpkin_core::block::entities::test_block::TestBlockBlockEntity as InternalTestBlockBlockEntity;
-use pumpkin_core::block::entities::test_instance_block::TestInstanceBlockBlockEntity as InternalTestInstanceBlockBlockEntity;
-use pumpkin_core::block::entities::trapped_chest::TrappedChestBlockEntity as InternalTrappedChestBlockEntity;
-use pumpkin_core::block::entities::trial_spawner::TrialSpawnerBlockEntity as InternalTrialSpawnerBlockEntity;
-use pumpkin_core::block::entities::vault::VaultBlockEntity as InternalVaultBlockEntity;
 use pumpkin_core::entity::mob::spawn::{EntitySpawnReason, finalize_spawn};
 use pumpkin_core::world::explosion::ExplosionInteraction;
 use pumpkin_data::game_rules::{GameRule, GameRuleValue};
@@ -333,84 +282,11 @@ impl WorldHostStateExt for PluginHostState {
         to_wit_biome(biome)
     }
 
-    #[expect(
-        unused_assignments,
-        reason = "the tail of the macro output will put the Arc back into the `be` variable"
-    )]
     fn get_wit_block_entity(
         &mut self,
         block_entity: Arc<dyn pumpkin_core::block::entities::BlockEntity>,
     ) -> wasmtime::Result<Option<BlockEntityType>> {
-        let mut be = block_entity as _;
-        macro_rules! match_be {
-            ($( $internal_type:ty => $variant:ident ),* $(,)?) => {
-                $(
-                    // these kind of chains can be expressed in two different ways, I chose this over
-                    // if (&be as &Any).is::<T>() { unsafe { Arc::downcast::<T>(be).unwrap_unchecked() } }
-                    // eventually it would be great if plugin authors had to manually request a specific be type
-                    match Arc::downcast::<$internal_type>(be) {
-                        Ok(entity) => return Ok(Some(BlockEntityType::$variant(self.add(entity)?))),
-                        Err(entity) => be = entity,
-                    }
-                )*
-            };
-        }
-
-        match_be! {
-            InternalCommandBlockEntity => CommandBlockEntity,
-            InternalSignBlockEntity => SignBlockEntity,
-            InternalHangingSignBlockEntity => HangingSignBlockEntity,
-            InternalJukeboxBlockEntity => JukeboxBlockEntity,
-            InternalChestBlockEntity => ChestBlockEntity,
-            InternalTrappedChestBlockEntity => TrappedChestBlockEntity,
-            InternalMobSpawnerBlockEntity => MobSpawnerBlockEntity,
-            InternalMapBlockEntity => MapBlockEntity,
-            InternalBannerBlockEntity => BannerBlockEntity,
-            InternalBarrelBlockEntity => BarrelBlockEntity,
-            InternalBeaconBlockEntity => BeaconBlockEntity,
-            InternalBedBlockEntity => BedBlockEntity,
-            InternalBeehiveBlockEntity => BeehiveBlockEntity,
-            InternalBellBlockEntity => BellBlockEntity,
-            InternalBlastingFurnaceBlockEntity => BlastingFurnaceBlockEntity,
-            InternalBrewingStandBlockEntity => BrewingStandBlockEntity,
-            InternalBrushableBlockBlockEntity => BrushableBlockBlockEntity,
-            InternalCalibratedSculkSensorBlockEntity => CalibratedSculkSensorBlockEntity,
-            InternalCampfireBlockEntity => CampfireBlockEntity,
-            InternalChiseledBookshelfBlockEntity => ChiseledBookshelfBlockEntity,
-            InternalComparatorBlockEntity => ComparatorBlockEntity,
-            InternalConduitBlockEntity => ConduitBlockEntity,
-            InternalCopperGolemStatueBlockEntity => CopperGolemStatueBlockEntity,
-            InternalCrafterBlockEntity => CrafterBlockEntity,
-            InternalCreakingHeartBlockEntity => CreakingHeartBlockEntity,
-            InternalDaylightDetectorBlockEntity => DaylightDetectorBlockEntity,
-            InternalDecoratedPotBlockEntity => DecoratedPotBlockEntity,
-            InternalDispenserBlockEntity => DispenserBlockEntity,
-            InternalDropperBlockEntity => DropperBlockEntity,
-            InternalEnchantingTableBlockEntity => EnchantingTableBlockEntity,
-            InternalEndGatewayBlockEntity => EndGatewayBlockEntity,
-            InternalEndPortalBlockEntity => EndPortalBlockEntity,
-            InternalEnderChestBlockEntity => EnderChestBlockEntity,
-            InternalFurnaceBlockEntity => FurnaceBlockEntity,
-            InternalHopperBlockEntity => HopperBlockEntity,
-            InternalJigsawBlockEntity => JigsawBlockEntity,
-            InternalLecternBlockEntity => LecternBlockEntity,
-            InternalPistonBlockEntity => PistonBlockEntity,
-            InternalPotentSulfurBlockEntity => PotentSulfurBlockEntity,
-            InternalSculkCatalystBlockEntity => SculkCatalystBlockEntity,
-            InternalSculkSensorBlockEntity => SculkSensorBlockEntity,
-            InternalSculkShriekerBlockEntity => SculkShriekerBlockEntity,
-            InternalShelfBlockEntity => ShelfBlockEntity,
-            InternalShulkerBoxBlockEntity => ShulkerBoxBlockEntity,
-            InternalSkullBlockEntity => SkullBlockEntity,
-            InternalSmokerBlockEntity => SmokerBlockEntity,
-            InternalStructureBlockBlockEntity => StructureBlockBlockEntity,
-            InternalTestBlockBlockEntity => TestBlockBlockEntity,
-            InternalTestInstanceBlockBlockEntity => TestInstanceBlockBlockEntity,
-            InternalTrialSpawnerBlockEntity => TrialSpawnerBlockEntity,
-            InternalVaultBlockEntity => VaultBlockEntity,
-        }
-
-        Ok(None)
+        BlockEntityType::from_host(self, block_entity)
     }
 }
 

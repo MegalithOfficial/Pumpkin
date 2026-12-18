@@ -119,6 +119,62 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn legacy_block_entity_guest_borrows_live_views_and_rejects_missing_containers()
+    -> wasmtime::Result<()> {
+        use crate::pumpkin::plugin::block_entity::{
+            BarrelBlockEntity, CampfireBlockEntity, ContainerBlockEntity,
+        };
+        use pumpkin_core::block::entities::{barrel, campfire};
+        use pumpkin_inventory::Inventory;
+        use pumpkin_util::math::position::BlockPos;
+
+        let dir = tempfile::tempdir()?;
+        let engine = new_engine(dir.path()).map_err(wasmtime::Error::new)?;
+        let component = Component::new(
+            &engine,
+            include_str!("../../tests/fixtures/block_entity.wat"),
+        )?;
+        let mut store = Store::new(&engine, PluginHostState::new());
+        let guest = setup_linker(&engine)?
+            .instantiate_async(&mut store, &component)
+            .await?;
+        let viewers = guest
+            .get_typed_func::<(Resource<BarrelBlockEntity>,), (u32,)>(&mut store, "viewers")?;
+        let container = guest
+            .get_typed_func::<(Resource<CampfireBlockEntity>,), (Resource<ContainerBlockEntity>,)>(
+                &mut store,
+                "container",
+            )?;
+        let pos = BlockPos::new(0, 64, 0);
+        let barrel = Arc::new(barrel::BarrelBlockEntity::new(pos));
+        let handle = store.data_mut().add::<BarrelBlockEntity>(barrel.clone())?;
+        barrel.on_open();
+        for expected in [1, 0] {
+            let (count,) = viewers
+                .call_async(&mut store, (Resource::new_borrow(handle.rep()),))
+                .await?;
+            assert_eq!(count, expected);
+            if expected == 1 {
+                barrel.on_close();
+            }
+        }
+        store.data_mut().drop(handle)?;
+        let fire = store
+            .data_mut()
+            .add::<CampfireBlockEntity>(Arc::new(campfire::CampfireBlockEntity::new(pos)))?;
+        let Err(error) = container
+            .call_async(&mut store, (Resource::new_borrow(fire.rep()),))
+            .await
+        else {
+            wasmtime::bail!("campfire exposed a container");
+        };
+        assert!(format!("{error:#}").contains("Block entity inventory not available"));
+        store.data_mut().drop(fire)?;
+        assert!(store.data().resource_table.is_empty());
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn rejected_command_releases_the_transferred_player() -> wasmtime::Result<()> {
         use crate::pumpkin::plugin::player::Player;
         use pumpkin_data::dimension::Dimension;

@@ -178,7 +178,8 @@ pub struct Interface {
     pub external_wit: bool,
     pub aliases: Vec<Field>,
     pub mapped_imports: BTreeSet<(String, String)>,
-    pub mapped_resources: BTreeSet<String>,
+    /// WIT resource name to Rust wrapper constructor, resolved through type aliases.
+    pub mapped_resources: BTreeMap<String, String>,
     pub imported_enums: BTreeMap<String, String>,
     pub handle_imports: BTreeSet<(String, String)>,
     pub since: Option<String>,
@@ -294,7 +295,7 @@ struct Resolver<'a> {
     handles: BTreeMap<String, String>,
     mapped: BTreeSet<String>,
     aliases: Vec<Field>,
-    mapped_resources: BTreeSet<String>,
+    mapped_resources: BTreeMap<String, String>,
     mapped_imports: BTreeMap<String, (String, String)>,
     imported_enums: BTreeMap<String, String>,
     owned_records: BTreeSet<String>,
@@ -569,7 +570,7 @@ impl Resolver<'_> {
         }
         let mapped = resource
             .as_ref()
-            .is_some_and(|r| self.mapped_resources.contains(r));
+            .is_some_and(|r| self.mapped_resources.contains_key(r));
         let mut params = Vec::new();
         let mut receiver = None;
         let mut has_context = false;
@@ -687,7 +688,7 @@ impl Resolver<'_> {
         if !shared
             && params.iter().any(|param| {
                 matches!(param, Parameter::Guest(_, Value::Resource { name, .. })
-                if mapped || self.mapped_resources.contains(name))
+                if mapped || self.mapped_resources.contains_key(name))
             })
         {
             return Err("mapped resource arguments require an async or blocking operation".into());
@@ -857,7 +858,7 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
         mapped: BTreeSet::new(),
         aliases: Vec::new(),
         mapped_imports: BTreeMap::new(),
-        mapped_resources: BTreeSet::new(),
+        mapped_resources: BTreeMap::new(),
         imported_enums: BTreeMap::new(),
         owned_records: BTreeSet::new(),
         resources: BTreeMap::new(),
@@ -987,7 +988,9 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
                     return Err("expected resource type".into());
                 };
                 if opts.mapped {
-                    resolver.mapped_resources.insert(resource.clone());
+                    resolver
+                        .mapped_resources
+                        .insert(resource.clone(), path.clone());
                 }
                 if !args.is_empty()
                     || !path.starts_with(&format!("{module}::"))
@@ -1032,21 +1035,50 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
         }
         resolver.values.insert(format!("{module}::{ident}"), value);
     }
-    for owner in resolver.resources.keys() {
-        let Some(declaration) = items.iter().find_map(|item| match item {
-            Item::Struct(s) if format!("{module}::{}", s.ident) == *owner => Some(s),
+    for (owner, resource) in &resolver.resources {
+        let Some((attrs, vis, generics, alias)) = items.iter().find_map(|item| match item {
+            Item::Struct(s) if format!("{module}::{}", s.ident) == *owner => {
+                Some((&s.attrs, &s.vis, &s.generics, None))
+            }
+            Item::Type(t)
+                if resolver.mapped_resources.contains_key(resource)
+                    && format!("{module}::{}", t.ident) == *owner =>
+            {
+                Some((&t.attrs, &t.vis, &t.generics, Some(&t.ty)))
+            }
             _ => None,
         }) else {
             return Err(format!("{owner}: missing resource struct"));
         };
-        unconditional(&declaration.attrs)?;
-        if !matches!(declaration.vis, Visibility::Public(_))
-            || !declaration.generics.params.is_empty()
+        unconditional(attrs)?;
+        if !matches!(vis, Visibility::Public(_))
+            || !generics.params.is_empty()
             || resolver.values.contains_key(owner)
         {
             return Err(format!(
                 "{owner}: expected a public non-generic resource distinct from an API value"
             ));
+        }
+        if let Some(alias) = alias {
+            // Rust type aliases can call inherent methods, but cannot construct tuple structs.
+            let Type::Named { path, .. } = resolver.names.lower(alias)? else {
+                return Err(format!("{owner}: expected a mapped tuple struct"));
+            };
+            let Some(wrapper) = items.iter().find_map(|item| match item {
+                Item::Struct(s) if format!("{module}::{}", s.ident) == path => Some(s),
+                _ => None,
+            }) else {
+                return Err(format!("{owner}: mapped alias must name a local wrapper"));
+            };
+            unconditional(&wrapper.attrs)?;
+            if !matches!(wrapper.vis, Visibility::Public(_))
+                || !matches!(&wrapper.fields, syn::Fields::Unnamed(fields) if fields.unnamed.len()==1 && matches!(fields.unnamed[0].vis, Visibility::Public(_)))
+            {
+                return Err(format!(
+                    "{owner}: expected a public single-field tuple wrapper"
+                ));
+            }
+            resolver.mapped_resources.insert(resource.clone(), path);
         }
     }
     // Mark aggregates that transfer resource handles before resolving signatures.
@@ -1258,7 +1290,9 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
             if let Some((module, handle)) = imported {
                 // The backing type of a local mapped resource is already in scope.
                 if module == &name.to_kebab_case()
-                    && resolver.mapped_resources.contains(&handle.to_kebab_case())
+                    && resolver
+                        .mapped_resources
+                        .contains_key(&handle.to_kebab_case())
                 {
                     continue;
                 }

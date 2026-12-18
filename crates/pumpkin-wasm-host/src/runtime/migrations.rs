@@ -16,6 +16,15 @@ use crate::{
 };
 use wasmtime::component::{Accessor, HasSelf, Resource};
 
+// These released getters always failed because the blocks did not expose a generic inventory.
+// The generated wrapper checks the borrowed receiver before calling this adapter.
+pub(super) fn unavailable_container<T: 'static>(
+    _state: &PluginHostState,
+    _entity: Resource<T>,
+) -> wasmtime::Result<Resource<crate::pumpkin::plugin::block_entity::ContainerBlockEntity>> {
+    Err(wasmtime::Error::msg("Block entity inventory not available"))
+}
+
 // No requirement callback was ever exported. Never turn this failure into an
 // unrestricted command.
 pub(super) fn unsupported_command_requirement(

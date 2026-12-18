@@ -163,6 +163,11 @@ impl ViewerCountListener for BarrelBlockEntity {
 }
 
 impl BarrelBlockEntity {
+    #[must_use]
+    pub fn get_viewer_count(&self) -> u16 {
+        self.viewers.get_viewer_count()
+    }
+
     pub const INVENTORY_SIZE: usize = 27;
     pub const ID: &'static str = "minecraft:barrel";
 

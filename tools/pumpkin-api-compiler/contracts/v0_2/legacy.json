@@ -34,6 +34,9 @@
       }
     },
     "adapters": {
+      "pumpkin:plugin/block-entity/[method]beacon-block-entity.get-container": "unavailable_container",
+      "pumpkin:plugin/block-entity/[method]campfire-block-entity.get-container": "unavailable_container",
+      "pumpkin:plugin/block-entity/[method]lectern-block-entity.get-container": "unavailable_container",
       "pumpkin:plugin/command/[method]command-node.require-with-handler-id": "unsupported_command_requirement",
       "pumpkin:plugin/boss-bar/[method]boss-bar.add-player": "show_boss_bar",
       "pumpkin:plugin/boss-bar/[method]boss-bar.remove-player": "hide_boss_bar",

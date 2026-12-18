@@ -649,3 +649,19 @@ interface command {
         require-with-handler-id: func(handler-id: u32);
     }
 }
+
+interface block-entity {
+    resource container-block-entity;
+
+    resource beacon-block-entity {
+        get-container: func() -> container-block-entity;
+    }
+
+    resource campfire-block-entity {
+        get-container: func() -> container-block-entity;
+    }
+
+    resource lectern-block-entity {
+        get-container: func() -> container-block-entity;
+    }
+}

@@ -433,7 +433,7 @@ fn method(
     op: &Operation,
     module: &syn::Ident,
     mapped: Option<&syn::Path>,
-    mapped_resources: &std::collections::BTreeSet<String>,
+    mapped_resources: &std::collections::BTreeMap<String, String>,
 ) -> Result<TokenStream, String> {
     let name = if op.kind == Kind::Constructor {
         format_ident!("new")
@@ -605,14 +605,14 @@ fn method(
             quote!(let value=#value; #add)
         }
         Value::Resource { name, .. }
-            if mapped_resources.contains(name) && op.execution != Execution::Sync =>
+            if mapped_resources.contains_key(name) && op.execution != Execution::Sync =>
         {
             quote!(let value=#value;accessor.add_res(value.0))
         }
-        Value::Resource { name, .. } if mapped_resources.contains(name) => {
+        Value::Resource { name, .. } if mapped_resources.contains_key(name) => {
             quote!(let value=#value;self.add(value.0))
         }
-        Value::Option(inner) if matches!(inner.as_ref(), Value::Resource { name, .. } if mapped_resources.contains(name)) =>
+        Value::Option(inner) if matches!(inner.as_ref(), Value::Resource { name, .. } if mapped_resources.contains_key(name)) =>
         {
             quote!(let value=#value;value.map(|item|self.add(item.0)).transpose())
         }
@@ -662,8 +662,8 @@ pub fn host(api: &Interface) -> Result<TokenStream, String> {
         let sync = format_ident!("Host{label}");
         let concurrent = format_ident!("Host{label}WithStore");
         let mapped = resource
-            .filter(|(_, name)| api.mapped_resources.contains(name.as_str()))
-            .map(|(path, _)| syn::parse_str::<syn::Path>(path))
+            .and_then(|(_, name)| api.mapped_resources.get(name))
+            .map(|path| syn::parse_str::<syn::Path>(path))
             .transpose()
             .map_err(|e| e.to_string())?;
         let mut direct = TokenStream::new();

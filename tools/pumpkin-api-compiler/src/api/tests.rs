@@ -407,3 +407,30 @@ fn synchronous_transfers_reject_ambiguous_cleanup_and_error_policies() {
         assert!(error.contains(diagnostic), "{error}");
     }
 }
+
+#[test]
+fn mapped_resource_aliases_keep_distinct_receivers() {
+    let source = r#"
+        pub struct View<T>(pub T);
+        pub type Left = View<u32>;
+        pub type Right = View<String>;
+        #[api(resource="left", mapped)]
+        impl Left { pub async fn value(&self) -> u32 { self.0 } }
+        #[api(resource="right", mapped)]
+        impl Right { pub fn value(&self) -> String { self.0.clone() } }
+    "#;
+    let api = discover("views", source).unwrap();
+    let (resolve, id, host) = render(&api);
+    assert!(host.contains("views :: View (receiver)"));
+    assert!(host.contains("views :: Left :: value"));
+    let interface = &resolve.interfaces[id];
+    for name in ["left", "right"] {
+        let method = &interface.functions[&format!("[method]{name}.value")];
+        assert!(
+            matches!(method.kind, FunctionKind::Method(ty) | FunctionKind::AsyncMethod(ty) if ty == interface.types[name])
+        );
+    }
+    for invalid in ["type Left", "pub type Left<T>"] {
+        assert!(discover("views", &source.replace("pub type Left", invalid)).is_err());
+    }
+}

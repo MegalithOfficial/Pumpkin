@@ -883,3 +883,43 @@ fn sign_writes_replace_filtered_text_without_parsing_commands() -> wasmtime::Res
     assert!(state.resource_table.is_empty());
     Ok(())
 }
+
+#[test]
+fn block_entity_views_share_state_and_drop_independently() -> wasmtime::Result<()> {
+    use pumpkin_core::block::entities::shulker_box::ShulkerBoxBlockEntity;
+    use pumpkin_inventory::Inventory;
+    use pumpkin_util::math::position::BlockPos;
+    use pumpkin_wasm_host::{
+        pumpkin::plugin::block_entity::{
+            BlockEntityType, HostBlockEntity, HostContainerBlockEntity, HostShulkerBoxBlockEntity,
+        },
+        world::WorldHostStateExt,
+    };
+    let pos = BlockPos::new(-2, 60, 8);
+    let shulker = Arc::new(ShulkerBoxBlockEntity::new(pos));
+    let mut state = PluginHostState::new();
+    let Some(BlockEntityType::ShulkerBoxBlockEntity(handle)) =
+        state.get_wit_block_entity(shulker.clone())?
+    else {
+        wasmtime::bail!("world returned the wrong block entity type");
+    };
+    shulker.on_open();
+    assert_eq!(
+        HostShulkerBoxBlockEntity::viewer_count(&mut state, Resource::new_borrow(handle.rep()))?,
+        1
+    );
+    shulker.on_close();
+    let container =
+        HostShulkerBoxBlockEntity::get_container(&mut state, Resource::new_borrow(handle.rep()))?;
+    HostShulkerBoxBlockEntity::drop(&mut state, handle)?;
+    let base = HostContainerBlockEntity::get_block_entity(
+        &mut state,
+        Resource::new_borrow(container.rep()),
+    )?;
+    HostContainerBlockEntity::drop(&mut state, container)?;
+    assert_eq!(state.get(&base)?.get_position(), pos);
+    HostBlockEntity::drop(&mut state, base)?;
+    assert!(state.resource_table.is_empty());
+    assert_eq!(Arc::strong_count(&shulker), 1);
+    Ok(())
+}

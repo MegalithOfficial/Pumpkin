@@ -1,4 +1,5 @@
 use crate::{HostContext, HostResult, inventory::InventoryProvider};
+use pumpkin_core::block::entities::furnace_like_block_entity::CookingBlockEntityBase;
 use pumpkin_core::{
     block::entities::{self, sign::SignText as NativeText},
     world::World,
@@ -216,15 +217,27 @@ impl ContainerBlockEntity {
     }
 }
 
-#[repr(transparent)]
+/// A typed view borrows the table's Arc. Only returning a new handle clones it.
 #[derive(RefCast)]
-pub struct CommandBlockEntity(pub Arc<entities::command_block::CommandBlockEntity>);
+#[repr(transparent)]
+pub struct View<T>(pub Arc<T>);
 
-impl<'a> From<&'a Arc<entities::command_block::CommandBlockEntity>> for &'a CommandBlockEntity {
-    fn from(entity: &'a Arc<entities::command_block::CommandBlockEntity>) -> Self {
-        CommandBlockEntity::ref_cast(entity)
+impl<'a, T> From<&'a Arc<T>> for &'a View<T> {
+    fn from(entity: &'a Arc<T>) -> Self {
+        View::ref_cast(entity)
     }
 }
+
+impl<T: entities::BlockEntity + pumpkin_inventory::Inventory> View<T> {
+    fn container(&self) -> ContainerBlockEntity {
+        ContainerBlockEntity(Container {
+            provider: self.0.clone(),
+            inventory: self.0.clone(),
+        })
+    }
+}
+
+pub type CommandBlockEntity = View<entities::command_block::CommandBlockEntity>;
 
 #[api(resource = "command-block-entity", mapped)]
 impl CommandBlockEntity {
@@ -298,15 +311,7 @@ fn update_text(target: &NativeText, text: SignText) {
         .unwrap_or_else(std::sync::PoisonError::into_inner) = lines;
 }
 
-#[repr(transparent)]
-#[derive(RefCast)]
-pub struct SignBlockEntity(pub Arc<entities::sign::SignBlockEntity>);
-
-impl<'a> From<&'a Arc<entities::sign::SignBlockEntity>> for &'a SignBlockEntity {
-    fn from(entity: &'a Arc<entities::sign::SignBlockEntity>) -> Self {
-        SignBlockEntity::ref_cast(entity)
-    }
-}
+pub type SignBlockEntity = View<entities::sign::SignBlockEntity>;
 
 #[api(resource = "sign-block-entity", mapped)]
 impl SignBlockEntity {
@@ -345,17 +350,7 @@ impl SignBlockEntity {
     }
 }
 
-#[repr(transparent)]
-#[derive(RefCast)]
-pub struct HangingSignBlockEntity(pub Arc<entities::hanging_sign::HangingSignBlockEntity>);
-
-impl<'a> From<&'a Arc<entities::hanging_sign::HangingSignBlockEntity>>
-    for &'a HangingSignBlockEntity
-{
-    fn from(entity: &'a Arc<entities::hanging_sign::HangingSignBlockEntity>) -> Self {
-        HangingSignBlockEntity::ref_cast(entity)
-    }
-}
+pub type HangingSignBlockEntity = View<entities::hanging_sign::HangingSignBlockEntity>;
 
 #[api(resource = "hanging-sign-block-entity", mapped)]
 impl HangingSignBlockEntity {
@@ -391,5 +386,952 @@ impl HangingSignBlockEntity {
 
     pub fn set_waxed(&self, waxed: bool) {
         self.0.is_waxed.store(waxed, Ordering::Relaxed);
+    }
+}
+
+pub type BannerBlockEntity = View<entities::banner::BannerBlockEntity>;
+
+#[api(resource = "banner-block-entity", mapped)]
+impl BannerBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn get_custom_name(&self) -> Option<String> {
+        self.0
+            .custom_name
+            .try_lock()
+            .ok()
+            .and_then(|value| value.clone())
+    }
+}
+
+pub type BarrelBlockEntity = View<entities::barrel::BarrelBlockEntity>;
+
+#[api(resource = "barrel-block-entity", mapped)]
+impl BarrelBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn get_container(&self) -> ContainerBlockEntity {
+        self.container()
+    }
+
+    /// Number of viewers currently using this block.
+    #[must_use]
+    pub fn viewer_count(&self) -> u32 {
+        u32::from(self.0.get_viewer_count())
+    }
+}
+
+pub type BeaconBlockEntity = View<entities::beacon::BeaconBlockEntity>;
+
+#[api(resource = "beacon-block-entity", mapped)]
+impl BeaconBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn get_primary_effect(&self) -> i32 {
+        self.0.primary_effect.load(Ordering::Relaxed)
+    }
+
+    #[must_use]
+    pub fn get_secondary_effect(&self) -> i32 {
+        self.0.secondary_effect.load(Ordering::Relaxed)
+    }
+
+    #[must_use]
+    pub fn get_levels(&self) -> i32 {
+        self.0.levels.load(Ordering::Relaxed)
+    }
+}
+
+pub type BedBlockEntity = View<entities::bed::BedBlockEntity>;
+
+#[api(resource = "bed-block-entity", mapped)]
+impl BedBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+}
+
+pub type BeehiveBlockEntity = View<entities::beehive::BeehiveBlockEntity>;
+
+#[api(resource = "beehive-block-entity", mapped)]
+impl BeehiveBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn get_bee_count(&self) -> u32 {
+        self.0
+            .bees
+            .try_lock()
+            .ok()
+            .and_then(|bees| bees.as_ref().map(|v| v.len() as u32))
+            .unwrap_or_default()
+    }
+}
+
+pub type BellBlockEntity = View<entities::bell::BellBlockEntity>;
+
+#[api(resource = "bell-block-entity", mapped)]
+impl BellBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn is_ringing(&self) -> bool {
+        self.0.ringing.load()
+    }
+
+    #[must_use]
+    pub fn get_ring_ticks(&self) -> i32 {
+        self.0.ring_ticks.load()
+    }
+}
+
+pub type BlastingFurnaceBlockEntity = View<entities::blasting_furnace::BlastingFurnaceBlockEntity>;
+
+#[api(resource = "blasting-furnace-block-entity", mapped)]
+impl BlastingFurnaceBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn get_container(&self) -> ContainerBlockEntity {
+        self.container()
+    }
+
+    /// Ticks spent on the current recipe.
+    #[must_use]
+    pub fn get_cooking_time_spent(&self) -> u16 {
+        self.0.get_cooking_time_spent()
+    }
+
+    #[must_use]
+    pub fn get_cooking_total_time(&self) -> u16 {
+        self.0.get_cooking_total_time()
+    }
+
+    /// Fuel burn time remaining in ticks.
+    #[must_use]
+    pub fn get_lit_time_remaining(&self) -> u16 {
+        self.0.get_lit_time_remaining()
+    }
+
+    #[must_use]
+    pub fn get_lit_total_time(&self) -> u16 {
+        self.0.get_lit_total_time()
+    }
+
+    #[must_use]
+    pub fn is_burning(&self) -> bool {
+        self.0.is_burning()
+    }
+}
+
+pub type BrewingStandBlockEntity = View<entities::brewing_stand::BrewingStandBlockEntity>;
+
+#[api(resource = "brewing-stand-block-entity", mapped)]
+impl BrewingStandBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn get_container(&self) -> ContainerBlockEntity {
+        self.container()
+    }
+
+    #[must_use]
+    pub fn get_brew_time(&self) -> i32 {
+        self.0.brew_time.load(Ordering::Relaxed)
+    }
+
+    #[must_use]
+    pub fn get_fuel(&self) -> i32 {
+        self.0.fuel.load(Ordering::Relaxed)
+    }
+}
+
+pub type BrushableBlockBlockEntity = View<entities::brushable_block::BrushableBlockBlockEntity>;
+
+#[api(resource = "brushable-block-block-entity", mapped)]
+impl BrushableBlockBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+}
+
+pub type CalibratedSculkSensorBlockEntity =
+    View<entities::calibrated_sculk_sensor::CalibratedSculkSensorBlockEntity>;
+
+#[api(resource = "calibrated-sculk-sensor-block-entity", mapped)]
+impl CalibratedSculkSensorBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+}
+
+pub type CampfireBlockEntity = View<entities::campfire::CampfireBlockEntity>;
+
+#[api(resource = "campfire-block-entity", mapped)]
+impl CampfireBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+}
+
+pub type ChestBlockEntity = View<entities::chest::ChestBlockEntity>;
+
+#[api(resource = "chest-block-entity", mapped)]
+impl ChestBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn get_container(&self) -> ContainerBlockEntity {
+        self.container()
+    }
+
+    /// Number of viewers currently using this block.
+    #[must_use]
+    pub fn viewer_count(&self) -> u32 {
+        u32::from(self.0.get_viewer_count())
+    }
+}
+
+pub type ChiseledBookshelfBlockEntity =
+    View<entities::chiseled_bookshelf::ChiseledBookshelfBlockEntity>;
+
+#[api(resource = "chiseled-bookshelf-block-entity", mapped)]
+impl ChiseledBookshelfBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn get_container(&self) -> ContainerBlockEntity {
+        self.container()
+    }
+
+    /// Returns -1 when no slot has been used.
+    #[must_use]
+    pub fn get_last_interacted_slot(&self) -> i8 {
+        self.0.last_interacted_slot.load(Ordering::Relaxed)
+    }
+}
+
+pub type ComparatorBlockEntity = View<entities::comparator::ComparatorBlockEntity>;
+
+#[api(resource = "comparator-block-entity", mapped)]
+impl ComparatorBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn get_output_signal(&self) -> u8 {
+        self.0.output_signal.load(Ordering::Relaxed)
+    }
+}
+
+pub type ConduitBlockEntity = View<entities::conduit::ConduitBlockEntity>;
+
+#[api(resource = "conduit-block-entity", mapped)]
+impl ConduitBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+}
+
+pub type CopperGolemStatueBlockEntity =
+    View<entities::copper_golem_statue::CopperGolemStatueBlockEntity>;
+
+#[api(resource = "copper-golem-statue-block-entity", mapped)]
+impl CopperGolemStatueBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+}
+
+pub type CrafterBlockEntity = View<entities::crafter::CrafterBlockEntity>;
+
+#[api(resource = "crafter-block-entity", mapped)]
+impl CrafterBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn get_container(&self) -> ContainerBlockEntity {
+        self.container()
+    }
+
+    #[must_use]
+    pub fn get_crafting_ticks_remaining(&self) -> i32 {
+        self.0.crafting_ticks_remaining.load(Ordering::Relaxed)
+    }
+
+    #[must_use]
+    pub fn is_triggered(&self) -> bool {
+        self.0.triggered.load(Ordering::Relaxed)
+    }
+}
+
+pub type CreakingHeartBlockEntity = View<entities::creaking_heart::CreakingHeartBlockEntity>;
+
+#[api(resource = "creaking-heart-block-entity", mapped)]
+impl CreakingHeartBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn get_creaking_uuid(&self) -> Option<String> {
+        self.0.creaking_uuid().map(|uuid| uuid.to_string())
+    }
+}
+
+pub type DaylightDetectorBlockEntity =
+    View<entities::daylight_detector::DaylightDetectorBlockEntity>;
+
+#[api(resource = "daylight-detector-block-entity", mapped)]
+impl DaylightDetectorBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+}
+
+pub type DecoratedPotBlockEntity = View<entities::decorated_pot::DecoratedPotBlockEntity>;
+
+#[api(resource = "decorated-pot-block-entity", mapped)]
+impl DecoratedPotBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+}
+
+pub type DispenserBlockEntity = View<entities::dispenser::DispenserBlockEntity>;
+
+#[api(resource = "dispenser-block-entity", mapped)]
+impl DispenserBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn get_container(&self) -> ContainerBlockEntity {
+        self.container()
+    }
+}
+
+pub type DropperBlockEntity = View<entities::dropper::DropperBlockEntity>;
+
+#[api(resource = "dropper-block-entity", mapped)]
+impl DropperBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn get_container(&self) -> ContainerBlockEntity {
+        self.container()
+    }
+}
+
+pub type EnchantingTableBlockEntity = View<entities::enchanting_table::EnchantingTableBlockEntity>;
+
+#[api(resource = "enchanting-table-block-entity", mapped)]
+impl EnchantingTableBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+}
+
+pub type EndGatewayBlockEntity = View<entities::end_gateway::EndGatewayBlockEntity>;
+
+#[api(resource = "end-gateway-block-entity", mapped)]
+impl EndGatewayBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn get_age(&self) -> i64 {
+        self.0.age.try_lock().map_or(0, |age| *age)
+    }
+
+    #[must_use]
+    pub fn is_exact_teleport(&self) -> bool {
+        self.0.exact_teleport.try_lock().is_ok_and(|flag| *flag)
+    }
+}
+
+pub type EndPortalBlockEntity = View<entities::end_portal::EndPortalBlockEntity>;
+
+#[api(resource = "end-portal-block-entity", mapped)]
+impl EndPortalBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+}
+
+pub type EnderChestBlockEntity = View<entities::ender_chest::EnderChestBlockEntity>;
+
+#[api(resource = "ender-chest-block-entity", mapped)]
+impl EnderChestBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    /// Number of viewers currently using this block.
+    #[must_use]
+    pub fn viewer_count(&self) -> u32 {
+        u32::from(self.0.get_tracker().get_viewer_count())
+    }
+}
+
+pub type FurnaceBlockEntity = View<entities::furnace::FurnaceBlockEntity>;
+
+#[api(resource = "furnace-block-entity", mapped)]
+impl FurnaceBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn get_container(&self) -> ContainerBlockEntity {
+        self.container()
+    }
+
+    /// Ticks spent on the current recipe.
+    #[must_use]
+    pub fn get_cooking_time_spent(&self) -> u16 {
+        self.0.get_cooking_time_spent()
+    }
+
+    #[must_use]
+    pub fn get_cooking_total_time(&self) -> u16 {
+        self.0.get_cooking_total_time()
+    }
+
+    /// Fuel burn time remaining in ticks.
+    #[must_use]
+    pub fn get_lit_time_remaining(&self) -> u16 {
+        self.0.get_lit_time_remaining()
+    }
+
+    #[must_use]
+    pub fn get_lit_total_time(&self) -> u16 {
+        self.0.get_lit_total_time()
+    }
+
+    #[must_use]
+    pub fn is_burning(&self) -> bool {
+        self.0.is_burning()
+    }
+}
+
+pub type HopperBlockEntity = View<entities::hopper::HopperBlockEntity>;
+
+#[api(resource = "hopper-block-entity", mapped)]
+impl HopperBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn get_container(&self) -> ContainerBlockEntity {
+        self.container()
+    }
+
+    #[must_use]
+    pub fn get_cooldown(&self) -> i32 {
+        self.0.cooldown_time.load(Ordering::Relaxed)
+    }
+}
+
+pub type JigsawBlockEntity = View<entities::jigsaw_block::JigsawBlockEntity>;
+
+#[api(resource = "jigsaw-block-entity", mapped)]
+impl JigsawBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn get_name(&self) -> String {
+        self.0
+            .name
+            .try_lock()
+            .map_or_else(|_| String::new(), |value| value.clone())
+    }
+
+    #[must_use]
+    pub fn get_target(&self) -> String {
+        self.0
+            .target
+            .try_lock()
+            .map_or_else(|_| String::new(), |value| value.clone())
+    }
+
+    #[must_use]
+    pub fn get_pool(&self) -> String {
+        self.0
+            .pool
+            .try_lock()
+            .map_or_else(|_| String::new(), |value| value.clone())
+    }
+
+    #[must_use]
+    pub fn get_final_state(&self) -> String {
+        self.0
+            .final_state
+            .try_lock()
+            .map_or_else(|_| String::new(), |value| value.clone())
+    }
+
+    #[must_use]
+    pub fn get_selection_priority(&self) -> i32 {
+        self.0.selection_priority.load(Ordering::Relaxed)
+    }
+
+    #[must_use]
+    pub fn get_placement_priority(&self) -> i32 {
+        self.0.placement_priority.load(Ordering::Relaxed)
+    }
+}
+
+pub type JukeboxBlockEntity = View<entities::jukebox::JukeboxBlockEntity>;
+
+#[api(resource = "jukebox-block-entity", mapped)]
+impl JukeboxBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn get_container(&self) -> ContainerBlockEntity {
+        self.container()
+    }
+
+    #[must_use]
+    pub fn is_playing(&self) -> bool {
+        self.0.is_playing()
+    }
+
+    pub fn stop_playing(&self) {
+        self.0.stop_playing();
+    }
+
+    /// Starts the playback timer for the supplied duration in ticks.
+    pub fn start_playing(&self, length_in_ticks: u64) {
+        self.0.start_playing(length_in_ticks);
+    }
+}
+
+pub type LecternBlockEntity = View<entities::lectern::LecternBlockEntity>;
+
+#[api(resource = "lectern-block-entity", mapped)]
+impl LecternBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn get_page(&self) -> u32 {
+        self.0.page.load(Ordering::Relaxed) as u32
+    }
+}
+
+pub type MapBlockEntity = View<entities::map::MapBlockEntity>;
+
+#[api(resource = "map-block-entity", mapped)]
+impl MapBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn get_map_id(&self) -> i32 {
+        self.0.get_map_id()
+    }
+
+    pub fn set_map_id(&self, map_id: i32) {
+        self.0.set_map_id(map_id);
+    }
+
+    /// Returns a snapshot of the palette indices in row-major order.
+    #[must_use]
+    pub fn get_colors(&self) -> Vec<u8> {
+        self.0.get_colors()
+    }
+
+    /// Accepts palette indices, or a full RGB or RGBA frame. Short palette writes replace only the prefix.
+    pub fn set_colors(&self, colors: &[u8]) {
+        self.0.set_colors(colors);
+    }
+
+    /// Writes one palette index. Out-of-bounds coordinates are ignored.
+    pub fn set_pixel(&self, x: u32, y: u32, color: u8) {
+        self.0.set_pixel(x as usize, y as usize, color);
+    }
+
+    /// Returns zero outside the map.
+    #[must_use]
+    pub fn get_pixel(&self, x: u32, y: u32) -> u8 {
+        self.0.get_pixel(x as usize, y as usize)
+    }
+
+    /// Broadcasts the current map to players on the server.
+    pub fn update(&self, ctx: &HostContext<'_>) -> HostResult<()> {
+        self.0.broadcast_map_data(ctx.require_server()?);
+        Ok(())
+    }
+
+    /// Replaces the colors and broadcasts the result when a server is available.
+    pub fn stream_frame(&self, ctx: &HostContext<'_>, frame_data: &[u8]) {
+        self.0.stream_frame(frame_data, ctx.server.map(Arc::as_ref));
+    }
+}
+
+pub type MobSpawnerBlockEntity = View<entities::mob_spawner::MobSpawnerBlockEntity>;
+
+#[api(resource = "mob-spawner-block-entity", mapped)]
+impl MobSpawnerBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn get_spawn_count(&self) -> i32 {
+        self.0.spawn_count
+    }
+
+    #[must_use]
+    pub fn get_spawn_range(&self) -> i32 {
+        self.0.spawn_range
+    }
+
+    #[must_use]
+    pub fn get_delay(&self) -> i32 {
+        self.0.delay.load(Ordering::Relaxed)
+    }
+}
+
+pub type PistonBlockEntity = View<entities::piston::PistonBlockEntity>;
+
+#[api(resource = "piston-block-entity", mapped)]
+impl PistonBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn get_progress(&self) -> f32 {
+        self.0.current_progress.load()
+    }
+
+    #[must_use]
+    pub fn is_extending(&self) -> bool {
+        self.0.extending
+    }
+
+    #[must_use]
+    pub fn is_source(&self) -> bool {
+        self.0.source
+    }
+}
+
+pub type PotentSulfurBlockEntity = View<entities::potent_sulfur::PotentSulfurBlockEntity>;
+
+#[api(resource = "potent-sulfur-block-entity", mapped)]
+impl PotentSulfurBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+}
+
+pub type SculkCatalystBlockEntity = View<entities::sculk_catalyst::SculkCatalystBlockEntity>;
+
+#[api(resource = "sculk-catalyst-block-entity", mapped)]
+impl SculkCatalystBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+}
+
+pub type SculkSensorBlockEntity = View<entities::sculk_sensor::SculkSensorBlockEntity>;
+
+#[api(resource = "sculk-sensor-block-entity", mapped)]
+impl SculkSensorBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+}
+
+pub type SculkShriekerBlockEntity = View<entities::sculk_shrieker::SculkShriekerBlockEntity>;
+
+#[api(resource = "sculk-shrieker-block-entity", mapped)]
+impl SculkShriekerBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn get_warning_level(&self) -> i32 {
+        self.0.warning_level.try_lock().map_or(0, |level| *level)
+    }
+}
+
+pub type ShelfBlockEntity = View<entities::shelf::ShelfBlockEntity>;
+
+#[api(resource = "shelf-block-entity", mapped)]
+impl ShelfBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn get_container(&self) -> ContainerBlockEntity {
+        self.container()
+    }
+}
+
+pub type ShulkerBoxBlockEntity = View<entities::shulker_box::ShulkerBoxBlockEntity>;
+
+#[api(resource = "shulker-box-block-entity", mapped)]
+impl ShulkerBoxBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn get_container(&self) -> ContainerBlockEntity {
+        self.container()
+    }
+
+    /// Number of viewers currently using this block.
+    #[must_use]
+    pub fn viewer_count(&self) -> u32 {
+        u32::from(self.0.viewers.get_viewer_count())
+    }
+}
+
+pub type SkullBlockEntity = View<entities::skull::SkullBlockEntity>;
+
+#[api(resource = "skull-block-entity", mapped)]
+impl SkullBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn get_note_block_sound(&self) -> Option<String> {
+        self.0
+            .note_block_sound
+            .try_lock()
+            .ok()
+            .and_then(|value| value.clone())
+    }
+}
+
+pub type SmokerBlockEntity = View<entities::smoker::SmokerBlockEntity>;
+
+#[api(resource = "smoker-block-entity", mapped)]
+impl SmokerBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn get_container(&self) -> ContainerBlockEntity {
+        self.container()
+    }
+
+    /// Ticks spent on the current recipe.
+    #[must_use]
+    pub fn get_cooking_time_spent(&self) -> u16 {
+        self.0.get_cooking_time_spent()
+    }
+
+    #[must_use]
+    pub fn get_cooking_total_time(&self) -> u16 {
+        self.0.get_cooking_total_time()
+    }
+
+    /// Fuel burn time remaining in ticks.
+    #[must_use]
+    pub fn get_lit_time_remaining(&self) -> u16 {
+        self.0.get_lit_time_remaining()
+    }
+
+    #[must_use]
+    pub fn get_lit_total_time(&self) -> u16 {
+        self.0.get_lit_total_time()
+    }
+
+    #[must_use]
+    pub fn is_burning(&self) -> bool {
+        self.0.is_burning()
+    }
+}
+
+pub type StructureBlockBlockEntity = View<entities::structure_block::StructureBlockBlockEntity>;
+
+#[api(resource = "structure-block-block-entity", mapped)]
+impl StructureBlockBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn get_name(&self) -> String {
+        self.0
+            .name
+            .try_lock()
+            .map_or_else(|_| String::new(), |value| value.clone())
+    }
+
+    #[must_use]
+    pub fn get_author(&self) -> String {
+        self.0
+            .author
+            .try_lock()
+            .map_or_else(|_| String::new(), |value| value.clone())
+    }
+
+    #[must_use]
+    pub fn get_mode(&self) -> String {
+        self.0
+            .mode
+            .try_lock()
+            .map_or_else(|_| String::new(), |value| value.clone())
+    }
+
+    #[must_use]
+    pub fn get_integrity(&self) -> f32 {
+        self.0.integrity.try_lock().map_or(1.0, |value| *value)
+    }
+
+    #[must_use]
+    pub fn get_seed(&self) -> i64 {
+        self.0.seed.try_lock().map_or(0, |seed| *seed)
+    }
+}
+
+pub type TestBlockBlockEntity = View<entities::test_block::TestBlockBlockEntity>;
+
+#[api(resource = "test-block-block-entity", mapped)]
+impl TestBlockBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+}
+
+pub type TestInstanceBlockBlockEntity =
+    View<entities::test_instance_block::TestInstanceBlockBlockEntity>;
+
+#[api(resource = "test-instance-block-block-entity", mapped)]
+impl TestInstanceBlockBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+}
+
+pub type TrappedChestBlockEntity = View<entities::trapped_chest::TrappedChestBlockEntity>;
+
+#[api(resource = "trapped-chest-block-entity", mapped)]
+impl TrappedChestBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+
+    #[must_use]
+    pub fn get_container(&self) -> ContainerBlockEntity {
+        self.container()
+    }
+
+    /// Number of viewers currently using this block.
+    #[must_use]
+    pub fn viewer_count(&self) -> u32 {
+        u32::from(self.0.get_viewer_count())
+    }
+}
+
+pub type TrialSpawnerBlockEntity = View<entities::trial_spawner::TrialSpawnerBlockEntity>;
+
+#[api(resource = "trial-spawner-block-entity", mapped)]
+impl TrialSpawnerBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
+    }
+}
+
+pub type VaultBlockEntity = View<entities::vault::VaultBlockEntity>;
+
+#[api(resource = "vault-block-entity", mapped)]
+impl VaultBlockEntity {
+    #[must_use]
+    pub fn get_block_entity(&self) -> BlockEntity {
+        BlockEntity(self.0.clone())
     }
 }
