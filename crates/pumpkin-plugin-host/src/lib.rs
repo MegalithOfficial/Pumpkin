@@ -19,6 +19,7 @@ pub mod recipe;
 pub mod scheduler;
 pub mod server_control;
 pub mod server_status;
+pub mod text;
 pub mod uuid;
 pub mod whitelist;
 pub mod worlds;

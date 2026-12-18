@@ -110,7 +110,11 @@ impl Value {
                 let right = b.convert(quote!(right));
                 Some(quote!({let (left,right)=#expr; (#left,#right)}))
             }
-            Self::Str | Self::Slice(_) => Some(quote!(&#expr)),
+            Self::Str => Some(quote!(&#expr)),
+            Self::Slice(inner) => Some(match inner.mapper() {
+                Some(f) => quote!(&#expr.into_iter().map(#f).collect::<Vec<_>>()),
+                None => quote!(&#expr),
+            }),
             Self::Option(inner) => inner.mapper().map(|f| quote!(#expr.map(#f))),
             Self::List(inner) => inner
                 .mapper()
@@ -356,7 +360,13 @@ fn method(
     if let Kind::Method { mutable } = op.kind {
         let res = format_ident!("{}", op.resource.as_ref().unwrap().to_upper_camel_case());
         params.push(quote!(receiver:Resource<#module::#res>));
-        args.push(if let Some(owner) = mapped {
+        args.push(if mapped.is_some() && op.execution == Execution::Sync {
+            if mutable {
+                quote!(self.get_mut(&receiver)?.into())
+            } else {
+                quote!(self.get(&receiver)?.into())
+            }
+        } else if let Some(owner) = mapped {
             // Clone the shared pointer before the future can suspend.
             borrow.extend(quote! {
                 let receiver: Arc<_> = accessor.get_res(&receiver)?;
@@ -386,8 +396,15 @@ fn method(
                 let rust = ty.rust(module);
                 params.push(quote!(#id:#rust));
                 args.push(match ty {
-                    Value::OwnedField { .. } if op.execution == Execution::Sync => {
-                        prepare.extend(quote!(let #id = self.take(#id)?;));
+                    ty if ty.owned_handle().is_some() && op.execution == Execution::Sync => {
+                        let take = match ty {
+                            Value::List(_) => quote!(self.take_many(#id)?),
+                            Value::Option(_) => {
+                                quote!(#id.map(|item| self.take(item)).transpose()?)
+                            }
+                            _ => quote!(self.take(#id)?),
+                        };
+                        prepare.extend(quote!(let #id = #take;));
                         quote!(#id)
                     }
                     ty if ty.owned_handle().is_some() => {
@@ -470,9 +487,14 @@ fn method(
             } else {
                 quote!(accessor.add_res(item))
             };
+            let inserted = if op.guest_allocation_error {
+                quote!(Ok(#add.map_err(|error| error.to_string())))
+            } else {
+                quote!(#add.map(Ok))
+            };
             let error = err.convert(quote!(error));
             quote!(match #value {
-                Ok(item)=>#add.map(Ok),
+                Ok(item)=>#inserted,
                 Err(error)=>Ok(Err(#error)),
             })
         }

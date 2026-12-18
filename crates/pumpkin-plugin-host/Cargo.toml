@@ -7,6 +7,8 @@ license.workspace = true
 publish = false
 
 [dependencies]
+ref-cast.workspace = true
+serde_json.workspace = true
 sysinfo.workspace = true
 postcard.workspace = true
 tracing.workspace = true

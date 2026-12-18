@@ -25,6 +25,7 @@ struct Attr {
     blocking: bool,
     constructor: bool,
     static_method: bool,
+    guest_allocation_error: bool,
 }
 
 fn attr(attrs: &[Attribute], names: &Names) -> Result<Option<Attr>, String> {
@@ -66,6 +67,7 @@ fn attr(attrs: &[Attribute], names: &Names) -> Result<Option<Attr>, String> {
                 }
                 "mapped" => opts.mapped = true,
                 "skip" => opts.skip = true,
+                "guest_allocation_error" => opts.guest_allocation_error = true,
                 "blocking" => opts.blocking = true,
                 "constructor" => opts.constructor = true,
                 "static_method" => opts.static_method = true,
@@ -153,6 +155,7 @@ pub struct Operation {
     pub params: Vec<Parameter>,
     pub result: Value,
     pub host_result: bool,
+    pub guest_allocation_error: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -320,7 +323,7 @@ impl Value {
             | Self::Imported { module, name } => {
                 result.insert((module.clone(), name.clone()));
             }
-            Self::List(t) | Self::Option(t) => t.imports(result),
+            Self::List(t) | Self::Slice(t) | Self::Option(t) => t.imports(result),
             Self::Pair(a, b) => {
                 a.imports(result);
                 b.imports(result);
@@ -411,8 +414,11 @@ impl Resolver<'_> {
             } => {
                 if let Type::Slice(item) = target.as_ref() {
                     let value = lower(item)?;
-                    if !matches!(*value, Value::Scalar(_)) {
-                        return Err("borrowed slices require scalar elements".into());
+                    if !matches!(
+                        *value,
+                        Value::Scalar(_) | Value::Imported { .. } | Value::Named(_)
+                    ) {
+                        return Err("borrowed slices require scalar or plain value elements".into());
                     }
                     return Ok(Value::Slice(value));
                 }
@@ -641,6 +647,14 @@ impl Resolver<'_> {
             _ => (false, &ty),
         };
         let result = self.value(ty, owner)?;
+        if opts.guest_allocation_error
+            && !matches!(&result,
+                Value::Result(ok, error) if matches!(**ok, Value::OwnedField { .. })
+                    && matches!(error.as_ref(), Value::Scalar(s) if s == "String")
+            )
+        {
+            return Err("guest_allocation_error requires Result<owned handle, String>".into());
+        }
         let own_resource =
             |ty: &Value| matches!(ty,Value::Resource{name,..} if Some(name)==resource.as_ref());
         let shared = execution != Execution::Sync && mapped;
@@ -664,17 +678,15 @@ impl Resolver<'_> {
                 .iter()
                 .any(|p| matches!(p, Parameter::Guest(_, Value::Resource { .. })))
         {
-            return Err("mapped resource arguments require an async operation".into());
+            return Err("mapped resource arguments require an async or blocking operation".into());
         }
-        if mapped && (receiver == Some(true) || (receiver.is_some() && !shared)) {
+        if shared && receiver == Some(true) {
             return Err("mapped resources require an async or blocking shared receiver".into());
         }
         let mut owned = false;
         for param in &params {
             if let Parameter::Guest(name, ty) = param {
-                if (shared || (kind == Kind::Constructor && matches!(ty, Value::OwnedField { .. })))
-                    && ty.owned_handle().is_some()
-                {
+                if (shared || execution == Execution::Sync) && ty.owned_handle().is_some() {
                     if owned {
                         return Err(format!(
                             "{name}: multiple owned handles require a cleanup adapter"
@@ -775,6 +787,7 @@ impl Resolver<'_> {
             params,
             result,
             host_result,
+            guest_allocation_error: opts.guest_allocation_error,
         })
     }
 }
@@ -850,6 +863,9 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
                 let Some(opts) = attr(&alias.attrs, &resolver.names)? else {
                     continue;
                 };
+                if opts.guest_allocation_error {
+                    return Err("guest_allocation_error requires an operation".into());
+                }
                 unconditional(&alias.attrs)?;
                 if !matches!(alias.vis, Visibility::Public(_)) || !alias.generics.params.is_empty()
                 {
@@ -932,6 +948,7 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
                     || opts.constructor
                     || opts.static_method
                     || opts.blocking
+                    || opts.guest_allocation_error
                 {
                     return Err("invalid resource options".into());
                 }
@@ -973,6 +990,7 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
             || opts.skip
             || opts.static_method
             || opts.blocking
+            || opts.guest_allocation_error
             || opts.constructor
             || opts.name.is_some()
         {
@@ -1206,8 +1224,14 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
                 }
                 _ => ty.owned_handle(),
             };
-            if let Some((module, name)) = imported {
-                handles.insert((module.clone(), name.clone()));
+            if let Some((module, handle)) = imported {
+                // The backing type of a local mapped resource is already in scope.
+                if module == &name.to_kebab_case()
+                    && resolver.mapped_resources.contains(&handle.to_kebab_case())
+                {
+                    continue;
+                }
+                handles.insert((module.clone(), handle.clone()));
             }
         }
     }

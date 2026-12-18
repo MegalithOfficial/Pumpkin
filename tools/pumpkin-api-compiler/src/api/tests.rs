@@ -366,3 +366,25 @@ fn imported_handle_borrows_cannot_escape_the_store_call() {
         assert!(discover("inventory", &source).is_err(), "{signature}");
     }
 }
+
+#[test]
+fn synchronous_transfers_reject_ambiguous_cleanup_and_error_policies() {
+    for (operation, diagnostic) in [
+        (
+            "#[api] pub fn merge(items: Vec<Entry>, other: Option<Entry>) {}",
+            "multiple owned handles",
+        ),
+        (
+            "#[api(guest_allocation_error)] pub fn read() -> Result<Entry, u32> {}",
+            "Result<owned handle, String>",
+        ),
+        (
+            "#[api(guest_allocation_error)] pub fn check() -> Result<bool, String> {}",
+            "Result<owned handle, String>",
+        ),
+    ] {
+        let source = format!(r#"#[api(resource = "entries")] pub type Entry = Data; {operation}"#);
+        let error = discover("reader", &source).unwrap_err();
+        assert!(error.contains(diagnostic), "{error}");
+    }
+}

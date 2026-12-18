@@ -360,3 +360,53 @@ async fn boss_bar_viewers_belong_to_one_player_session() -> wasmtime::Result<()>
     next.disconnect().await.map_err(wasmtime::Error::msg)?;
     Ok(())
 }
+
+#[test]
+fn translation_failure_releases_all_transferred_components() -> wasmtime::Result<()> {
+    use pumpkin_wasm_host::pumpkin::plugin::text::HostTextComponent;
+
+    let mut state = PluginHostState::new();
+    let first = state.text("first".into())?;
+    let last = state.text("last".into())?;
+    let args = vec![first, Resource::new_own(u32::MAX), last];
+    assert!(state.translate("chat.type.text".into(), args).is_err());
+    assert!(state.resource_table.is_empty());
+    Ok(())
+}
+
+#[test]
+fn text_styles_and_children_survive_owned_transfers() -> wasmtime::Result<()> {
+    use pumpkin_wasm_host::pumpkin::plugin::text::HostTextComponent;
+
+    let mut state = PluginHostState::new();
+    assert!(HostTextComponent::from_json(&mut state, "{".into())?.is_err());
+    let title = state.text("Boss".into())?;
+    let borrow = || Resource::new_borrow(title.rep());
+    state.font(borrow(), "example:hud".into())?;
+    let suffix = state.text("!".into())?;
+    state.add_child(borrow(), suffix)?;
+    assert_eq!(state.get_text(borrow())?, "Boss!");
+    let name = state.text("Dragon".into())?;
+    state.hover_show_entity(
+        borrow(),
+        "minecraft:ender_dragon".into(),
+        uuid::Uuid::nil().to_string(),
+        Some(name),
+    )?;
+    let json = state.to_json(borrow())?;
+    assert!(json.contains("example:hud") && json.contains("Dragon"));
+    HostTextComponent::drop(&mut state, title)?;
+    assert!(state.resource_table.is_empty());
+    Ok(())
+}
+
+#[test]
+fn text_json_reports_table_exhaustion_to_the_guest() -> wasmtime::Result<()> {
+    use pumpkin_wasm_host::pumpkin::plugin::text::HostTextComponent;
+
+    let mut state = PluginHostState::new();
+    state.resource_table.set_max_capacity(0);
+    assert!(HostTextComponent::from_json(&mut state, r#"{"text":"valid"}"#.into())?.is_err());
+    assert!(state.text("plain".into()).is_err());
+    Ok(())
+}

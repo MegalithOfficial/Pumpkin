@@ -194,6 +194,7 @@ serde = { version = "1.0", default-features = false, features = [
     "std",
 ] }
 serde_repr = { version = "0.1", default-features = false }
+ref-cast = "1.0"
 serde_json = { version = "1.0", default-features = false, features = ["std"] }
 
 tempfile = { version = "3.27.0", default-features = false }

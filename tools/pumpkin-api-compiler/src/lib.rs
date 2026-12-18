@@ -46,6 +46,7 @@ fn primitive(path: &str) -> Option<wit_encoder::Type> {
     use wit_encoder::Type as Wit;
     Some(match path {
         "bool" => Wit::Bool,
+        "char" => Wit::Char,
         "String" => Wit::String,
         "u8" => Wit::U8,
         "u16" => Wit::U16,
