@@ -283,13 +283,15 @@ pub fn plan(versions: &[&Resolve], rules: &[Rules]) -> Result<Vec<Route>, String
         }
         let (owner, name) = route.source.rsplit_once('/').ok_or("missing method")?;
         let f = services::interface_fn(versions[0], owner, name)?;
-        for ty in f.params.iter().skip(1).map(|p| p.ty).chain(f.result) {
-            if let Err(e) = services::retained(versions[0], ty, first, old) {
-                issues.insert(format!(
-                    "{}: legacy converter input or result {e}",
-                    route.source
-                ));
+        for param in f.params.iter().skip(1) {
+            if let Err(e) = services::adapter_input(versions[0], param.ty, first, old) {
+                issues.insert(format!("{}: legacy converter input {e}", route.source));
             }
+        }
+        if let Some(ty) = f.result
+            && let Err(e) = services::retained(versions[0], ty, first, old)
+        {
+            issues.insert(format!("{}: legacy converter result {e}", route.source));
         }
     }
     if !issues.is_empty() {

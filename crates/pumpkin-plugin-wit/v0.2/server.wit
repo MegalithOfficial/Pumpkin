@@ -1,6 +1,6 @@
 @since(version = 0.1.0)
 interface server {
-    use player.{player, server-link, known-server-link, server-link-label};
+    use player.{server-link};
     use %world.{%world, generator-phases};
 
     /// Represents the difficulty setting of a Minecraft server.
@@ -22,15 +22,8 @@ interface server {
         end,
     }
 
-    variant command-sender {
-        console,
-        player(player),
-    }
-
     /// Represents the global server instance.
     resource server {
-        execute-command: async func(command: string, sender: command-sender);
-
         /// Opens or creates a world and attaches a hybrid worldgen worker before it generates chunks.
         /// A saved world supplies its vanilla noise settings and seed. An explicit seed overrides
         /// the saved one. Returns an error if the same world and dimension are already loaded.

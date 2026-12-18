@@ -240,7 +240,12 @@ pub(super) fn wrappers<'a>(
             ) {
                 let mut cleanup = TokenStream::new();
                 for (p, arg) in f.params.iter().zip(&params).skip(1) {
-                    cleanup.extend(super::legacy::discard(old, p.ty, quote!(#arg))?);
+                    cleanup.extend(super::legacy::discard(
+                        old,
+                        p.ty,
+                        quote!(#arg),
+                        Some(&route.layout),
+                    )?);
                 }
                 let check = if f.kind.is_async() {
                     if !cleanup.is_empty() {

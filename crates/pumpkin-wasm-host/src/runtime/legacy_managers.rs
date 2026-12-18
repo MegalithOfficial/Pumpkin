@@ -119,6 +119,51 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn rejected_command_releases_the_transferred_player() -> wasmtime::Result<()> {
+        use crate::pumpkin::plugin::player::Player;
+        use pumpkin_data::dimension::Dimension;
+        use pumpkin_util::{GameMode, math::vector3::Vector3};
+
+        let (dir, server) = test_server().await?;
+        let (_other_dir, other) = test_server().await?;
+        let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
+        let player = server
+            .spawn_simulated_player(
+                &world,
+                "Sender",
+                Vector3::new(0., 64., 0.),
+                GameMode::Survival,
+            )
+            .await
+            .map_err(wasmtime::Error::msg)?;
+        let engine = new_engine(dir.path()).map_err(wasmtime::Error::new)?;
+        let component = Component::new(
+            &engine,
+            include_str!("../../tests/fixtures/command_sender.wat"),
+        )?;
+        let mut state = PluginHostState::new();
+        state.server = Some(server);
+        let foreign = state.add::<Server>(other)?;
+        let sender = state.add::<Player>(player.player().clone())?;
+        let mut store = Store::new(&engine, state);
+        let guest = setup_linker(&engine)?
+            .instantiate_async(&mut store, &component)
+            .await?;
+        let run =
+            guest.get_typed_func::<(Resource<Server>, Resource<Player>), ()>(&mut store, "run")?;
+        let Err(err) = run
+            .call_async(&mut store, (Resource::new_borrow(foreign.rep()), sender))
+            .await
+        else {
+            wasmtime::bail!("command accepted a foreign server");
+        };
+        assert!(format!("{err:#}").contains("different server"));
+        store.data_mut().drop(foreign)?;
+        assert!(store.data().resource_table.is_empty());
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn legacy_guest_borrows_and_drops_managers() -> wasmtime::Result<()> {
         let (dir, server) = test_server().await?;
         server

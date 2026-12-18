@@ -2,7 +2,7 @@ use crate::{
     HostContext, HostResult,
     server_status::{Difficulty, GameMode},
 };
-use pumpkin_core::plugin::permissions::SERVER_SHUTDOWN;
+use pumpkin_core::{command::CommandSender, plugin::permissions::SERVER_SHUTDOWN};
 use pumpkin_macros::api;
 
 /// Sets the player idle timeout in minutes. Zero disables the timeout.
@@ -79,5 +79,32 @@ pub fn set_default_game_mode(ctx: &HostContext<'_>, mode: GameMode) -> HostResul
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .gamemode = mode;
+    Ok(())
+}
+
+#[api(resource = "player")]
+pub type Player = crate::players::Player;
+
+/// Dispatches a command with console privileges. Only pass trusted input.
+/// Completion means the dispatcher returned, including when the command was rejected.
+#[api(blocking)]
+pub fn execute_as_console(ctx: &HostContext<'_>, command: &str) -> HostResult<()> {
+    dispatch(ctx, command, CommandSender::Console)
+}
+
+/// Dispatches a command using the player's position and permissions.
+/// The caller keeps the player handle.
+#[api(blocking)]
+pub fn execute_as_player(ctx: &HostContext<'_>, player: &Player, command: &str) -> HostResult<()> {
+    dispatch(ctx, command, CommandSender::Player(player.clone()))
+}
+
+/// Shared dispatch path for borrowed and transferred command senders.
+pub fn dispatch(ctx: &HostContext<'_>, command: &str, sender: CommandSender) -> HostResult<()> {
+    let server = ctx.require_server()?;
+    server
+        .command_dispatcher
+        .load()
+        .handle_command(&sender.into_source(server), command);
     Ok(())
 }

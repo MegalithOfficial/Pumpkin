@@ -339,7 +339,14 @@ interface server {
         end,
     }
 
+    variant command-sender {
+        console,
+        player(player),
+    }
+
     resource server {
+        execute-command: async func(command: string, sender: command-sender);
+
         broadcast-message: async func(message: text-component, sender: text-component);
         delete-message-by-signature: func(signature: list<u8>);
         delete-message-by-id: func(signature-id: s32);

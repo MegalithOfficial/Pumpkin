@@ -15,6 +15,28 @@ use crate::{
 };
 use wasmtime::component::{Accessor, HasSelf, Resource};
 
+// The old sender variant transfers the player, even if the server is unavailable.
+pub(super) async fn execute_command(
+    accessor: &Accessor<PluginHostState, HasSelf<PluginHostState>>,
+    command: String,
+    sender: super::v0_2_server::CommandSender,
+) -> wasmtime::Result<()> {
+    use super::v0_2_server::CommandSender;
+    use pumpkin_core::command::CommandSender as Native;
+    let sender = match sender {
+        CommandSender::Console => Native::Console,
+        CommandSender::Player(handle) => {
+            Native::Player(accessor.with(|mut host| host.get().take(handle))?)
+        }
+    };
+    let ctx = accessor.with(|mut host| host.get().api_snapshot());
+    run_blocking(accessor, move || {
+        pumpkin_plugin_host::server_control::dispatch(&ctx.context(), &command, sender)
+    })
+    .await?
+    .map_err(wasmtime::Error::msg)
+}
+
 // The released signatures transfer both text handles, even on failure.
 fn take_texts(
     state: &mut PluginHostState,

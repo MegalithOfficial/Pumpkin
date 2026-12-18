@@ -195,6 +195,7 @@ fn service_migration_preserves_the_original_receiver_across_a_rename() -> Result
             &modules,
             &routes,
             &RustBindings::default(),
+            &mut Default::default(),
         )
         .map(|v| v.to_string())
     };

@@ -69,7 +69,15 @@ pub(crate) fn legacy_bindings(
 ) -> std::result::Result<proc_macro2::TokenStream, String> {
     let bindings = host_bindings().map_err(|e| e.to_string())?;
     let (old, routes) = legacy_plan(inputs, current, &bindings)?;
-    compat::legacy::emit(&old, current, current, modules, &routes, &bindings)
+    compat::legacy::emit(
+        &old,
+        current,
+        current,
+        modules,
+        &routes,
+        &bindings,
+        &mut BTreeMap::new(),
+    )
 }
 
 // Only frozen predecessors reachable from the active contract can be loaded.
@@ -197,14 +205,17 @@ fn generate(
                 routes = compat::plan(&chain, &rules)?;
                 routes.retain(|r| !inherited.contains(&r.source));
             }
-            let body = compat::legacy::emit(&old, current, world, modules, &routes, bindings)?;
+            let body =
+                compat::legacy::emit(&old, current, world, modules, &routes, bindings, &mut defs)?;
             add_managers(
                 quote::format_ident!("patch_{}", track.label.replace('.', "_")),
                 body,
             );
         }
         if !services.is_empty() {
-            let body = compat::legacy::emit(world, current, world, modules, &services, bindings)?;
+            let body = compat::legacy::emit(
+                world, current, world, modules, &services, bindings, &mut defs,
+            )?;
             add_managers(
                 quote::format_ident!("world_{}", track.label.replace('.', "_")),
                 body,

@@ -3,9 +3,6 @@ use crate::RequireServer;
 
 use wasmtime::component::{Accessor, HasSelf, Resource};
 
-use pumpkin::plugin::server::CommandSender as WasmCommandSender;
-use pumpkin_core::command::CommandSender;
-
 use crate::pumpkin::{
     self,
     plugin::server::{Dimension, Server},
@@ -72,32 +69,6 @@ impl pumpkin::plugin::server::HostServerWithStore<PluginHostState> for HasSelf<P
                 .map_err(|_| wasmtime::Error::msg("failed to add world resource"))?)),
             Err(err) => Ok(Err(err)),
         }
-    }
-
-    async fn execute_command(
-        accessor: &Accessor<PluginHostState, Self>,
-        _rep: Resource<Server>,
-        command: String,
-        sender: WasmCommandSender,
-    ) -> wasmtime::Result<()> {
-        let (server, native_sender) = accessor.with(|mut host| -> wasmtime::Result<_> {
-            let state = host.get();
-            let server = state.require_server().cloned()?;
-            let native_sender = match sender {
-                WasmCommandSender::Console => CommandSender::Console,
-                WasmCommandSender::Player(player_res) => {
-                    let player = state.take(player_res)?;
-                    CommandSender::Player(player)
-                }
-            };
-            Ok((server, native_sender))
-        })?;
-
-        run_blocking(accessor, move || {
-            let dispatcher = server.command_dispatcher.load();
-            dispatcher.handle_command(&native_sender.into_source(&server), &command);
-        })
-        .await
     }
 }
 

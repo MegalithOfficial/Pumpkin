@@ -2,6 +2,7 @@
 interface server-control {
     use server-status.{difficulty};
     use server-status.{game-mode};
+    use player.{player};
 
     /// Sets the player idle timeout in minutes. Zero disables the timeout.
     set-idle-timeout: func(minutes: s32);
@@ -31,4 +32,12 @@ interface server-control {
 
     /// Sets the default game mode for new players. Connected players keep their current mode.
     set-default-game-mode: func(mode: game-mode);
+
+    /// Dispatches a command with console privileges. Only pass trusted input.
+    /// Completion means the dispatcher returned, including when the command was rejected.
+    execute-as-console: async func(command: string);
+
+    /// Dispatches a command using the player's position and permissions.
+    /// The caller keeps the player handle.
+    execute-as-player: async func(player: borrow<player>, command: string);
 }

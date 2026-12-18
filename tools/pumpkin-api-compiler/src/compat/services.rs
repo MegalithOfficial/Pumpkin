@@ -198,6 +198,26 @@ pub(super) fn expand(
     Ok(result)
 }
 
+// The generated historical variant can outlive its declaration. Payload
+// resources must still refer to the same live host bindings.
+pub(super) fn adapter_input(
+    old: &Resolve,
+    ty: Type,
+    original: &Schema,
+    new: &Schema,
+) -> Result<(), String> {
+    if let Type::Id(id) = ty
+        && let Kind::Variant(variant) = &old.types[canonical(old, id)].kind
+    {
+        return variant
+            .cases
+            .iter()
+            .filter_map(|case| case.ty)
+            .try_for_each(|payload| retained(old, payload, original, new));
+    }
+    retained(old, ty, original, new)
+}
+
 // Handwritten operations use the historical Rust signature. A bindgen type
 // can stand in for it only while the complete named layout is unchanged.
 pub(super) fn retained(

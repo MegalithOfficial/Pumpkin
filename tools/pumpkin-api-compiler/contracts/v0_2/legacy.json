@@ -34,6 +34,7 @@
       }
     },
     "adapters": {
+      "pumpkin:plugin/server/[method]server.execute-command": "execute_command",
       "pumpkin:plugin/server/[method]server.broadcast-message": "broadcast_message",
       "pumpkin:plugin/server/[method]server.broadcast-tab-list-header-footer": "set_tab_list",
       "pumpkin:plugin/server/[method]server.delete-message-by-signature": "delete_by_signature",

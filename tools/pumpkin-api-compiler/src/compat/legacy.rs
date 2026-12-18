@@ -2,6 +2,7 @@
 use super::{
     Route,
     services::{canonical, interface, interface_fn},
+    types::{self, Definitions, Layout},
 };
 use crate::api::{Execution, Interface, Kind, Parameter, Value};
 use heck::{ToSnakeCase, ToUpperCamelCase};
@@ -33,6 +34,7 @@ pub(crate) fn emit(
     modules: &[Interface],
     routes: &[Route],
     bindings: &super::RustBindings,
+    definitions: &mut Definitions,
 ) -> Result<TokenStream, String> {
     let mut markers = TokenStream::new();
     let mut groups = BTreeMap::<_, TokenStream>::new();
@@ -92,6 +94,7 @@ pub(crate) fn emit(
             route,
             &handle,
             receiver.asynchronous,
+            definitions,
         )?);
     }
     let groups = groups.into_values();
@@ -111,6 +114,7 @@ fn method(
     route: &Route,
     handle: &syn::Ident,
     asynchronous: bool,
+    definitions: &mut Definitions,
 ) -> Result<TokenStream, String> {
     let (owner, legacy) = route.source.rsplit_once('/').ok_or("missing source")?;
     if let Some(adapter) = &route.adapter {
@@ -121,7 +125,7 @@ fn method(
             handle,
             quote!(super::migrations::#adapter),
             legacy,
-            true,
+            Some((&route.layout, definitions)),
         );
     }
     let (target, name) = route.target.rsplit_once('/').ok_or("missing target")?;
@@ -134,7 +138,7 @@ fn method(
             return Err(format!("{legacy}: expected an async service target"));
         }
         let call = quote!(<HasSelf<PluginHostState> as crate::pumpkin::plugin::#module::HostWithStore<PluginHostState>>::#method);
-        return typed_method(current, f, handle, call, legacy, false);
+        return typed_method(current, f, handle, call, legacy, None);
     }
     let Some(op) = modules
         .iter()
@@ -279,6 +283,7 @@ pub(super) fn discard(
     resolve: &Resolve,
     ty: Type,
     value: TokenStream,
+    layout: Option<&Layout>,
 ) -> Result<TokenStream, String> {
     let Type::Id(id) = ty else {
         return Ok(TokenStream::new());
@@ -289,12 +294,40 @@ pub(super) fn discard(
             let mut code = TokenStream::new();
             for field in &record.fields {
                 let name = format_ident!("{}", field.name.to_snake_case());
-                code.extend(discard(resolve, field.ty, quote!(#value.#name))?);
+                code.extend(discard(resolve, field.ty, quote!(#value.#name), layout)?);
             }
             Ok(code)
         }
+        TypeDefKind::Variant(variant) => {
+            let mut cases = Vec::new();
+            for case in &variant.cases {
+                let Some(payload) = case.ty else { continue };
+                let code = discard(resolve, payload, quote!(item), layout)?;
+                if !code.is_empty() {
+                    cases.push((format_ident!("{}", case.name.to_upper_camel_case()), code));
+                }
+            }
+            if cases.is_empty() {
+                return Ok(TokenStream::new());
+            }
+            let path = if let Some(layout) = layout {
+                types::wire(resolve, ty, layout, &mut Definitions::new())?
+            } else {
+                wire_type(resolve, ty)?
+            };
+            if let [(name, code)] = cases.as_slice()
+                && variant.cases.len() > 1
+            {
+                return Ok(quote!(if let #path::#name(item) = #value { #code }));
+            }
+            let fallback = (cases.len() < variant.cases.len()).then(|| quote!(_ => {}));
+            let arms = cases
+                .iter()
+                .map(|(name, code)| quote!(#path::#name(item) => {#code},));
+            Ok(quote!(match #value {#(#arms)* #fallback}))
+        }
         TypeDefKind::Option(t) | TypeDefKind::List(t) => {
-            let code = discard(resolve, *t, quote!(item))?;
+            let code = discard(resolve, *t, quote!(item), layout)?;
             if code.is_empty() {
                 return Ok(code);
             }
@@ -323,15 +356,30 @@ fn typed_method(
     handle: &syn::Ident,
     target: TokenStream,
     legacy: &str,
-    custom: bool,
+    mut custom: Option<(&Layout, &mut Definitions)>,
 ) -> Result<TokenStream, String> {
     let mut args = Vec::new();
     let mut types = Vec::new();
     let mut cleanup = TokenStream::new();
-    for (index, param) in f.params.iter().skip(usize::from(custom)).enumerate() {
+    for (index, param) in f
+        .params
+        .iter()
+        .skip(usize::from(custom.is_some()))
+        .enumerate()
+    {
         let arg = format_ident!("arg_{index}");
-        types.push(wire_type(resolve, param.ty)?);
-        cleanup.extend(discard(resolve, param.ty, quote!(#arg))?);
+        let ty = if let Some((layout, defs)) = &mut custom {
+            types::wire(resolve, param.ty, layout, defs)?
+        } else {
+            wire_type(resolve, param.ty)?
+        };
+        types.push(ty);
+        cleanup.extend(discard(
+            resolve,
+            param.ty,
+            quote!(#arg),
+            custom.as_ref().map(|(layout, _)| *layout),
+        )?);
         args.push(arg);
     }
     let check = if f.kind.is_async() {
