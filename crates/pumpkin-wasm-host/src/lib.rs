@@ -39,7 +39,6 @@ pub mod commands;
 pub mod common;
 pub mod concurrent_store;
 pub mod context;
-pub mod display;
 pub mod enchantment;
 pub mod entity;
 pub mod events;
@@ -1035,20 +1034,8 @@ mod resource_with {
         type Internal = Arc<dyn EntityBase>;
     }
 
-    impl FromResource for plugin::display::DisplayEntity {
-        type Internal = Arc<dyn EntityBase>;
-    }
-    impl FromResource for plugin::display::BlockDisplayEntity {
-        type Internal = Arc<pumpkin_core::entity::decoration::display::BlockDisplayEntity>;
-    }
     impl FromResource for plugin::display::ItemDisplayEntity {
         type Internal = Arc<pumpkin_core::entity::decoration::display::ItemDisplayEntity>;
-    }
-    impl FromResource for plugin::display::TextDisplayEntity {
-        type Internal = Arc<pumpkin_core::entity::decoration::display::TextDisplayEntity>;
-    }
-    impl FromResource for plugin::display::InteractionEntity {
-        type Internal = Arc<pumpkin_core::entity::interaction::InteractionEntity>;
     }
 
     impl FromResource for plugin::world::ChunkBuffer {

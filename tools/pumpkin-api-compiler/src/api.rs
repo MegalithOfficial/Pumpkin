@@ -672,11 +672,11 @@ impl Resolver<'_> {
         if !shared_output && !handle_output {
             result.check_output(execution)?;
         }
-        if mapped
-            && !shared
-            && params
-                .iter()
-                .any(|p| matches!(p, Parameter::Guest(_, Value::Resource { .. })))
+        if !shared
+            && params.iter().any(|param| {
+                matches!(param, Parameter::Guest(_, Value::Resource { name, .. })
+                if mapped || self.mapped_resources.contains(name))
+            })
         {
             return Err("mapped resource arguments require an async or blocking operation".into());
         }

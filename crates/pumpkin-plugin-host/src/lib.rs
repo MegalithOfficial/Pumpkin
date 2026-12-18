@@ -6,6 +6,7 @@ pub mod bans;
 pub mod biome_registry;
 pub mod boss_bar;
 pub mod datapack;
+pub mod display;
 pub mod enchantments;
 pub mod i18n;
 pub mod ipc;

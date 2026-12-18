@@ -49,6 +49,7 @@ world plugin {
     import biome-registry;
     import boss-bar;
     import datapack;
+    import display;
     import i18n;
     import ipc;
     import item-stack;
@@ -73,8 +74,6 @@ world plugin {
     import screens;
     /// Provides player statistics categories and types.
     import statistics;
-    /// Provides Display and Interaction entities.
-    import display;
     /// Provides game rules definitions and queries.
     import game-rules;
     /// Provides game event types.

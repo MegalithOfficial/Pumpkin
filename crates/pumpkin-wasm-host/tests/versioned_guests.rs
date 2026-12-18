@@ -410,3 +410,81 @@ fn text_json_reports_table_exhaustion_to_the_guest() -> wasmtime::Result<()> {
     assert!(state.text("plain".into()).is_err());
     Ok(())
 }
+
+#[tokio::test]
+async fn display_views_share_an_entity_but_own_their_handles() -> wasmtime::Result<()> {
+    use pumpkin_core::entity::{Entity, decoration::display::ItemDisplayEntity};
+    use pumpkin_data::{dimension::Dimension, entity::EntityType};
+    use pumpkin_util::math::vector3::Vector3;
+    use pumpkin_wasm_host::pumpkin::plugin::{
+        display::{HostBlockDisplayEntity, HostDisplayEntity, HostItemDisplayEntity},
+        world::{Entity as GuestEntity, HostEntity},
+    };
+
+    let (_dir, server) = test_server().await?;
+    let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
+    let entity = ItemDisplayEntity::new(Entity::new(
+        world,
+        Vector3::new(0., 64., 0.),
+        &EntityType::ITEM_DISPLAY,
+    ));
+    let mut state = PluginHostState::new();
+    let original = state.add::<GuestEntity>(entity.clone())?;
+    let borrow = || Resource::new_borrow(original.rep());
+    assert!(HostBlockDisplayEntity::from_entity(&mut state, borrow())?.is_none());
+    let Some(view) = HostItemDisplayEntity::from_entity(&mut state, borrow())? else {
+        wasmtime::bail!("missing item display view");
+    };
+    let base = HostItemDisplayEntity::get_display(&mut state, Resource::new_borrow(view.rep()))?;
+    HostEntity::drop(&mut state, original)?;
+    HostItemDisplayEntity::drop(&mut state, view)?;
+    HostDisplayEntity::set_interpolation_start(&mut state, Resource::new_borrow(base.rep()), 5)?;
+    assert_eq!(entity.display.get_interpolation_start_delta_ticks(), 5);
+    let recovered = HostDisplayEntity::get_entity(&mut state, Resource::new_borrow(base.rep()))?;
+    let expected: Arc<dyn pumpkin_core::entity::EntityBase> = entity;
+    assert!(Arc::ptr_eq(state.get(&recovered)?, &expected));
+    HostEntity::drop(&mut state, recovered)?;
+    HostDisplayEntity::drop(&mut state, base)?;
+    assert!(state.resource_table.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn invalid_display_block_ids_do_not_wrap() -> wasmtime::Result<()> {
+    use pumpkin_core::entity::{Entity, decoration::display::BlockDisplayEntity};
+    use pumpkin_data::{dimension::Dimension, entity::EntityType};
+    use pumpkin_util::math::vector3::Vector3;
+    use pumpkin_wasm_host::pumpkin::plugin::{
+        display::HostBlockDisplayEntity,
+        world::{Entity as GuestEntity, HostEntity},
+    };
+
+    let (_dir, server) = test_server().await?;
+    let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
+    let entity = BlockDisplayEntity::new(Entity::new(
+        world,
+        Vector3::new(0., 64., 0.),
+        &EntityType::BLOCK_DISPLAY,
+    ));
+    let mut state = PluginHostState::new();
+    let original = state.add::<GuestEntity>(entity.clone())?;
+    let Some(view) =
+        HostBlockDisplayEntity::from_entity(&mut state, Resource::new_borrow(original.rep()))?
+    else {
+        wasmtime::bail!("missing block display view");
+    };
+    HostEntity::drop(&mut state, original)?;
+    for invalid in [-1, i32::from(u16::MAX) + 1] {
+        entity.set_block_state(invalid);
+        assert!(
+            HostBlockDisplayEntity::get_block_state_id(
+                &mut state,
+                Resource::new_borrow(view.rep())
+            )
+            .is_err()
+        );
+    }
+    HostBlockDisplayEntity::drop(&mut state, view)?;
+    assert!(state.resource_table.is_empty());
+    Ok(())
+}

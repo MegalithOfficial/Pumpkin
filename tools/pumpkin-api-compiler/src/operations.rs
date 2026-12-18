@@ -346,6 +346,7 @@ fn method(
     op: &Operation,
     module: &syn::Ident,
     mapped: Option<&syn::Path>,
+    mapped_resources: &std::collections::BTreeSet<String>,
 ) -> Result<TokenStream, String> {
     let name = if op.kind == Kind::Constructor {
         format_ident!("new")
@@ -514,11 +515,16 @@ fn method(
             };
             quote!(let value=#value; #add)
         }
-        Value::Resource { .. } if mapped.is_some() && op.execution != Execution::Sync => {
+        Value::Resource { name, .. }
+            if mapped_resources.contains(name) && op.execution != Execution::Sync =>
+        {
             quote!(let value=#value;accessor.add_res(value.0))
         }
-        Value::Resource { .. } if mapped.is_some() => quote!(let value=#value;self.add(value.0)),
-        Value::Option(inner) if mapped.is_some() && matches!(**inner, Value::Resource { .. }) => {
+        Value::Resource { name, .. } if mapped_resources.contains(name) => {
+            quote!(let value=#value;self.add(value.0))
+        }
+        Value::Option(inner) if matches!(inner.as_ref(), Value::Resource { name, .. } if mapped_resources.contains(name)) =>
+        {
             quote!(let value=#value;value.map(|item|self.add(item.0)).transpose())
         }
         Value::Mapped { .. } if op.execution == Execution::Sync => {
@@ -578,7 +584,7 @@ pub fn host(api: &Interface) -> Result<TokenStream, String> {
             .iter()
             .filter(|o| o.resource.as_ref() == resource.map(|(_, n)| n))
         {
-            let tokens = method(op, &module, mapped.as_ref())?;
+            let tokens = method(op, &module, mapped.as_ref(), &api.mapped_resources)?;
             if op.execution == Execution::Sync {
                 direct.extend(tokens)
             } else {
