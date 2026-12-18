@@ -2,7 +2,6 @@
 interface server {
     use player.{player, server-link, known-server-link, server-link-label};
     use %world.{%world, generator-phases};
-    use advancement.{advancement-info};
 
     /// Represents the difficulty setting of a Minecraft server.
     enum difficulty {
@@ -44,9 +43,6 @@ interface server {
             config: list<u8>,
             phases: generator-phases,
         ) -> result<%world, string>;
-
-        /// Returns detailed information about an advancement by its ID (e.g., "minecraft:story/mine_stone" or "story/mine_stone").
-        get-advancement: func(id: string) -> option<advancement-info>;
 
         /// Broadcasts custom server links to all connected players (displayed in the client Esc pause menu in 1.21+).
         set-server-links: func(links: list<server-link>);

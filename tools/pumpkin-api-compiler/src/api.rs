@@ -355,7 +355,7 @@ impl Value {
                 }
                 Ok(())
             }
-            Self::Mapped(_) if execution == Execution::Async => Ok(()),
+            Self::Mapped(_) if execution != Execution::Blocking => Ok(()),
             Self::Option(t) if matches!(**t, Self::Mapped(_) | Self::OwnedRecord(_)) => {
                 t.check_output(execution)
             }

@@ -2679,7 +2679,7 @@ impl pumpkin::plugin::player::HostPlayer for PluginHostState {
         advancement_id: String,
     ) -> wasmtime::Result<Option<pumpkin::plugin::advancement::AdvancementProgress>> {
         let player = self.get(&player)?;
-        let Some(advancement) = crate::advancement::find_advancement(&advancement_id) else {
+        let Some(advancement) = pumpkin_plugin_host::advancement::get(&advancement_id) else {
             return Ok(None);
         };
         let guard = player.advancements.lock_ignore_poison();
@@ -2717,7 +2717,7 @@ impl pumpkin::plugin::player::HostPlayer for PluginHostState {
         criterion: String,
     ) -> wasmtime::Result<bool> {
         let player = self.get(&player)?;
-        let Some(advancement) = crate::advancement::find_advancement(&advancement_id) else {
+        let Some(advancement) = pumpkin_plugin_host::advancement::get(&advancement_id) else {
             return Ok(false);
         };
         let mut guard = player.advancements.lock_ignore_poison();
@@ -2734,7 +2734,7 @@ impl pumpkin::plugin::player::HostPlayer for PluginHostState {
         advancement_id: String,
     ) -> wasmtime::Result<bool> {
         let player = self.get(&player)?;
-        let Some(advancement) = crate::advancement::find_advancement(&advancement_id) else {
+        let Some(advancement) = pumpkin_plugin_host::advancement::get(&advancement_id) else {
             return Ok(false);
         };
         let mut guard = player.advancements.lock_ignore_poison();
@@ -2761,7 +2761,7 @@ impl pumpkin::plugin::player::HostPlayer for PluginHostState {
         advancement_id: String,
     ) -> wasmtime::Result<bool> {
         let player = self.get(&player)?;
-        let Some(advancement) = crate::advancement::find_advancement(&advancement_id) else {
+        let Some(advancement) = pumpkin_plugin_host::advancement::get(&advancement_id) else {
             return Ok(false);
         };
         let guard = player.advancements.lock_ignore_poison();
@@ -2805,7 +2805,7 @@ impl pumpkin::plugin::player::HostPlayer for PluginHostState {
         let player = self.get(&player)?;
         let target_adv = tab_id
             .as_deref()
-            .and_then(crate::advancement::find_advancement);
+            .and_then(pumpkin_plugin_host::advancement::get);
         let mut guard = player.advancements.lock_ignore_poison();
         guard.set_selected_tab(target_adv);
         Ok(())
@@ -3885,7 +3885,7 @@ impl pumpkin::plugin::player::HostPlayerWithStore<PluginHostState> for HasSelf<P
         criterion: String,
     ) -> wasmtime::Result<bool> {
         let player = accessor.get_res(&player)?;
-        let Some(advancement) = crate::advancement::find_advancement(&advancement_id) else {
+        let Some(advancement) = pumpkin_plugin_host::advancement::get(&advancement_id) else {
             return Ok(false);
         };
 
@@ -3911,7 +3911,7 @@ impl pumpkin::plugin::player::HostPlayerWithStore<PluginHostState> for HasSelf<P
         advancement_id: String,
     ) -> wasmtime::Result<bool> {
         let player = accessor.get_res(&player)?;
-        let Some(advancement) = crate::advancement::find_advancement(&advancement_id) else {
+        let Some(advancement) = pumpkin_plugin_host::advancement::get(&advancement_id) else {
             return Ok(false);
         };
 

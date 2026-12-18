@@ -149,7 +149,7 @@ pub use worldgen::{ChunkGenerator, GeneratorManager, register_chunk_generator};
 /// Advancement WIT API re-exports.
 pub mod advancement {
     pub use crate::wit::pumpkin::plugin::advancement::{
-        AdvancementDisplay, AdvancementInfo, AdvancementProgress, FrameType,
+        AdvancementDisplay, AdvancementInfo, AdvancementProgress, FrameType, get, list_ids,
     };
 }
 

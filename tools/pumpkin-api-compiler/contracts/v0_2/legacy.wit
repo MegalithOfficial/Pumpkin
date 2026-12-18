@@ -159,7 +159,40 @@ interface common {
 
 interface %world { resource %world; }
 
+interface advancement {
+    use text.{text-component};
+
+    /// Frame type for an advancement.
+    enum frame-type {
+        task,
+        challenge,
+        goal,
+    }
+
+    /// Display information for an advancement.
+    record advancement-display {
+        title: text-component,
+        description: text-component,
+        frame: frame-type,
+        show-toast: bool,
+        hidden: bool,
+        announce-to-chat: bool,
+        background: option<string>,
+        x: f32,
+        y: f32,
+    }
+
+    /// Detailed information about an advancement.
+    record advancement-info {
+        id: string,
+        parent-id: option<string>,
+        criteria: list<string>,
+        display: option<advancement-display>,
+    }
+}
+
 interface server {
+    use advancement.{advancement-info};
     use text.{text-component};
     use %world.{%world};
     use common.{game-mode};
@@ -353,6 +386,7 @@ interface server {
         get-java-ip: func() -> string;
         get-bedrock-ip: func() -> option<string>;
         has-world: func(name: string) -> bool;
+        get-advancement: func(id: string) -> option<advancement-info>;
         get-all-advancement-ids: func() -> list<string>;
         set-idle-timeout: func(minutes: s32);
         set-tick-rate: func(tick-rate: f32);

@@ -31,7 +31,7 @@ pub use crate::bindings::pumpkin;
 use wasmtime::component::{Accessor, HasSelf, InstancePre, Linker, Resource};
 use wasmtime::{Engine, Store};
 
-pub mod advancement;
+mod advancement;
 pub mod args;
 mod bindings;
 pub mod block_entity;
@@ -1066,7 +1066,6 @@ impl pumpkin::plugin::bedrock_packets::Host for PluginHostState {}
 impl pumpkin::plugin::data_components::Host for PluginHostState {}
 impl pumpkin::plugin::biomes::Host for PluginHostState {}
 impl pumpkin::plugin::attributes::Host for PluginHostState {}
-impl pumpkin::plugin::advancement::Host for PluginHostState {}
 impl pumpkin::plugin::damage_types::Host for PluginHostState {}
 impl pumpkin::plugin::screens::Host for PluginHostState {}
 impl pumpkin::plugin::statistics::Host for PluginHostState {}

@@ -15,17 +15,6 @@ use crate::state::PluginHostState;
 impl pumpkin::plugin::server::Host for PluginHostState {}
 
 impl pumpkin::plugin::server::HostServer for PluginHostState {
-    fn get_advancement(
-        &mut self,
-        _rep: Resource<Server>,
-        id: String,
-    ) -> wasmtime::Result<Option<pumpkin::plugin::advancement::AdvancementInfo>> {
-        let Some(advancement) = crate::advancement::find_advancement(&id) else {
-            return Ok(None);
-        };
-        crate::advancement::to_wasm_advancement_info(self, advancement).map(Some)
-    }
-
     fn set_server_links(
         &mut self,
         _rep: Resource<Server>,

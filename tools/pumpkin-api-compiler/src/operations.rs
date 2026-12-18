@@ -486,12 +486,19 @@ fn method(
         Value::Option(inner) if mapped.is_some() && matches!(**inner, Value::Resource { .. }) => {
             quote!(let value=#value;value.map(|item|self.add(item.0)).transpose())
         }
+        Value::Mapped(_) if op.execution == Execution::Sync => {
+            quote! {let value=#value; #ty::from_host(self,value)}
+        }
         Value::Mapped(_) => {
             quote! {let value=#value; accessor.with(|mut host| #ty::from_host(host.get(),value))}
         }
         Value::Option(inner) if matches!(**inner, Value::Mapped(_)) => {
             let ty = inner.rust(module);
-            quote! {let value=#value; value.map(|item|accessor.with(|mut host| #ty::from_host(host.get(),item))).transpose()}
+            if op.execution == Execution::Sync {
+                quote! {let value=#value; value.map(|item|#ty::from_host(self,item)).transpose()}
+            } else {
+                quote! {let value=#value; value.map(|item|accessor.with(|mut host| #ty::from_host(host.get(),item))).transpose()}
+            }
         }
         Value::Resource { .. } => quote! {let value=#value; self.add(value)},
         Value::Option(inner) if matches!(**inner, Value::Resource { .. }) => {

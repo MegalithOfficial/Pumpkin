@@ -263,15 +263,6 @@ pub fn has_world(ctx: &HostContext<'_>, name: &str) -> HostResult<bool> {
     Ok(ctx.require_server()?.get_world_by_name(name).is_some())
 }
 
-/// Lists the identifiers of the built-in advancements.
-#[api]
-pub fn get_all_advancement_ids() -> Vec<String> {
-    pumpkin_data::Advancement::get_identifier_list()
-        .iter()
-        .map(ToString::to_string)
-        .collect()
-}
-
 #[api(import = "server")]
 pub type Difficulty = pumpkin_util::Difficulty;
 

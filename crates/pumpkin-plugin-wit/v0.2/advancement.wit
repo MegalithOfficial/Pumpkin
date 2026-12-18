@@ -39,4 +39,12 @@ interface advancement {
         awarded-criteria: list<string>,
         remaining-criteria: list<string>,
     }
+
+    // Generated declarations
+    /// Looks up a built-in advancement, with or without the minecraft namespace.
+    /// Each returned display owns its title and description.
+    get: func(id: string) -> option<advancement-info>;
+
+    /// Lists the identifiers of the built-in advancements.
+    list-ids: func() -> list<string>;
 }

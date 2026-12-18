@@ -267,3 +267,23 @@ async fn whitelist_uses_shared_uuid_without_retaining_a_manager() -> wasmtime::R
     assert!(state.resource_table.is_empty());
     Ok(())
 }
+
+#[test]
+fn advancement_display_transfers_two_independent_text_handles() -> wasmtime::Result<()> {
+    use pumpkin_wasm_host::pumpkin::plugin::advancement::Host;
+    let mut state = PluginHostState::new();
+    assert!(Host::get(&mut state, "other:story/mine_stone".into())?.is_none());
+    assert!(state.resource_table.is_empty());
+    for id in ["story/mine_stone", "minecraft:story/mine_stone"] {
+        let Some(info) = Host::get(&mut state, id.into())? else {
+            wasmtime::bail!("missing advancement {id}");
+        };
+        let Some(display) = info.display else {
+            wasmtime::bail!("missing display for {id}");
+        };
+        state.drop(display.title)?;
+        state.drop(display.description)?;
+        assert!(state.resource_table.is_empty());
+    }
+    Ok(())
+}
