@@ -1272,9 +1272,6 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
         }
     }
 
-    if external_wit && (!types.is_empty() || !resolver.resources.is_empty()) {
-        return Err("an externally defined interface cannot also generate types".into());
-    }
     Ok(Interface {
         external_wit,
         aliases: resolver.aliases,

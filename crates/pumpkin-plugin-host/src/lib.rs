@@ -2,6 +2,7 @@ use pumpkin_core::server::Server;
 use std::sync::Arc;
 
 pub mod advancement;
+pub mod args;
 pub mod bans;
 pub mod biome_registry;
 pub mod boss_bar;
@@ -36,6 +37,7 @@ pub type HostResult<T, E = &'static str> = Result<T, E>;
 pub struct HostContext<'a> {
     pub server: Option<&'a Arc<Server>>,
     pub name: Option<&'a str>,
+    pub commands: Option<std::sync::Weak<dyn command::CommandCallbacks>>,
     pub task_owner: Option<std::sync::Weak<dyn scheduler::TaskOwner>>,
     pub permissions: &'a [String],
 }

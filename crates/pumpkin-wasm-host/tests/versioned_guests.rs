@@ -735,3 +735,50 @@ async fn private_scoreboard_reads_do_not_replace_the_active_board() -> wasmtime:
     );
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn command_player_arguments_roll_back_on_table_exhaustion() -> wasmtime::Result<()> {
+    use pumpkin_data::dimension::Dimension;
+    use pumpkin_plugin_host::args::OwnedArg;
+    use pumpkin_util::{GameMode, math::vector3::Vector3};
+    use pumpkin_wasm_host::pumpkin::plugin::command::{ConsumedArgs, HostConsumedArgs};
+
+    let (_dir, server) = test_server().await?;
+    let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
+    let player = server
+        .spawn_simulated_player(
+            &world,
+            "Target",
+            Vector3::new(0., 64., 0.),
+            GameMode::Survival,
+        )
+        .await
+        .map_err(wasmtime::Error::msg)?;
+    let mut state = PluginHostState::new();
+    state.resource_table.set_max_capacity(2);
+    let players = vec![player.player().clone(); 2];
+    let args =
+        state.add::<ConsumedArgs>([("targets".into(), OwnedArg::Players(players))].into())?;
+    assert!(
+        HostConsumedArgs::get_value(
+            &mut state,
+            Resource::new_borrow(args.rep()),
+            "targets".into()
+        )
+        .is_err()
+    );
+    HostConsumedArgs::drop(&mut state, args)?;
+    assert!(state.resource_table.is_empty());
+    Ok(())
+}
+
+#[test]
+fn command_rejected_receiver_still_consumes_child() -> wasmtime::Result<()> {
+    use pumpkin_wasm_host::pumpkin::plugin::command::{HostCommand, HostCommandNode};
+
+    let mut state = PluginHostState::new();
+    let node = HostCommandNode::literal(&mut state, "child".into())?;
+    assert!(HostCommand::then(&mut state, Resource::new_borrow(u32::MAX), node).is_err());
+    assert!(state.resource_table.is_empty());
+    Ok(())
+}

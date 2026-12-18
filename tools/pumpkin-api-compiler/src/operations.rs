@@ -239,6 +239,10 @@ pub fn wit(api: &Interface) -> String {
     if !api.imports.is_empty() || !api.handle_imports.is_empty() {
         wit.push('\n');
     }
+    append_declarations(api, wit)
+}
+
+pub(crate) fn append_declarations(api: &Interface, mut wit: String) -> String {
     for alias in &api.aliases {
         docs(&mut wit, "    ", &alias.docs);
         writeln!(
@@ -267,10 +271,6 @@ pub fn wit(api: &Interface) -> String {
         }
         wit.push_str("    }\n\n");
     }
-    append_functions(api, wit)
-}
-
-pub(crate) fn append_functions(api: &Interface, mut wit: String) -> String {
     for op in api.operations.iter().filter(|o| o.kind == Kind::Function) {
         signature(&mut wit, op);
         wit.push('\n');

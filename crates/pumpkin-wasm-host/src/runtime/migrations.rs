@@ -16,6 +16,18 @@ use crate::{
 };
 use wasmtime::component::{Accessor, HasSelf, Resource};
 
+// No requirement callback was ever exported. Never turn this failure into an
+// unrestricted command.
+pub(super) fn unsupported_command_requirement(
+    _state: &PluginHostState,
+    _node: Resource<crate::pumpkin::plugin::command::CommandNode>,
+    _handler_id: u32,
+) -> wasmtime::Result<()> {
+    Err(wasmtime::Error::msg(
+        "require_with_handler_id not implemented",
+    ))
+}
+
 // Released calls transferred the player. Current calls only borrow it.
 pub(super) async fn show_boss_bar(
     accessor: &Accessor<PluginHostState, HasSelf<PluginHostState>>,

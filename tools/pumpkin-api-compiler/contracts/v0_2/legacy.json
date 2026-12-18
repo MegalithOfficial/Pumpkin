@@ -34,6 +34,7 @@
       }
     },
     "adapters": {
+      "pumpkin:plugin/command/[method]command-node.require-with-handler-id": "unsupported_command_requirement",
       "pumpkin:plugin/boss-bar/[method]boss-bar.add-player": "show_boss_bar",
       "pumpkin:plugin/boss-bar/[method]boss-bar.remove-player": "hide_boss_bar",
       "pumpkin:plugin/server/[method]server.execute-command": "execute_command",
@@ -49,6 +50,7 @@
       "pumpkin:plugin/server/[method]ban-manager.ban-ip": "ban_ip"
     },
     "renames": {
+      "pumpkin:plugin/command/[method]command-sender.send-system-message": "pumpkin:plugin/command/[method]command-sender.send-message",
       "pumpkin:plugin/inventory/[method]inventory.get-all-items": "pumpkin:plugin/inventory/[method]inventory.get-storage-contents",
       "pumpkin:plugin/inventory/[method]inventory.set-all-items": "pumpkin:plugin/inventory/[method]inventory.set-storage-contents",
       "pumpkin:plugin/server/[method]server.set-server-links": "pumpkin:plugin/server-control/broadcast-links",

@@ -260,7 +260,11 @@ pub(super) fn wrappers<'a>(
                     }
                     quote!(caller.data().get(&arg_0))
                 };
-                validate = quote!(if let Err(error)=#check { #cleanup return Err(error); });
+                validate = if cleanup.is_empty() {
+                    quote!(#check?;)
+                } else {
+                    quote!(if let Err(error)=#check { #cleanup return Err(error); })
+                };
             }
             let call = if f.kind.is_async() {
                 quote!(#path(accessor,#(#args,)*).await)

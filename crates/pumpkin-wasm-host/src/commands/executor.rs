@@ -11,11 +11,8 @@ use pumpkin_core::{
     command::{
         context::command_context::CommandContext,
         errors::error_types::DISPATCHER_PARSE_EXCEPTION,
-        node::{CommandExecutor, CommandExecutorResult},
-        suggestion::{
-            provider::SuggestionProvider,
-            suggestions::{Suggestions, SuggestionsBuilder},
-        },
+        node::CommandExecutorResult,
+        suggestion::suggestions::{Suggestions, SuggestionsBuilder},
     },
     server::Server,
 };
@@ -23,8 +20,8 @@ use pumpkin_core::{
 fn map_command_result(
     state: &mut PluginHostState,
     result: Result<i32, CommandErrorWit>,
-) -> CommandExecutorResult {
-    match result {
+) -> wasmtime::Result<CommandExecutorResult> {
+    Ok(match result {
         Ok(value) => Ok(value),
         Err(CommandErrorWit::InvalidConsumption(value)) => Err(DISPATCHER_PARSE_EXCEPTION
             .create_without_context(TextComponent::text(format!(
@@ -34,33 +31,28 @@ fn map_command_result(
             .create_without_context(TextComponent::text("Invalid requirement"))),
         Err(CommandErrorWit::PermissionDenied) => Err(DISPATCHER_PARSE_EXCEPTION
             .create_without_context(TextComponent::text("Permission denied"))),
-        Err(CommandErrorWit::CommandFailed(resource)) => Err(DISPATCHER_PARSE_EXCEPTION
-            .create_without_context(
-                state
-                    .take(resource)
-                    .expect("todo: make this method return a result"),
-            )),
-    }
+        Err(CommandErrorWit::CommandFailed(resource)) => {
+            Err(DISPATCHER_PARSE_EXCEPTION.create_without_context(state.take(resource)?))
+        }
+    })
 }
 
-pub struct WasmCommandExecutor {
-    pub handler_id: u32,
-    pub plugin: Arc<WasmPlugin>,
-    pub server: Arc<Server>,
-}
-
-impl CommandExecutor for WasmCommandExecutor {
-    fn execute(&self, context: &CommandContext) -> CommandExecutorResult {
+impl pumpkin_plugin_host::command::CommandCallbacks for WasmPlugin {
+    fn execute(
+        self: Arc<Self>,
+        handler_id: u32,
+        server: Arc<Server>,
+        context: &CommandContext,
+    ) -> CommandExecutorResult {
         let sender = context.source.output.clone();
-        let server = self.server.clone();
+
         let consumed_args = build_consumed_args_from_context(context);
-        let handler_id = self.handler_id;
-        let plugin = Arc::clone(&self.plugin);
+
+        let plugin = Arc::clone(&self);
 
         tokio::task::block_in_place(|| {
             tokio::runtime::Handle::current().block_on(async {
-                self.plugin
-                    .store
+                self.store
                     .call_guest(move |mut guest| {
                         Box::pin(async move {
                             let (sender_resource, server_resource, args_resource) =
@@ -100,7 +92,8 @@ impl CommandExecutor for WasmCommandExecutor {
                                 .await;
 
                             guest.with(|mut store| {
-                                result.map(|result| map_command_result(store.data_mut(), result))
+                                result
+                                    .and_then(|result| map_command_result(store.data_mut(), result))
                             })
                         })
                     })
@@ -116,18 +109,16 @@ impl CommandExecutor for WasmCommandExecutor {
             })
         })
     }
-}
-
-pub struct WasmCommandSuggestionProvider {
-    pub handler_id: u32,
-    pub plugin: Arc<WasmPlugin>,
-    pub server: Arc<Server>,
-}
-
-impl SuggestionProvider for WasmCommandSuggestionProvider {
-    fn suggest(&self, context: &CommandContext, builder: SuggestionsBuilder) -> Suggestions {
+    fn suggest(
+        self: Arc<Self>,
+        handler_id: u32,
+        server: Arc<Server>,
+        context: &CommandContext,
+        builder: SuggestionsBuilder,
+    ) -> Suggestions {
+        let runtime = server.runtime.clone();
         let sender = context.source.output.clone();
-        let server = self.server.clone();
+
         let input = context.input.clone();
         let request = SuggestionRequest {
             input: input.clone(),
@@ -135,14 +126,13 @@ impl SuggestionProvider for WasmCommandSuggestionProvider {
             start: builder.start.try_into().unwrap_or(u32::MAX),
             remaining: builder.remaining().to_string(),
         };
-        let handler_id = self.handler_id;
-        let plugin = Arc::clone(&self.plugin);
+
+        let plugin = Arc::clone(&self);
 
         // The console asks for suggestions from its own thread, outside Tokio
         tokio::task::block_in_place(|| {
-            self.server.runtime.block_on(async {
+            runtime.block_on(async {
                 match self
-                    .plugin
                     .store
                     .call_guest(move |mut guest| {
                         Box::pin(async move {
@@ -168,21 +158,29 @@ impl SuggestionProvider for WasmCommandSuggestionProvider {
                                 )
                                 .await;
                             guest.with(|mut store| {
-                                response.map(|response| {
+                                response.and_then(|response| {
                                     let mut builder = builder;
-                                    for suggestion in response.values {
+                                    let mut values = response.values.into_iter();
+                                    while let Some(suggestion) = values.next() {
                                         if let Some(tooltip) = suggestion.tooltip {
-                                            let text = store
-                                                .data_mut()
-                                                .take(tooltip)
-                                                .expect("Invalid text component");
+                                            let text = match store.data_mut().take(tooltip) {
+                                                Ok(text) => text,
+                                                Err(error) => {
+                                                    for handle in
+                                                        values.filter_map(|item| item.tooltip)
+                                                    {
+                                                        store.data_mut().discard(handle);
+                                                    }
+                                                    return Err(error);
+                                                }
+                                            };
                                             builder = builder
                                                 .suggest_with_tooltip(suggestion.value, text);
                                         } else {
                                             builder = builder.suggest(suggestion.value);
                                         }
                                     }
-                                    builder.build()
+                                    Ok(builder.build())
                                 })
                             })
                         })

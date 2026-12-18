@@ -32,7 +32,7 @@ use wasmtime::component::{Accessor, HasSelf, InstancePre, Linker, Resource};
 use wasmtime::{Engine, Store};
 
 mod advancement;
-pub mod args;
+pub use pumpkin_plugin_host::args;
 mod bindings;
 pub mod block_entity;
 pub mod commands;
@@ -776,10 +776,7 @@ mod resource_with {
     use super::pumpkin::plugin;
     use crate::{
         args::OwnedArg,
-        state::{
-            ChunkBuffer, FromResource, InventoryProvider, ScoreboardProvider, WasmCommand,
-            WasmCommandNode,
-        },
+        state::{ChunkBuffer, FromResource, InventoryProvider, ScoreboardProvider},
     };
     use pumpkin_core::{
         command::CommandSender,
@@ -836,17 +833,11 @@ mod resource_with {
     impl FromResource for plugin::text::TextComponent {
         type Internal = TextComponent;
     }
-    impl FromResource for plugin::command::Command {
-        type Internal = WasmCommand;
-    }
     impl FromResource for plugin::command::CommandSender {
         type Internal = CommandSender;
     }
     impl FromResource for plugin::command::ConsumedArgs {
         type Internal = HashMap<String, OwnedArg>;
-    }
-    impl FromResource for plugin::command::CommandNode {
-        type Internal = WasmCommandNode;
     }
     impl FromResource for plugin::item_stack::ItemStack {
         type Internal = Arc<Mutex<pumpkin_data::item_stack::ItemStack>>;

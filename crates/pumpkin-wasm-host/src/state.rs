@@ -14,7 +14,7 @@ use crate::plugin::WasmPlugin;
 use pumpkin_core::server::Server;
 use pumpkin_plugin_host::HostContext;
 
-pub use pumpkin_plugin_host::command::{Command as WasmCommand, CommandNode as WasmCommandNode};
+use pumpkin_plugin_host::command::CommandCallbacks;
 pub use pumpkin_plugin_host::inventory::InventoryProvider;
 pub use pumpkin_plugin_host::scoreboard::ScoreboardProvider;
 
@@ -52,6 +52,7 @@ pub struct PluginHostState {
 
 /// Only owned values can cross the blocking task boundary.
 pub(crate) struct ApiSnapshot {
+    commands: Option<Weak<dyn CommandCallbacks>>,
     task_owner: Option<Weak<dyn TaskOwner>>,
     server: Option<Arc<Server>>,
     name: Option<String>,
@@ -61,6 +62,7 @@ pub(crate) struct ApiSnapshot {
 impl ApiSnapshot {
     pub(crate) fn context(&self) -> HostContext<'_> {
         HostContext {
+            commands: self.commands.clone(),
             task_owner: self.task_owner.clone(),
             server: self.server.as_ref(),
             name: self.name.as_deref(),
@@ -84,6 +86,10 @@ impl PluginHostState {
 
     pub(crate) fn api_context(&self) -> HostContext<'_> {
         HostContext {
+            commands: self
+                .plugin
+                .clone()
+                .map(|plugin| plugin as Weak<dyn CommandCallbacks>),
             task_owner: self.task_owner(),
             server: self.server.as_ref(),
             name: self.name.as_deref(),
@@ -93,6 +99,10 @@ impl PluginHostState {
 
     pub(crate) fn api_snapshot(&self) -> ApiSnapshot {
         ApiSnapshot {
+            commands: self
+                .plugin
+                .clone()
+                .map(|plugin| plugin as Weak<dyn CommandCallbacks>),
             task_owner: self.task_owner(),
             server: self.server.clone(),
             name: self.name.clone(),

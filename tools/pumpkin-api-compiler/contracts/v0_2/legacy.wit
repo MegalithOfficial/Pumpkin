@@ -637,3 +637,15 @@ interface scheduler {
     /// * `task-id`: The ID of the task to cancel.
     cancel-task: func(task-id: u32);
 }
+
+interface command {
+    use text.{text-component};
+
+    resource command-sender {
+        send-system-message: func(text: text-component);
+    }
+
+    resource command-node {
+        require-with-handler-id: func(handler-id: u32);
+    }
+}

@@ -184,7 +184,7 @@ fn api_files(
                 .ok_or_else(|| format!("missing registry types in {}", path.display()))?;
             let (prefix, _) = crate::template_parts(input)?;
             let content =
-                operations::append_functions(module, format!("{prefix}{}", crate::MARKER));
+                operations::append_declarations(module, format!("{prefix}{}", crate::MARKER));
             files.insert(path, content);
             continue;
         }
