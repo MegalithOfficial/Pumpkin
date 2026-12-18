@@ -1266,6 +1266,9 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
             }
         }
     }
+    // A reference to a type already declared in this interface requires its WIT prefix.
+    let interface = name.to_kebab_case();
+    external_wit |= imports.iter().any(|(owner, _)| owner == &interface);
     for (_, name) in imports.iter().chain(&handles) {
         if !seen.insert(name.to_kebab_case()) {
             return Err(format!("ambiguous imported value {name}"));
@@ -1282,7 +1285,7 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
         imports,
         since,
         module: module.clone(),
-        name: name.to_kebab_case(),
+        name: interface,
         types,
         resources: resolver.resources,
         operations,

@@ -1,251 +1,54 @@
-use super::AccessorExt;
-use crate::LockIgnorePoison;
-use crate::pumpkin::plugin::block_entity::HostContainerBlockEntityWithStore;
-
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use wasmtime::component::{Accessor, HasSelf, Resource};
+use wasmtime::component::Resource;
 
-use crate::pumpkin::{
-    self,
-    plugin::{
-        block_entity::{
-            BannerBlockEntity, BarrelBlockEntity, BeaconBlockEntity, BedBlockEntity,
-            BeehiveBlockEntity, BellBlockEntity, BlastingFurnaceBlockEntity, BlockEntity,
-            BrewingStandBlockEntity, BrushableBlockBlockEntity, CalibratedSculkSensorBlockEntity,
-            CampfireBlockEntity, ChestBlockEntity, ChiseledBookshelfBlockEntity,
-            CommandBlockEntity, ComparatorBlockEntity, ConduitBlockEntity, ContainerBlockEntity,
-            CopperGolemStatueBlockEntity, CrafterBlockEntity, CreakingHeartBlockEntity,
-            DaylightDetectorBlockEntity, DecoratedPotBlockEntity, DispenserBlockEntity,
-            DropperBlockEntity, DyeColor, EnchantingTableBlockEntity, EndGatewayBlockEntity,
-            EndPortalBlockEntity, EnderChestBlockEntity, FurnaceBlockEntity,
-            HangingSignBlockEntity, HopperBlockEntity, HostBannerBlockEntity,
-            HostBarrelBlockEntity, HostBeaconBlockEntity, HostBedBlockEntity,
-            HostBeehiveBlockEntity, HostBellBlockEntity, HostBlastingFurnaceBlockEntity,
-            HostBlockEntity, HostBrewingStandBlockEntity, HostBrushableBlockBlockEntity,
-            HostCalibratedSculkSensorBlockEntity, HostCampfireBlockEntity, HostChestBlockEntity,
-            HostChiseledBookshelfBlockEntity, HostCommandBlockEntity, HostComparatorBlockEntity,
-            HostConduitBlockEntity, HostContainerBlockEntity, HostCopperGolemStatueBlockEntity,
-            HostCrafterBlockEntity, HostCreakingHeartBlockEntity, HostDaylightDetectorBlockEntity,
-            HostDecoratedPotBlockEntity, HostDispenserBlockEntity, HostDropperBlockEntity,
-            HostEnchantingTableBlockEntity, HostEndGatewayBlockEntity, HostEndPortalBlockEntity,
-            HostEnderChestBlockEntity, HostFurnaceBlockEntity, HostHangingSignBlockEntity,
-            HostHopperBlockEntity, HostJigsawBlockEntity, HostJukeboxBlockEntity,
-            HostLecternBlockEntity, HostMapBlockEntity, HostMobSpawnerBlockEntity,
-            HostPistonBlockEntity, HostPotentSulfurBlockEntity, HostSculkCatalystBlockEntity,
-            HostSculkSensorBlockEntity, HostSculkShriekerBlockEntity, HostShelfBlockEntity,
-            HostShulkerBoxBlockEntity, HostSignBlockEntity, HostSkullBlockEntity,
-            HostSmokerBlockEntity, HostStructureBlockBlockEntity, HostTestBlockBlockEntity,
-            HostTestInstanceBlockBlockEntity, HostTrappedChestBlockEntity,
-            HostTrialSpawnerBlockEntity, HostVaultBlockEntity, JigsawBlockEntity,
-            JukeboxBlockEntity, LecternBlockEntity, MapBlockEntity, MobSpawnerBlockEntity,
-            PistonBlockEntity, PotentSulfurBlockEntity, SculkCatalystBlockEntity,
-            SculkSensorBlockEntity, SculkShriekerBlockEntity, ShelfBlockEntity,
-            ShulkerBoxBlockEntity, SignBlockEntity, SignText, SkullBlockEntity, SmokerBlockEntity,
-            StructureBlockBlockEntity, TestBlockBlockEntity, TestInstanceBlockBlockEntity,
-            TrappedChestBlockEntity, TrialSpawnerBlockEntity, VaultBlockEntity,
-        },
-        common::BlockPos as WitBlockPos,
-        item_stack::ItemStack as WitHostItemStack,
+use crate::pumpkin::plugin::{
+    block_entity::{
+        BannerBlockEntity, BarrelBlockEntity, BeaconBlockEntity, BedBlockEntity,
+        BeehiveBlockEntity, BellBlockEntity, BlastingFurnaceBlockEntity, BlockEntity,
+        BrewingStandBlockEntity, BrushableBlockBlockEntity, CalibratedSculkSensorBlockEntity,
+        CampfireBlockEntity, ChestBlockEntity, ChiseledBookshelfBlockEntity, ComparatorBlockEntity,
+        ConduitBlockEntity, ContainerBlockEntity, CopperGolemStatueBlockEntity, CrafterBlockEntity,
+        CreakingHeartBlockEntity, DaylightDetectorBlockEntity, DecoratedPotBlockEntity,
+        DispenserBlockEntity, DropperBlockEntity, EnchantingTableBlockEntity,
+        EndGatewayBlockEntity, EndPortalBlockEntity, EnderChestBlockEntity, FurnaceBlockEntity,
+        HopperBlockEntity, HostBannerBlockEntity, HostBarrelBlockEntity, HostBeaconBlockEntity,
+        HostBedBlockEntity, HostBeehiveBlockEntity, HostBellBlockEntity,
+        HostBlastingFurnaceBlockEntity, HostBrewingStandBlockEntity, HostBrushableBlockBlockEntity,
+        HostCalibratedSculkSensorBlockEntity, HostCampfireBlockEntity, HostChestBlockEntity,
+        HostChiseledBookshelfBlockEntity, HostComparatorBlockEntity, HostConduitBlockEntity,
+        HostCopperGolemStatueBlockEntity, HostCrafterBlockEntity, HostCreakingHeartBlockEntity,
+        HostDaylightDetectorBlockEntity, HostDecoratedPotBlockEntity, HostDispenserBlockEntity,
+        HostDropperBlockEntity, HostEnchantingTableBlockEntity, HostEndGatewayBlockEntity,
+        HostEndPortalBlockEntity, HostEnderChestBlockEntity, HostFurnaceBlockEntity,
+        HostHopperBlockEntity, HostJigsawBlockEntity, HostJukeboxBlockEntity,
+        HostLecternBlockEntity, HostMapBlockEntity, HostMobSpawnerBlockEntity,
+        HostPistonBlockEntity, HostPotentSulfurBlockEntity, HostSculkCatalystBlockEntity,
+        HostSculkSensorBlockEntity, HostSculkShriekerBlockEntity, HostShelfBlockEntity,
+        HostShulkerBoxBlockEntity, HostSkullBlockEntity, HostSmokerBlockEntity,
+        HostStructureBlockBlockEntity, HostTestBlockBlockEntity, HostTestInstanceBlockBlockEntity,
+        HostTrappedChestBlockEntity, HostTrialSpawnerBlockEntity, HostVaultBlockEntity,
+        JigsawBlockEntity, JukeboxBlockEntity, LecternBlockEntity, MapBlockEntity,
+        MobSpawnerBlockEntity, PistonBlockEntity, PotentSulfurBlockEntity,
+        SculkCatalystBlockEntity, SculkSensorBlockEntity, SculkShriekerBlockEntity,
+        ShelfBlockEntity, ShulkerBoxBlockEntity, SkullBlockEntity, SmokerBlockEntity,
+        StructureBlockBlockEntity, TestBlockBlockEntity, TestInstanceBlockBlockEntity,
+        TrappedChestBlockEntity, TrialSpawnerBlockEntity, VaultBlockEntity,
     },
+    common::BlockPos as WitBlockPos,
 };
 use crate::state::PluginHostState;
 use crate::state::{self, FromResource};
 use pumpkin_core::block::entities::BlockEntity as InternalBlockEntity;
 use pumpkin_core::block::entities::furnace_like_block_entity::CookingBlockEntityBase;
-use pumpkin_core::block::entities::sign::{DyeColor as InternalDyeColor, Text as InternalText};
 
-impl pumpkin::plugin::block_entity::Host for PluginHostState {}
-
-const fn from_wasm_dye_color(color: DyeColor) -> InternalDyeColor {
-    match color {
-        DyeColor::White => InternalDyeColor::White,
-        DyeColor::Orange => InternalDyeColor::Orange,
-        DyeColor::Magenta => InternalDyeColor::Magenta,
-        DyeColor::LightBlue => InternalDyeColor::LightBlue,
-        DyeColor::Yellow => InternalDyeColor::Yellow,
-        DyeColor::Lime => InternalDyeColor::Lime,
-        DyeColor::Pink => InternalDyeColor::Pink,
-        DyeColor::Gray => InternalDyeColor::Gray,
-        DyeColor::LightGray => InternalDyeColor::LightGray,
-        DyeColor::Cyan => InternalDyeColor::Cyan,
-        DyeColor::Purple => InternalDyeColor::Purple,
-        DyeColor::Blue => InternalDyeColor::Blue,
-        DyeColor::Brown => InternalDyeColor::Brown,
-        DyeColor::Green => InternalDyeColor::Green,
-        DyeColor::Red => InternalDyeColor::Red,
-        DyeColor::Black => InternalDyeColor::Black,
-    }
-}
-
-const fn to_wasm_dye_color(color: InternalDyeColor) -> DyeColor {
-    match color {
-        InternalDyeColor::White => DyeColor::White,
-        InternalDyeColor::Orange => DyeColor::Orange,
-        InternalDyeColor::Magenta => DyeColor::Magenta,
-        InternalDyeColor::LightBlue => DyeColor::LightBlue,
-        InternalDyeColor::Yellow => DyeColor::Yellow,
-        InternalDyeColor::Lime => DyeColor::Lime,
-        InternalDyeColor::Pink => DyeColor::Pink,
-        InternalDyeColor::Gray => DyeColor::Gray,
-        InternalDyeColor::LightGray => DyeColor::LightGray,
-        InternalDyeColor::Cyan => DyeColor::Cyan,
-        InternalDyeColor::Purple => DyeColor::Purple,
-        InternalDyeColor::Blue => DyeColor::Blue,
-        InternalDyeColor::Brown => DyeColor::Brown,
-        InternalDyeColor::Green => DyeColor::Green,
-        InternalDyeColor::Red => DyeColor::Red,
-        InternalDyeColor::Black => DyeColor::Black,
-    }
-}
-
-fn to_wasm_sign_text(text: &InternalText) -> SignText {
-    SignText {
-        messages: text
-            .messages
-            .lock_ignore_poison()
-            .clone()
-            .map(str::into_string)
-            .to_vec(),
-        color: to_wasm_dye_color(text.get_color()),
-        has_glowing_text: text.has_glowing_text.load(Ordering::Relaxed),
-    }
-}
-
-fn from_wasm_sign_text(text: SignText) -> InternalText {
-    let mut messages = [String::new(), String::new(), String::new(), String::new()];
-    for (i, msg) in text.messages.into_iter().take(4).enumerate() {
-        messages[i] = msg;
-    }
-    InternalText::from(pumpkin_nbt::tag::NbtTag::Compound({
-        let mut nbt = pumpkin_nbt::compound::NbtCompound::new();
-        nbt.put_bool("has_glowing_text", text.has_glowing_text);
-        nbt.put_string("color", from_wasm_dye_color(text.color).name().to_string());
-        nbt.put_list(
-            "messages",
-            messages
-                .iter()
-                .map(|s| pumpkin_nbt::tag::NbtTag::String(s.clone().into()))
-                .collect(),
-        );
-        nbt
-    }))
-}
-
-impl HostBlockEntity for PluginHostState {
-    fn resource_location(&mut self, res: Resource<BlockEntity>) -> wasmtime::Result<String> {
-        let entity = self.get(&res)?;
-        Ok(entity.resource_location().to_string())
-    }
-
-    fn get_position(&mut self, res: Resource<BlockEntity>) -> wasmtime::Result<WitBlockPos> {
-        let entity = self.get(&res)?;
-        let pos = entity.get_position();
-        Ok(WitBlockPos {
+impl From<pumpkin_util::math::position::BlockPos> for WitBlockPos {
+    fn from(pos: pumpkin_util::math::position::BlockPos) -> Self {
+        Self {
             x: pos.0.x,
             y: pos.0.y,
             z: pos.0.z,
-        })
-    }
-
-    fn get_id(&mut self, res: Resource<BlockEntity>) -> wasmtime::Result<u32> {
-        let entity = self.get(&res)?;
-        Ok(entity.get_id())
-    }
-
-    fn is_dirty(&mut self, res: Resource<BlockEntity>) -> wasmtime::Result<bool> {
-        let entity = self.get(&res)?;
-        Ok(entity.is_dirty())
-    }
-
-    fn clear_dirty(&mut self, res: Resource<BlockEntity>) -> wasmtime::Result<()> {
-        let entity = self.get(&res)?;
-        entity.clear_dirty();
-        Ok(())
-    }
-
-    fn set_custom_data(
-        &mut self,
-        res: Resource<BlockEntity>,
-        namespace: String,
-        key: String,
-        value: super::common::WitNbtTree,
-    ) -> wasmtime::Result<()> {
-        let entity = self.get(&res)?;
-        let pos = entity.get_position();
-        let tag = super::common::from_wit_nbt_tree(&value).map_err(wasmtime::Error::msg)?;
-        if let Some(server) = &self.server {
-            for world in server.worlds.load().iter() {
-                if world
-                    .block_entities
-                    .get(&pos.chunk_position())
-                    .is_some_and(|m| m.contains_key(&pos))
-                {
-                    world.set_block_entity_custom_data(&pos, &namespace, &key, tag);
-                    return Ok(());
-                }
-            }
-            if let Some(world) = server.worlds.load().first() {
-                world.set_block_entity_custom_data(&pos, &namespace, &key, tag);
-            }
         }
-        Ok(())
-    }
-
-    fn get_custom_data(
-        &mut self,
-        res: Resource<BlockEntity>,
-        namespace: String,
-        key: String,
-    ) -> wasmtime::Result<Option<super::common::WitNbtTree>> {
-        let entity = self.get(&res)?;
-        let pos = entity.get_position();
-        if let Some(server) = &self.server {
-            for world in server.worlds.load().iter() {
-                if let Some(tag) = world.get_block_entity_custom_data(&pos, &namespace, &key) {
-                    return Ok(Some(super::common::to_wit_nbt_tree(tag)));
-                }
-            }
-        }
-        Ok(None)
-    }
-
-    fn remove_custom_data(
-        &mut self,
-        res: Resource<BlockEntity>,
-        namespace: String,
-        key: String,
-    ) -> wasmtime::Result<()> {
-        let entity = self.get(&res)?;
-        let pos = entity.get_position();
-        if let Some(server) = &self.server {
-            for world in server.worlds.load().iter() {
-                world.remove_block_entity_custom_data(&pos, &namespace, &key);
-            }
-        }
-        Ok(())
-    }
-
-    fn has_custom_data(
-        &mut self,
-        res: Resource<BlockEntity>,
-        namespace: String,
-        key: String,
-    ) -> wasmtime::Result<bool> {
-        let entity = self.get(&res)?;
-        let pos = entity.get_position();
-        if let Some(server) = &self.server {
-            for world in server.worlds.load().iter() {
-                if world.has_block_entity_custom_data(&pos, &namespace, &key) {
-                    return Ok(true);
-                }
-            }
-        }
-        Ok(false)
-    }
-
-    fn drop(&mut self, rep: Resource<BlockEntity>) -> wasmtime::Result<()> {
-        self.drop(rep)
     }
 }
 
@@ -264,192 +67,6 @@ fn get_container_from_be(
             })
         },
     )
-}
-
-impl HostContainerBlockEntity for PluginHostState {
-    fn get_block_entity(
-        &mut self,
-        res: Resource<ContainerBlockEntity>,
-    ) -> wasmtime::Result<Resource<BlockEntity>> {
-        self.add(self.get(&res)?.provider.clone())
-    }
-
-    fn get_inventory(
-        &mut self,
-        res: Resource<ContainerBlockEntity>,
-    ) -> wasmtime::Result<Resource<crate::pumpkin::plugin::inventory::Inventory>> {
-        let inventory = self.get(&res)?.inventory.clone();
-        self.add(crate::state::InventoryProvider::Generic(inventory))
-    }
-
-    fn get_size(&mut self, res: Resource<ContainerBlockEntity>) -> wasmtime::Result<u32> {
-        Ok(self.get(&res)?.inventory.size() as u32)
-    }
-
-    fn is_empty(&mut self, res: Resource<ContainerBlockEntity>) -> wasmtime::Result<bool> {
-        Ok(self.get(&res)?.inventory.is_empty())
-    }
-
-    fn get_stack(
-        &mut self,
-        res: Resource<ContainerBlockEntity>,
-        slot: u32,
-    ) -> wasmtime::Result<Option<Resource<WitHostItemStack>>> {
-        let inventory = self.get(&res)?.inventory.clone();
-        let stack = inventory.get_stack(slot as usize);
-        if stack.is_empty() {
-            Ok(None)
-        } else {
-            Ok(Some(self.add(Arc::new(tokio::sync::Mutex::new(stack)))?))
-        }
-    }
-
-    fn remove_stack(
-        &mut self,
-        res: Resource<ContainerBlockEntity>,
-        slot: u32,
-    ) -> wasmtime::Result<Option<Resource<WitHostItemStack>>> {
-        let inventory = self.get(&res)?.inventory.clone();
-        let removed = inventory.remove_stack(slot as usize);
-        if removed.is_empty() {
-            Ok(None)
-        } else {
-            Ok(Some(self.add(Arc::new(tokio::sync::Mutex::new(removed)))?))
-        }
-    }
-
-    fn clear(&mut self, res: Resource<ContainerBlockEntity>) -> wasmtime::Result<()> {
-        let inventory = self.get(&res)?.inventory.clone();
-        inventory.clear();
-        Ok(())
-    }
-
-    fn drop(&mut self, rep: Resource<ContainerBlockEntity>) -> wasmtime::Result<()> {
-        self.drop(rep)
-    }
-}
-
-impl HostContainerBlockEntityWithStore<PluginHostState> for HasSelf<PluginHostState> {
-    async fn set_stack(
-        accessor: &Accessor<PluginHostState, Self>,
-        res: Resource<ContainerBlockEntity>,
-        slot: u32,
-        stack_res: Option<Resource<WitHostItemStack>>,
-    ) -> wasmtime::Result<()> {
-        let inventory = accessor.get_res(&res)?.inventory.clone();
-        let stack = match stack_res {
-            Some(stack_res) => accessor.take_res(stack_res)?.lock().await.clone(),
-            None => pumpkin_data::item_stack::ItemStack::EMPTY.clone(),
-        };
-
-        inventory.set_stack(slot as usize, stack);
-        Ok(())
-    }
-}
-
-impl HostCommandBlockEntity for PluginHostState {
-    fn get_block_entity(
-        &mut self,
-        res: Resource<CommandBlockEntity>,
-    ) -> wasmtime::Result<Resource<BlockEntity>> {
-        self.add(self.get(&res)?.clone() as _)
-    }
-
-    fn last_output(&mut self, res: Resource<CommandBlockEntity>) -> wasmtime::Result<String> {
-        Ok(self.get(&res)?.last_output.lock_ignore_poison().clone())
-    }
-
-    fn track_output(&mut self, res: Resource<CommandBlockEntity>) -> wasmtime::Result<bool> {
-        Ok(self.get(&res)?.track_output.load(Ordering::Relaxed))
-    }
-
-    fn success_count(&mut self, res: Resource<CommandBlockEntity>) -> wasmtime::Result<u32> {
-        Ok(self.get(&res)?.success_count.load(Ordering::Relaxed))
-    }
-
-    fn command(&mut self, res: Resource<CommandBlockEntity>) -> wasmtime::Result<String> {
-        Ok(self.get(&res)?.command.lock_ignore_poison().clone())
-    }
-
-    fn auto(&mut self, res: Resource<CommandBlockEntity>) -> wasmtime::Result<bool> {
-        Ok(self.get(&res)?.auto.load(Ordering::Relaxed))
-    }
-
-    fn condition_met(&mut self, res: Resource<CommandBlockEntity>) -> wasmtime::Result<bool> {
-        Ok(self.get(&res)?.condition_met.load(Ordering::Relaxed))
-    }
-
-    fn powered(&mut self, res: Resource<CommandBlockEntity>) -> wasmtime::Result<bool> {
-        Ok(self.get(&res)?.powered.load(Ordering::Relaxed))
-    }
-
-    fn drop(&mut self, rep: Resource<CommandBlockEntity>) -> wasmtime::Result<()> {
-        self.drop(rep)
-    }
-}
-
-impl HostSignBlockEntity for PluginHostState {
-    fn get_block_entity(
-        &mut self,
-        res: Resource<SignBlockEntity>,
-    ) -> wasmtime::Result<Resource<BlockEntity>> {
-        self.add(self.get(&res)?.clone() as _)
-    }
-
-    fn get_front_text(&mut self, res: Resource<SignBlockEntity>) -> wasmtime::Result<SignText> {
-        Ok(to_wasm_sign_text(&self.get(&res)?.front_text))
-    }
-
-    fn set_front_text(
-        &mut self,
-        res: Resource<SignBlockEntity>,
-        text: SignText,
-    ) -> wasmtime::Result<()> {
-        let sign = self.get(&res)?;
-        let new_text = from_wasm_sign_text(text);
-        sign.front_text.has_glowing_text.store(
-            new_text.has_glowing_text.load(Ordering::Relaxed),
-            Ordering::Relaxed,
-        );
-        sign.front_text.set_color(new_text.get_color());
-        (*sign.front_text.messages.lock_ignore_poison())
-            .clone_from(&new_text.messages.lock_ignore_poison());
-        Ok(())
-    }
-
-    fn get_back_text(&mut self, res: Resource<SignBlockEntity>) -> wasmtime::Result<SignText> {
-        Ok(to_wasm_sign_text(&self.get(&res)?.back_text))
-    }
-
-    fn set_back_text(
-        &mut self,
-        res: Resource<SignBlockEntity>,
-        text: SignText,
-    ) -> wasmtime::Result<()> {
-        let sign = self.get(&res)?;
-        let new_text = from_wasm_sign_text(text);
-        sign.back_text.has_glowing_text.store(
-            new_text.has_glowing_text.load(Ordering::Relaxed),
-            Ordering::Relaxed,
-        );
-        sign.back_text.set_color(new_text.get_color());
-        (*sign.back_text.messages.lock_ignore_poison())
-            .clone_from(&new_text.messages.lock_ignore_poison());
-        Ok(())
-    }
-
-    fn is_waxed(&mut self, res: Resource<SignBlockEntity>) -> wasmtime::Result<bool> {
-        Ok(self.get(&res)?.is_waxed.load(Ordering::Relaxed))
-    }
-
-    fn set_waxed(&mut self, res: Resource<SignBlockEntity>, waxed: bool) -> wasmtime::Result<()> {
-        self.get(&res)?.is_waxed.store(waxed, Ordering::Relaxed);
-        Ok(())
-    }
-
-    fn drop(&mut self, rep: Resource<SignBlockEntity>) -> wasmtime::Result<()> {
-        self.drop(rep)
-    }
 }
 
 impl HostJukeboxBlockEntity for PluginHostState {
@@ -604,80 +221,6 @@ impl HostMapBlockEntity for PluginHostState {
     }
 
     fn drop(&mut self, rep: Resource<MapBlockEntity>) -> wasmtime::Result<()> {
-        self.drop(rep)
-    }
-}
-
-impl HostHangingSignBlockEntity for PluginHostState {
-    fn get_block_entity(
-        &mut self,
-        res: Resource<HangingSignBlockEntity>,
-    ) -> wasmtime::Result<Resource<BlockEntity>> {
-        self.add(self.get(&res)?.clone() as _)
-    }
-
-    fn get_front_text(
-        &mut self,
-        res: Resource<HangingSignBlockEntity>,
-    ) -> wasmtime::Result<SignText> {
-        Ok(to_wasm_sign_text(&self.get(&res)?.front_text))
-    }
-
-    fn set_front_text(
-        &mut self,
-        res: Resource<HangingSignBlockEntity>,
-        text: SignText,
-    ) -> wasmtime::Result<()> {
-        let sign = self.get(&res)?;
-        let new_text = from_wasm_sign_text(text);
-        sign.front_text.has_glowing_text.store(
-            new_text.has_glowing_text.load(Ordering::Relaxed),
-            Ordering::Relaxed,
-        );
-        sign.front_text.set_color(new_text.get_color());
-        (*sign.front_text.messages.lock_ignore_poison())
-            .clone_from(&new_text.messages.lock_ignore_poison());
-        Ok(())
-    }
-
-    fn get_back_text(
-        &mut self,
-        res: Resource<HangingSignBlockEntity>,
-    ) -> wasmtime::Result<SignText> {
-        Ok(to_wasm_sign_text(&self.get(&res)?.back_text))
-    }
-
-    fn set_back_text(
-        &mut self,
-        res: Resource<HangingSignBlockEntity>,
-        text: SignText,
-    ) -> wasmtime::Result<()> {
-        let sign = self.get(&res)?;
-        let new_text = from_wasm_sign_text(text);
-        sign.back_text.has_glowing_text.store(
-            new_text.has_glowing_text.load(Ordering::Relaxed),
-            Ordering::Relaxed,
-        );
-        sign.back_text.set_color(new_text.get_color());
-        (*sign.back_text.messages.lock_ignore_poison())
-            .clone_from(&new_text.messages.lock_ignore_poison());
-        Ok(())
-    }
-
-    fn is_waxed(&mut self, res: Resource<HangingSignBlockEntity>) -> wasmtime::Result<bool> {
-        Ok(self.get(&res)?.is_waxed.load(Ordering::Relaxed))
-    }
-
-    fn set_waxed(
-        &mut self,
-        res: Resource<HangingSignBlockEntity>,
-        waxed: bool,
-    ) -> wasmtime::Result<()> {
-        self.get(&res)?.is_waxed.store(waxed, Ordering::Relaxed);
-        Ok(())
-    }
-
-    fn drop(&mut self, rep: Resource<HangingSignBlockEntity>) -> wasmtime::Result<()> {
         self.drop(rep)
     }
 }

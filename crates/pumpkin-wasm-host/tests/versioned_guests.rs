@@ -782,3 +782,104 @@ fn command_rejected_receiver_still_consumes_child() -> wasmtime::Result<()> {
     assert!(state.resource_table.is_empty());
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn block_entity_custom_data_follows_live_identity() -> wasmtime::Result<()> {
+    use pumpkin_core::block::entities::command_block::CommandBlockEntity;
+    use pumpkin_data::dimension::Dimension;
+    use pumpkin_nbt::tag::NbtTag;
+    use pumpkin_util::math::position::BlockPos;
+    use pumpkin_wasm_host::pumpkin::plugin::block_entity::{BlockEntity, HostBlockEntity};
+
+    let (_dir, server) = test_server().await?;
+    let overworld = server.get_world_from_dimension(&Dimension::OVERWORLD);
+    let nether = server.get_world_from_dimension(&Dimension::THE_NETHER);
+    assert!(!Arc::ptr_eq(&overworld, &nether));
+    let pos = BlockPos::new(8, 64, 8);
+    let new_entity = || Arc::new(CommandBlockEntity::new(pos, true, false));
+    let target = new_entity();
+    overworld
+        .block_entities
+        .entry(pos.chunk_position())
+        .or_default()
+        .insert(pos, new_entity());
+    nether
+        .block_entities
+        .entry(pos.chunk_position())
+        .or_default()
+        .insert(pos, target.clone());
+    overworld.set_block_entity_custom_data(&pos, "test", "key", NbtTag::Int(1));
+    let mut state = PluginHostState::new();
+    state.server = Some(server);
+    let handle = state.add::<BlockEntity>(target)?;
+    let borrow = || Resource::new_borrow(handle.rep());
+    let write = |state: &mut PluginHostState| {
+        HostBlockEntity::set_custom_data(
+            state,
+            borrow(),
+            "test".into(),
+            "key".into(),
+            NbtTag::Int(2).into(),
+        )
+    };
+    assert!(!HostBlockEntity::has_custom_data(
+        &mut state,
+        borrow(),
+        "test".into(),
+        "key".into()
+    )?);
+    write(&mut state)?;
+    assert!(matches!(
+        nether.get_block_entity_custom_data(&pos, "test", "key"),
+        Some(NbtTag::Int(2))
+    ));
+    HostBlockEntity::remove_custom_data(&mut state, borrow(), "test".into(), "key".into())?;
+    assert!(!nether.has_block_entity_custom_data(&pos, "test", "key"));
+    nether
+        .block_entities
+        .entry(pos.chunk_position())
+        .or_default()
+        .insert(pos, new_entity());
+    write(&mut state)?;
+    assert!(!nether.has_block_entity_custom_data(&pos, "test", "key"));
+    assert!(matches!(
+        overworld.get_block_entity_custom_data(&pos, "test", "key"),
+        Some(NbtTag::Int(1))
+    ));
+    HostBlockEntity::drop(&mut state, handle)?;
+    Ok(())
+}
+
+#[test]
+fn sign_writes_replace_filtered_text_without_parsing_commands() -> wasmtime::Result<()> {
+    use pumpkin_core::block::entities::sign::SignBlockEntity as NativeSign;
+    use pumpkin_util::math::position::BlockPos;
+    use pumpkin_wasm_host::pumpkin::plugin::block_entity::{
+        DyeColor, HostSignBlockEntity, SignBlockEntity, SignText,
+    };
+
+    let mut state = PluginHostState::new();
+    let sign = Arc::new(NativeSign::empty(BlockPos::new(0, 64, 0)));
+    let handle = state.add::<SignBlockEntity>(sign.clone())?;
+    let line = r#"{"text":"link","click_event":{"action":"run_command","command":"/stop"}}"#;
+    HostSignBlockEntity::set_front_text(
+        &mut state,
+        Resource::new_borrow(handle.rep()),
+        SignText {
+            messages: vec![line.into()],
+            color: DyeColor::Blue,
+            has_glowing_text: true,
+        },
+    )?;
+    let front = &sign.front_text;
+    assert!(!front.has_any_click_commands(false));
+    assert_eq!(front.get_messages(false), front.get_messages(true));
+    assert!(front.has_glowing_text());
+    assert!(!sign.back_text.has_glowing_text());
+    let read = HostSignBlockEntity::get_front_text(&mut state, Resource::new_borrow(handle.rep()))?;
+    assert!(matches!(read.color, DyeColor::Blue));
+    assert!(read.messages[0].contains("click_event"));
+    HostSignBlockEntity::drop(&mut state, handle)?;
+    assert!(state.resource_table.is_empty());
+    Ok(())
+}

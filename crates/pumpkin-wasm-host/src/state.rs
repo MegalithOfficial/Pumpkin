@@ -18,11 +18,7 @@ use pumpkin_plugin_host::command::CommandCallbacks;
 pub use pumpkin_plugin_host::inventory::InventoryProvider;
 pub use pumpkin_plugin_host::scoreboard::ScoreboardProvider;
 
-#[derive(Clone)]
-pub struct ContainerBlockEntity {
-    pub provider: Arc<dyn pumpkin_core::block::entities::BlockEntity>,
-    pub inventory: Arc<dyn pumpkin_inventory::Inventory>,
-}
+pub use pumpkin_plugin_host::block_entity::Container as ContainerBlockEntity;
 
 #[derive(Clone)]
 pub struct ChunkBuffer {

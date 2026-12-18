@@ -4,46 +4,6 @@ interface block-entity {
     use item-stack.{item-stack};
     use inventory.{inventory};
 
-    resource block-entity {
-        resource-location: func() -> string;
-        get-position: func() -> block-pos;
-        get-id: func() -> u32;
-        is-dirty: func() -> bool;
-        clear-dirty: func();
-
-        /// Sets a namespaced custom data value on this block entity.
-        set-custom-data: func(namespace: string, key: string, value: nbt-tree);
-        /// Returns a namespaced custom data value from this block entity, if set.
-        get-custom-data: func(namespace: string, key: string) -> option<nbt-tree>;
-        /// Removes a namespaced custom data value from this block entity.
-        remove-custom-data: func(namespace: string, key: string);
-        /// Returns whether this block entity has a namespaced custom data value.
-        has-custom-data: func(namespace: string, key: string) -> bool;
-    }
-
-    resource container-block-entity {
-        get-block-entity: func() -> block-entity;
-        /// Returns the generic inventory handle for this container.
-        get-inventory: func() -> inventory;
-        get-size: func() -> u32;
-        is-empty: func() -> bool;
-        get-stack: func(slot: u32) -> option<item-stack>;
-        set-stack: async func(slot: u32, stack: option<item-stack>);
-        remove-stack: func(slot: u32) -> option<item-stack>;
-        clear: func();
-    }
-
-    resource command-block-entity {
-        get-block-entity: func () -> block-entity;
-        last-output: func() -> string;
-        track-output: func() -> bool;
-        success-count: func() -> u32;
-        command: func() -> string;
-        auto: func() -> bool;
-        condition-met: func() -> bool;
-        powered: func() -> bool;
-    }
-
     enum dye-color {
         white,
         orange,
@@ -61,22 +21,6 @@ interface block-entity {
         green,
         red,
         black,
-    }
-
-    record sign-text {
-        messages: list<string>,
-        color: dye-color,
-        has-glowing-text: bool,
-    }
-
-    resource sign-block-entity {
-        get-block-entity: func() -> block-entity;
-        get-front-text: func() -> sign-text;
-        set-front-text: func(text: sign-text);
-        get-back-text: func() -> sign-text;
-        set-back-text: func(text: sign-text);
-        is-waxed: func() -> bool;
-        set-waxed: func(waxed: bool);
     }
 
     resource jukebox-block-entity {
@@ -110,16 +54,6 @@ interface block-entity {
         get-pixel: func(x: u32, y: u32) -> u8;
         update: func();
         stream-frame: func(frame-data: list<u8>);
-    }
-
-    resource hanging-sign-block-entity {
-        get-block-entity: func() -> block-entity;
-        get-front-text: func() -> sign-text;
-        set-front-text: func(text: sign-text);
-        get-back-text: func() -> sign-text;
-        set-back-text: func(text: sign-text);
-        is-waxed: func() -> bool;
-        set-waxed: func(waxed: bool);
     }
 
     resource trapped-chest-block-entity {
@@ -420,5 +354,81 @@ interface block-entity {
         trial-spawner-block-entity(trial-spawner-block-entity),
         vault-block-entity(vault-block-entity),
         container-block-entity(container-block-entity),
+    }
+
+    // Generated declarations
+    record sign-text {
+        /// Reads return component JSON. Writes treat the first four lines as literal text.
+        messages: list<string>,
+        color: dye-color,
+        has-glowing-text: bool,
+    }
+
+    resource block-entity {
+        /// Namespaced identifier of the block entity type.
+        resource-location: func() -> string;
+        get-position: func() -> block-pos;
+        /// Numeric registry ID of the type, shared by all instances of that type.
+        get-id: func() -> u32;
+        is-dirty: func() -> bool;
+        clear-dirty: func();
+        /// Stores a namespaced value only while this exact block entity is loaded.
+        /// Malformed NBT traps without modifying the previous value.
+        set-custom-data: func(namespace: string, key: string, value: nbt-tree);
+        /// Returns none for a missing key or an unloaded or replaced block entity.
+        get-custom-data: func(namespace: string, key: string) -> option<nbt-tree>;
+        /// Removes only this instance's value. Stale handles have no effect.
+        remove-custom-data: func(namespace: string, key: string);
+        has-custom-data: func(namespace: string, key: string) -> bool;
+    }
+
+    resource command-block-entity {
+        get-block-entity: func() -> block-entity;
+        last-output: func() -> string;
+        track-output: func() -> bool;
+        success-count: func() -> u32;
+        command: func() -> string;
+        auto: func() -> bool;
+        condition-met: func() -> bool;
+        powered: func() -> bool;
+    }
+
+    resource container-block-entity {
+        get-block-entity: func() -> block-entity;
+        /// Returns a live view of the same slots.
+        get-inventory: func() -> inventory;
+        get-size: func() -> u32;
+        is-empty: func() -> bool;
+        /// Returns a snapshot, or none for an empty or out-of-range slot.
+        get-stack: func(slot: u32) -> option<item-stack>;
+        /// Consumes the stack even for an invalid slot. None clears the slot.
+        set-stack: async func(slot: u32, stack: option<item-stack>);
+        /// Empties the slot and transfers its previous contents to the caller.
+        remove-stack: func(slot: u32) -> option<item-stack>;
+        clear: func();
+    }
+
+    resource hanging-sign-block-entity {
+        get-block-entity: func() -> block-entity;
+        get-front-text: func() -> sign-text;
+        /// Replaces all four front lines. Missing lines are cleared and extra lines ignored.
+        set-front-text: func(text: sign-text);
+        get-back-text: func() -> sign-text;
+        /// Replaces all four back lines without changing the front.
+        set-back-text: func(text: sign-text);
+        is-waxed: func() -> bool;
+        set-waxed: func(waxed: bool);
+    }
+
+    resource sign-block-entity {
+        get-block-entity: func() -> block-entity;
+        get-front-text: func() -> sign-text;
+        /// Replaces all four front lines. Missing lines are cleared and extra lines ignored.
+        set-front-text: func(text: sign-text);
+        get-back-text: func() -> sign-text;
+        /// Replaces all four back lines without changing the front.
+        set-back-text: func(text: sign-text);
+        is-waxed: func() -> bool;
+        set-waxed: func(waxed: bool);
     }
 }
