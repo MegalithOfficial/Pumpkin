@@ -34,6 +34,8 @@
       }
     },
     "adapters": {
+      "pumpkin:plugin/boss-bar/[method]boss-bar.add-player": "show_boss_bar",
+      "pumpkin:plugin/boss-bar/[method]boss-bar.remove-player": "hide_boss_bar",
       "pumpkin:plugin/server/[method]server.execute-command": "execute_command",
       "pumpkin:plugin/server/[method]server.broadcast-message": "broadcast_message",
       "pumpkin:plugin/server/[method]server.broadcast-tab-list-header-footer": "set_tab_list",

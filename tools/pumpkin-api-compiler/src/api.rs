@@ -643,7 +643,7 @@ impl Resolver<'_> {
         let result = self.value(ty, owner)?;
         let own_resource =
             |ty: &Value| matches!(ty,Value::Resource{name,..} if Some(name)==resource.as_ref());
-        let shared = execution == Execution::Async && mapped;
+        let shared = execution != Execution::Sync && mapped;
         let shared_output = shared
             && own_resource(&result)
             && matches!(
@@ -667,12 +667,14 @@ impl Resolver<'_> {
             return Err("mapped resource arguments require an async operation".into());
         }
         if mapped && (receiver == Some(true) || (receiver.is_some() && !shared)) {
-            return Err("mapped resources require an async shared receiver".into());
+            return Err("mapped resources require an async or blocking shared receiver".into());
         }
         let mut owned = false;
         for param in &params {
             if let Parameter::Guest(name, ty) = param {
-                if shared && ty.owned_handle().is_some() {
+                if (shared || (kind == Kind::Constructor && matches!(ty, Value::OwnedField { .. })))
+                    && ty.owned_handle().is_some()
+                {
                     if owned {
                         return Err(format!(
                             "{name}: multiple owned handles require a cleanup adapter"

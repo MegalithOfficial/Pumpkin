@@ -306,3 +306,57 @@ fn failed_link_conversion_consumes_all_owned_labels() -> wasmtime::Result<()> {
     assert!(state.resource_table.is_empty());
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn boss_bar_viewers_belong_to_one_player_session() -> wasmtime::Result<()> {
+    use pumpkin_data::dimension::Dimension;
+    use pumpkin_plugin_host::boss_bar::BossBar;
+    use pumpkin_util::{GameMode, math::vector3::Vector3, text::TextComponent};
+    use pumpkin_wasm_host::pumpkin::plugin::boss_bar::{
+        BossBarColor, BossBarDivision, HostBossBar,
+    };
+
+    let (_dir, server) = test_server().await?;
+    let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
+    let connect = || {
+        server.spawn_simulated_player_with_persistence(
+            &world,
+            "BarViewer",
+            Vector3::new(0., 64., 0.),
+            GameMode::Survival,
+            true,
+        )
+    };
+    let mut state = PluginHostState::new();
+    state.server = Some(server.clone());
+    let title = state.add(TextComponent::text("Progress"))?;
+    let handle = HostBossBar::new(
+        &mut state,
+        title,
+        BossBarColor::Blue,
+        BossBarDivision::NoDivision,
+    )?;
+    let bar = BossBar(state.get(&handle)?.clone());
+    let first = connect().await.map_err(wasmtime::Error::msg)?;
+    tokio::task::block_in_place(|| bar.show_to(first.player()));
+    assert_eq!(bar.get_players().await.len(), 1);
+    first.disconnect().await.map_err(wasmtime::Error::msg)?;
+    let next = connect().await.map_err(wasmtime::Error::msg)?;
+    assert_eq!(first.player().gameprofile.id, next.player().gameprofile.id);
+    assert!(bar.get_players().await.is_empty());
+    tokio::task::block_in_place(|| {
+        bar.show_to(next.player());
+        bar.show_to(next.player());
+        bar.hide_from(first.player());
+    });
+    let viewers = bar.get_players().await;
+    assert_eq!(viewers.len(), 1);
+    assert!(Arc::ptr_eq(&viewers[0], next.player()));
+    let weak = Arc::downgrade(&bar.0);
+    drop(bar);
+    HostBossBar::drop(&mut state, handle)?;
+    assert!(weak.upgrade().is_none());
+    assert!(state.resource_table.is_empty());
+    next.disconnect().await.map_err(wasmtime::Error::msg)?;
+    Ok(())
+}

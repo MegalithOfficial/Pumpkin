@@ -217,6 +217,14 @@ interface advancement {
     }
 }
 
+interface boss-bar {
+    use player.{player};
+    resource boss-bar {
+        add-player: async func(player: player);
+        remove-player: async func(player: player);
+    }
+}
+
 interface server {
     use advancement.{advancement-info};
     use text.{text-component};

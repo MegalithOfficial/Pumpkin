@@ -4,6 +4,7 @@ use std::sync::Arc;
 pub mod advancement;
 pub mod bans;
 pub mod biome_registry;
+pub mod boss_bar;
 pub mod datapack;
 pub mod enchantments;
 pub mod i18n;

@@ -1,8 +1,9 @@
 //! Semantic conversions for legacy guest operations.
 use crate::{
-    RequireServer,
+    AccessorExt, RequireServer,
     pumpkin::plugin::{
         bans::{BanOptions, HostWithStore},
+        boss_bar::BossBar,
         player::{BanIpOptions, BanPlayerOptions, Player},
         server::Dimension,
         text::TextComponent,
@@ -14,6 +15,27 @@ use crate::{
     state::PluginHostState,
 };
 use wasmtime::component::{Accessor, HasSelf, Resource};
+
+// Released calls transferred the player. Current calls only borrow it.
+pub(super) async fn show_boss_bar(
+    accessor: &Accessor<PluginHostState, HasSelf<PluginHostState>>,
+    bar: Resource<BossBar>,
+    player: Resource<Player>,
+) -> wasmtime::Result<()> {
+    let player = accessor.take_res(player)?;
+    let bar = pumpkin_plugin_host::boss_bar::BossBar(accessor.get_res(&bar)?);
+    run_blocking(accessor, move || bar.show_to(&player)).await
+}
+
+pub(super) async fn hide_boss_bar(
+    accessor: &Accessor<PluginHostState, HasSelf<PluginHostState>>,
+    bar: Resource<BossBar>,
+    player: Resource<Player>,
+) -> wasmtime::Result<()> {
+    let player = accessor.take_res(player)?;
+    let bar = pumpkin_plugin_host::boss_bar::BossBar(accessor.get_res(&bar)?);
+    run_blocking(accessor, move || bar.hide_from(&player)).await
+}
 
 // The old sender variant transfers the player, even if the server is unavailable.
 pub(super) async fn execute_command(

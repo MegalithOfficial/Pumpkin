@@ -35,7 +35,6 @@ mod advancement;
 pub mod args;
 mod bindings;
 pub mod block_entity;
-pub mod boss_bar;
 pub mod commands;
 pub mod common;
 pub mod concurrent_store;
@@ -834,7 +833,7 @@ mod resource_with {
         type Internal = Arc<Mutex<PluginGui>>;
     }
     impl FromResource for plugin::boss_bar::BossBar {
-        type Internal = Arc<crate::boss_bar::PluginBossBarHandle>;
+        type Internal = Arc<pumpkin_plugin_host::boss_bar::SharedBar>;
     }
     impl FromResource for plugin::text::TextComponent {
         type Internal = TextComponent;

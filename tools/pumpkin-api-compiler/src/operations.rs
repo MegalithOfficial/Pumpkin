@@ -386,6 +386,10 @@ fn method(
                 let rust = ty.rust(module);
                 params.push(quote!(#id:#rust));
                 args.push(match ty {
+                    Value::OwnedField { .. } if op.execution == Execution::Sync => {
+                        prepare.extend(quote!(let #id = self.take(#id)?;));
+                        quote!(#id)
+                    }
                     ty if ty.owned_handle().is_some() => {
                         let take = match ty {
                             Value::List(_) => {
@@ -488,7 +492,7 @@ fn method(
             };
             quote!(let value=#value; #add)
         }
-        Value::Resource { .. } if mapped.is_some() && op.execution == Execution::Async => {
+        Value::Resource { .. } if mapped.is_some() && op.execution != Execution::Sync => {
             quote!(let value=#value;accessor.add_res(value.0))
         }
         Value::Resource { .. } if mapped.is_some() => quote!(let value=#value;self.add(value.0)),
