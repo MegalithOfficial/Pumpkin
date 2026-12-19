@@ -150,6 +150,60 @@ impl Plugin for Probe {
         if item.has_visual_fire() || !item.is_dead() {
             return Err("legacy entity removal failed".into());
         }
+        use pumpkin_plugin_api::host::{entity_types::EntityType, world::EquipmentSlot};
+        let pig = world
+            .spawn_entity(EntityType::Pig, (-46.5, 200., 16.5))
+            .await;
+        let animal = pig.as_living().ok_or("missing legacy living view")?;
+        let max = animal.get_max_health();
+        animal.set_health(max + 1.);
+        animal
+            .set_equipment(
+                EquipmentSlot::MainHand,
+                Some(ItemStack::new("minecraft:stone", 2)),
+            )
+            .await;
+        if animal.get_health() != max + 1.
+            || !animal.is_mob()
+            || animal
+                .get_equipment(EquipmentSlot::MainHand)
+                .ok_or("missing legacy equipment")?
+                .get_count()
+                .await
+                != 2
+        {
+            return Err("legacy living adapter failed".into());
+        }
+        use pumpkin_plugin_api::host::status_effect::{StatusEffectInstance, StatusEffectType};
+        let speed = StatusEffectInstance {
+            effect_type: StatusEffectType::Speed,
+            duration: u32::MAX,
+            amplifier: 0,
+            ambient: false,
+            show_particles: false,
+            show_icon: false,
+        };
+        animal.add_effect(speed).await;
+        if animal
+            .get_effect(StatusEffectType::Speed)
+            .ok_or("missing legacy effect")?
+            .duration
+            != 0
+        {
+            return Err("legacy infinite effect changed".into());
+        }
+        animal.reset_all_attributes();
+        if animal.has_effect(StatusEffectType::Speed) {
+            return Err("legacy effect reset failed".into());
+        }
+        let mob = animal.as_mob().ok_or("missing legacy mob")?;
+        mob.set_ai_disabled(true);
+        mob.set_freeze_ticks(23);
+        mob.stop_navigation();
+        if !mob.has_reached_destination() || !mob.is_ai_disabled() || pig.get_freeze_ticks() != 23 {
+            return Err("legacy mob state not shared".into());
+        }
+        pig.remove();
         drop(loaded);
         drop(worlds);
         let x = chunk.get_x();

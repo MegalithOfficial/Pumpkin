@@ -1,0 +1,129 @@
+// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+interface living {
+    use attributes.{attribute};
+    use attributes.{attribute-modifier};
+    use common.{hand};
+    use damage-types.{damage-type};
+    use status-effect.{status-effect-instance};
+    use status-effect.{status-effect-type};
+    use %world.{equipment-slot};
+    use item-stack.{item-stack};
+    use %world.{entity};
+    use %world.{living-entity};
+    use %world.{mob};
+
+    /// Opens another handle to the same entity without consuming the living view.
+    as-entity: func(entity: borrow<living-entity>) -> entity;
+
+    /// Opens a mob view if the entity has AI.
+    as-mob: func(entity: borrow<living-entity>) -> option<mob>;
+
+    /// Returns health in points, excluding absorption.
+    health: func(entity: borrow<living-entity>) -> f32;
+
+    /// Clamps health to the current maximum and updates clients. This does not simulate damage.
+    set-health: func(entity: borrow<living-entity>, health: f32);
+
+    /// Returns the effective maximum health including attribute modifiers.
+    max-health: func(entity: borrow<living-entity>) -> f32;
+
+    /// Sets the maximum health attribute and clamps current health if needed.
+    set-max-health: func(entity: borrow<living-entity>, max-health: f32);
+
+    /// Applies healing and updates the player's health display when applicable.
+    heal: async func(entity: borrow<living-entity>, amount: f32);
+
+    /// Applies damage through the normal damage pipeline.
+    damage: async func(entity: borrow<living-entity>, amount: f32, damage-type: damage-type);
+
+    /// Tests the death flag. An entity can be removed without dying.
+    is-dead: func(entity: borrow<living-entity>) -> bool;
+
+    /// Returns the remaining hurt cooldown in ticks.
+    hurt-cooldown: func(entity: borrow<living-entity>) -> s32;
+
+    /// Sets the hurt cooldown in ticks.
+    set-hurt-cooldown: func(entity: borrow<living-entity>, ticks: s32);
+
+    /// Returns the damage amount used for comparisons during the hurt cooldown.
+    last-damage: func(entity: borrow<living-entity>) -> f32;
+
+    /// Changes the cooldown comparison amount without dealing damage.
+    set-last-damage: func(entity: borrow<living-entity>, damage: f32);
+
+    /// Returns the remaining absorption points.
+    absorption: func(entity: borrow<living-entity>) -> f32;
+
+    /// Sets the additional points available to absorb damage.
+    set-absorption: func(entity: borrow<living-entity>, amount: f32);
+
+    /// Reads the attribute after applying modifiers.
+    attribute-value: func(entity: borrow<living-entity>, attr: attribute) -> f64;
+
+    /// Reads the attribute before applying modifiers.
+    attribute-base: func(entity: borrow<living-entity>, attr: attribute) -> f64;
+
+    /// Changes the base value and synchronizes the attribute with clients.
+    set-attribute-base: func(entity: borrow<living-entity>, attr: attribute, value: f64);
+
+    /// Adds a modifier or replaces the modifier with the same ID.
+    put-attribute-modifier: func(entity: borrow<living-entity>, attr: attribute, modifier: attribute-modifier);
+
+    /// Removes a modifier by its ID.
+    remove-attribute-modifier: func(entity: borrow<living-entity>, attr: attribute, id: string);
+
+    /// Returns a snapshot of all modifiers for the requested attribute.
+    attribute-modifiers: func(entity: borrow<living-entity>, attr: attribute) -> list<attribute-modifier>;
+
+    /// Restores one attribute to its default, removing its modifiers.
+    reset-attribute: func(entity: borrow<living-entity>, attr: attribute);
+
+    /// Reads a nonempty equipment slot into an independent stack.
+    equipment: func(entity: borrow<living-entity>, slot: equipment-slot) -> option<item-stack>;
+
+    /// Copies a stack into the requested slot. Omit the stack to clear the slot.
+    set-equipment: async func(entity: borrow<living-entity>, slot: equipment-slot, stack: option<borrow<item-stack>>);
+
+    /// Clears all equipment and notifies tracking clients after releasing the inventory lock.
+    clear-equipment: func(entity: borrow<living-entity>);
+
+    /// Tests whether the entity is climbing.
+    is-climbing: func(entity: borrow<living-entity>) -> bool;
+
+    /// Tests whether the entity is performing a Riptide spin attack.
+    is-riptiding: func(entity: borrow<living-entity>) -> bool;
+
+    /// Tests for the sleeping pose.
+    is-sleeping: func(entity: borrow<living-entity>) -> bool;
+
+    /// Tests whether the entity is actively blocking.
+    is-blocking: func(entity: borrow<living-entity>) -> bool;
+
+    /// Sends the arm swing animation to tracking clients.
+    swing-hand: async func(entity: borrow<living-entity>, hand: hand);
+
+    /// Returns the entity age counter in ticks.
+    age: func(entity: borrow<living-entity>) -> s32;
+
+    /// Sets the age counter without changing the ticks-lived counter.
+    set-age: func(entity: borrow<living-entity>, age: s32);
+
+    /// Applies an effect and reports whether the active effects changed.
+    /// Durations are ticks up to `i32::MAX`. Use `u32::MAX` for an infinite duration.
+    add-effect: async func(entity: borrow<living-entity>, effect: status-effect-instance) -> bool;
+
+    /// Removes the specified effect and its modifiers.
+    remove-effect: func(entity: borrow<living-entity>, effect: status-effect-type) -> bool;
+
+    /// Tests whether an effect is active without copying its details.
+    has-effect: func(entity: borrow<living-entity>, effect: status-effect-type) -> bool;
+
+    /// Returns a snapshot of an active effect if the type is supported.
+    effect: func(entity: borrow<living-entity>, effect: status-effect-type) -> option<status-effect-instance>;
+
+    /// Returns all active effects representable by this API.
+    active-effects: func(entity: borrow<living-entity>) -> list<status-effect-instance>;
+
+    /// Removes active effects and their modifiers, preserving unrelated attributes.
+    clear-effects: async func(entity: borrow<living-entity>);
+}

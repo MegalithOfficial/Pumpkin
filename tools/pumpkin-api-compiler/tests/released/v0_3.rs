@@ -236,6 +236,83 @@ impl Plugin for Probe {
         if entity_state::is_alive(&item) {
             return Err("removed entity still alive".into());
         }
+        use pumpkin_plugin_api::host::{entity_types::EntityType, living, world::EquipmentSlot};
+        let pig = world_spawns::spawn(world, EntityType::Pig, (-46.5, 200., 16.5))
+            .await
+            .ok_or("missing pig")?;
+        let animal = entity_queries::as_living(&pig).ok_or("missing living view")?;
+        let max = living::max_health(&animal);
+        living::set_health(&animal, max + 1.);
+        living::set_equipment(&animal, EquipmentSlot::MainHand, Some(&stack)).await;
+        if living::health(&animal) != max
+            || living::as_mob(&animal).is_none()
+            || stack.get_count().await != 2
+            || living::equipment(&animal, EquipmentSlot::MainHand)
+                .ok_or("missing equipment")?
+                .get_count()
+                .await
+                != 2
+        {
+            return Err("living health or equipment failed".into());
+        }
+        living::set_equipment(&animal, EquipmentSlot::MainHand, None).await;
+        if living::equipment(&animal, EquipmentSlot::MainHand).is_some() {
+            return Err("slot not cleared".into());
+        }
+        use pumpkin_plugin_api::host::status_effect::{StatusEffectInstance, StatusEffectType};
+        let speed = StatusEffectInstance {
+            effect_type: StatusEffectType::Speed,
+            duration: u32::MAX,
+            amplifier: 0,
+            ambient: false,
+            show_particles: false,
+            show_icon: false,
+        };
+        use pumpkin_plugin_api::host::attributes::Attribute;
+        if !living::add_effect(&animal, speed).await
+            || living::effect(&animal, StatusEffectType::Speed)
+                .ok_or("missing effect")?
+                .duration
+                != u32::MAX
+        {
+            return Err("infinite effect did not round-trip".into());
+        }
+        living::clear_effects(&animal).await;
+        living::set_attribute_base(&animal, Attribute::MaxHealth, 40.);
+        living::reset_attribute(&animal, Attribute::MaxHealth);
+        if living::max_health(&animal) != max
+            || living::has_effect(&animal, StatusEffectType::Speed)
+        {
+            return Err("attribute or effect reset failed".into());
+        }
+        use pumpkin_plugin_api::host::mob_control;
+        let mob = living::as_mob(&animal).ok_or("missing mob view")?;
+        mob_control::set_ai_disabled(&mob, true);
+        let other = world_spawns::spawn(world, EntityType::Pig, (-43.5, 200., 16.5))
+            .await
+            .ok_or("missing target")?;
+        mob_control::set_target(&mob, Some(&other));
+        let target = mob_control::target(&mob).ok_or("target was not set")?;
+        mob_control::set_target(&mob, None);
+        if mob_control::target(&mob).is_some()
+            || entity_state::id(&target) != entity_state::id(&other)
+        {
+            return Err("borrowed target lost or not cleared".into());
+        }
+        entity_state::remove(&other);
+        mob_control::navigate_to(&mob, (-41.5, 200., 16.5), 1.);
+        if !mob_control::is_navigating(&mob) {
+            return Err("navigation did not start".into());
+        }
+        mob_control::stop_navigation(&mob);
+        let base = mob_control::as_entity(&mob);
+        if mob_control::is_navigating(&mob)
+            || !mob_control::is_ai_disabled(&mob)
+            || entity_state::id(&base) != entity_state::id(&pig)
+        {
+            return Err("mob state not shared".into());
+        }
+        entity_state::remove(&pig);
         drop(worlds);
         let x = chunk.x();
         let z = chunk.z();

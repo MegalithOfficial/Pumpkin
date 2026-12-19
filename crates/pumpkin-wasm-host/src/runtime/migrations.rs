@@ -29,6 +29,207 @@ use crate::{
 use pumpkin_plugin_host::{entity_movement, entity_queries, world_spawns};
 use wasmtime::component::{Accessor, HasSelf, Resource};
 
+use crate::pumpkin::plugin::world::{EquipmentSlot, LivingEntity};
+
+use crate::pumpkin::plugin::{
+    attributes::Attribute,
+    status_effect::{StatusEffectInstance, StatusEffectType},
+};
+use pumpkin_plugin_host::living;
+
+// The released getter returned zero for every negative duration, including infinity.
+fn legacy_duration(mut effect: StatusEffectInstance) -> StatusEffectInstance {
+    effect.duration = u32::try_from(effect.duration.cast_signed()).unwrap_or_default();
+    effect
+}
+
+pub(super) fn living_effect(
+    state: &mut PluginHostState,
+    entity: Resource<LivingEntity>,
+    effect: StatusEffectType,
+) -> wasmtime::Result<Option<StatusEffectInstance>> {
+    Ok(crate::pumpkin::plugin::living::Host::effect(state, entity, effect)?.map(legacy_duration))
+}
+pub(super) fn living_effects(
+    state: &mut PluginHostState,
+    entity: Resource<LivingEntity>,
+) -> wasmtime::Result<Vec<StatusEffectInstance>> {
+    Ok(
+        crate::pumpkin::plugin::living::Host::active_effects(state, entity)?
+            .into_iter()
+            .map(legacy_duration)
+            .collect(),
+    )
+}
+
+// Removing the instance used the global default for the effective value in 0.2.
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn living_reset_attribute(
+    state: &PluginHostState,
+    entity: Resource<LivingEntity>,
+    attr: Attribute,
+) -> wasmtime::Result<()> {
+    let attr: living::Attribute = attr.into();
+    if let Some(target) = state.get(&entity)?.get_living_entity() {
+        target
+            .attributes
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&attr.id);
+        pumpkin_core::entity::attributes::send_attribute_updates_for_living(
+            target,
+            vec![attr.clone()],
+        );
+    }
+    Ok(())
+}
+
+// Released health writes bypassed clamping and client synchronization.
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn write_living_health(
+    state: &PluginHostState,
+    entity: Resource<LivingEntity>,
+    health: f32,
+) -> wasmtime::Result<()> {
+    if let Some(target) = state.get(&entity)?.get_living_entity() {
+        target.health.store(health);
+    }
+    Ok(())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn living_is_mob(
+    state: &PluginHostState,
+    entity: Resource<LivingEntity>,
+) -> wasmtime::Result<bool> {
+    Ok(state.get(&entity)?.get_mob().is_some())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn living_is_gliding(
+    state: &PluginHostState,
+    entity: Resource<LivingEntity>,
+) -> wasmtime::Result<bool> {
+    Ok(pumpkin_plugin_host::entity_state::is_fall_flying(
+        state.get(&entity)?,
+    ))
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn living_message(
+    state: &mut PluginHostState,
+    entity: Resource<LivingEntity>,
+    message: Resource<TextComponent>,
+) -> wasmtime::Result<()> {
+    let message = state.take(message)?;
+    if let Some(player) = state.get(&entity)?.get_player() {
+        player.send_system_message(&message);
+    }
+    Ok(())
+}
+
+// This synchronous method only removed active effects and their attribute modifiers.
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn living_reset_attributes(
+    state: &PluginHostState,
+    entity: Resource<LivingEntity>,
+) -> wasmtime::Result<()> {
+    pumpkin_plugin_host::living::clear_effects(state.get(&entity)?).map_err(wasmtime::Error::msg)
+}
+
+pub(super) async fn living_set_equipment(
+    accessor: Store<'_>,
+    entity: Resource<LivingEntity>,
+    slot: EquipmentSlot,
+    stack: Option<Resource<ItemStack>>,
+) -> wasmtime::Result<()> {
+    let stack = stack.map(|handle| accessor.take_res(handle)).transpose()?;
+    let target = accessor.get_res(&entity)?;
+    pumpkin_plugin_host::living::set_equipment(&target, slot.into(), stack.as_ref())
+        .await
+        .map_err(wasmtime::Error::msg)
+}
+
+pub(super) async fn living_add_effect(
+    accessor: Store<'_>,
+    entity: Resource<LivingEntity>,
+    effect: crate::pumpkin::plugin::status_effect::StatusEffectInstance,
+) -> wasmtime::Result<()> {
+    let target = accessor.get_res(&entity)?;
+    run_blocking(accessor, move || {
+        living::apply_effect(&target, effect.into())
+    })
+    .await?
+    .map(|_| ())
+    .map_err(wasmtime::Error::msg)
+}
+
+use crate::pumpkin::plugin::world::Mob;
+use pumpkin_plugin_host::{entity_state, mob_control};
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn mob_target(
+    state: &mut PluginHostState,
+    mob: Resource<Mob>,
+    target: Option<Resource<Entity>>,
+) -> wasmtime::Result<()> {
+    let target = target.map(|value| state.take(value)).transpose()?;
+    mob_control::set_target(state.get(&mob)?, target.as_ref()).map_err(wasmtime::Error::msg)
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn mob_look(
+    state: &mut PluginHostState,
+    mob: Resource<Mob>,
+    target: Resource<Entity>,
+) -> wasmtime::Result<()> {
+    let target = state.take(target)?;
+    mob_control::look_at_entity(state.get(&mob)?, &target).map_err(wasmtime::Error::msg)
+}
+
+// The old boolean indicated that a navigation request was issued, not that a path was found.
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn mob_navigate(
+    state: &PluginHostState,
+    mob: Resource<Mob>,
+    pos: Position,
+    speed: f64,
+) -> wasmtime::Result<bool> {
+    Ok(mob_control::navigate_to(state.get(&mob)?, pos.into(), speed).is_ok())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn mob_navigate_entity(
+    state: &mut PluginHostState,
+    mob: Resource<Mob>,
+    target: Resource<Entity>,
+    speed: f64,
+) -> wasmtime::Result<bool> {
+    let target = state.take(target)?;
+    Ok(mob_control::navigate_to_entity(state.get(&mob)?, &target, speed).is_ok())
+}
+
+pub(super) fn mob_idle(state: &mut PluginHostState, mob: Resource<Mob>) -> wasmtime::Result<bool> {
+    crate::pumpkin::plugin::mob_control::Host::is_navigating(state, mob).map(|moving| !moving)
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn mob_freeze_ticks(
+    state: &PluginHostState,
+    mob: Resource<Mob>,
+) -> wasmtime::Result<i32> {
+    Ok(entity_state::freeze_ticks(state.get(&mob)?))
+}
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn mob_set_freeze_ticks(
+    state: &PluginHostState,
+    mob: Resource<Mob>,
+    ticks: i32,
+) -> wasmtime::Result<()> {
+    entity_state::set_freeze_ticks(state.get(&mob)?, ticks);
+    Ok(())
+}
+
 // The old getter exposed the signed server ID as an unsigned bit pattern.
 pub(super) fn entity_id(
     state: &mut PluginHostState,

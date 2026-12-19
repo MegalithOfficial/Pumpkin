@@ -223,19 +223,7 @@ pub const fn to_wasm_status_effect_type(
 pub fn to_wasm_status_effect_instance(
     effect: &pumpkin_data::potion::Effect,
 ) -> Option<status_effect::StatusEffectInstance> {
-    let name = effect
-        .effect_type
-        .minecraft_name
-        .strip_prefix("minecraft:")
-        .unwrap_or(effect.effect_type.minecraft_name);
-    let effect_type_enum = pumpkin_data::status_effect::EffectType::from_name(name)?;
-    let wasm_type = to_wasm_status_effect_type(effect_type_enum);
-    Some(status_effect::StatusEffectInstance {
-        effect_type: wasm_type,
-        duration: u32::try_from(effect.duration).unwrap_or(0),
-        amplifier: effect.amplifier,
-        ambient: effect.ambient,
-        show_particles: effect.show_particles,
-        show_icon: effect.show_icon,
-    })
+    let mut view = pumpkin_plugin_host::living::EffectView::from_effect(effect)?;
+    view.duration = u32::try_from(effect.duration).unwrap_or_default();
+    Some(view.into())
 }

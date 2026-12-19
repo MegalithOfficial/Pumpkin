@@ -53,8 +53,10 @@ world plugin {
     import inventory;
     import ipc;
     import item-stack;
+    import living;
     import logging;
     import messages;
+    import mob-control;
     import operators;
     import permission;
     import players;

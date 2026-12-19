@@ -745,28 +745,6 @@ impl<T: ?Sized> LockIgnorePoison<T> for std::sync::Mutex<T> {
     }
 }
 
-/// Locking for a standard [`RwLock`](std::sync::RwLock) that ignores poisoning, see
-/// [`LockIgnorePoison`].
-pub(crate) trait RwLockIgnorePoison<T: ?Sized> {
-    /// Takes a read lock, taking the guard out of the poison error if it was poisoned.
-    fn read_ignore_poison(&self) -> std::sync::RwLockReadGuard<'_, T>;
-
-    /// Takes a write lock, taking the guard out of the poison error if it was poisoned.
-    fn write_ignore_poison(&self) -> std::sync::RwLockWriteGuard<'_, T>;
-}
-
-impl<T: ?Sized> RwLockIgnorePoison<T> for std::sync::RwLock<T> {
-    fn read_ignore_poison(&self) -> std::sync::RwLockReadGuard<'_, T> {
-        self.read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    fn write_ignore_poison(&self) -> std::sync::RwLockWriteGuard<'_, T> {
-        self.write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-}
-
 mod resource_with {
     use super::pumpkin::plugin;
     use crate::{

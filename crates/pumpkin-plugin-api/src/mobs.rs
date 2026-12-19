@@ -26,7 +26,7 @@ pub trait MobCast<'a>: Sized {
 
     /// Attempts to wrap a [`LivingEntity`] reference if it is an AI mob matching this type.
     fn from_living(living: &'a LivingEntity) -> Option<Self> {
-        let mob = living.as_mob()?;
+        let mob = crate::host::living::as_mob(living)?;
         Self::from_mob_owned(mob)
     }
 
@@ -81,7 +81,7 @@ macro_rules! define_mob_wrapper {
             /// Wraps a borrowed [`LivingEntity`] reference if it is an AI mob of the matching type.
             #[must_use]
             pub fn from_living(living: &'a LivingEntity) -> Option<Self> {
-                let mob = living.as_mob()?;
+                let mob = crate::host::living::as_mob(living)?;
                 Self::from_mob_owned(mob)
             }
 

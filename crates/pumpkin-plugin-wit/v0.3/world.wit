@@ -403,113 +403,12 @@ interface %world {
     resource entity {}
 
     /// Represents a living entity with health, combat stats, attributes, and equipment (mobs, players, armor stands).
-    resource living-entity {
-        /// Converts back to the base entity handle.
-        as-entity: func() -> entity;
-
-        /// Returns this living entity as a mob if it has AI/navigation, or none otherwise.
-        as-mob: func() -> option<mob>;
-
-        /// Returns whether this living entity is an AI-driven mob.
-        is-mob: func() -> bool;
-
-        // Health & Combat
-        get-health: func() -> f32;
-        set-health: func(health: f32);
-        get-max-health: func() -> f32;
-        set-max-health: func(max-health: f32);
-        heal: async func(amount: f32);
-        damage: async func(amount: f32, damage-type: damage-type);
-        is-dead: func() -> bool;
-
-        /// Gets the remaining hurt invulnerability ticks (`noDamageTicks`) on this living entity.
-        get-no-damage-ticks: func() -> s32;
-        /// Sets the remaining hurt invulnerability ticks (`noDamageTicks`) on this living entity.
-        set-no-damage-ticks: func(ticks: s32);
-        /// Gets the amount of damage last received by this living entity during its current hurt cooldown.
-        get-last-damage: func() -> f32;
-        /// Sets the amount of damage last received by this living entity.
-        set-last-damage: func(damage: f32);
-
-        get-absorption: func() -> f32;
-        set-absorption: func(amount: f32);
-
-        // Attributes
-        get-attribute-value: func(attr: attribute) -> f64;
-        get-attribute-base: func(attr: attribute) -> f64;
-        set-attribute-base: func(attr: attribute, value: f64);
-        add-attribute-modifier: func(attr: attribute, modifier: attribute-modifier);
-        remove-attribute-modifier: func(attr: attribute, id: string);
-        get-attribute-modifiers: func(attr: attribute) -> list<attribute-modifier>;
-        reset-attribute: func(attr: attribute);
-        reset-all-attributes: func();
-
-        // Equipment
-        get-equipment: func(slot: equipment-slot) -> option<item-stack>;
-        set-equipment: async func(slot: equipment-slot, stack: option<item-stack>);
-        clear-equipment: func();
-
-        // Status Effects
-        /// Gives a status effect to this living entity.
-        add-effect: async func(effect: status-effect-instance);
-        /// Removes a status effect from this living entity. Returns true if an effect was removed.
-        remove-effect: func(effect: status-effect-type) -> bool;
-        /// Checks if this living entity currently has the specified status effect.
-        has-effect: func(effect: status-effect-type) -> bool;
-        /// Gets the active instance of the specified status effect on this living entity, if present.
-        get-effect: func(effect: status-effect-type) -> option<status-effect-instance>;
-        /// Gets all active status effect instances on this living entity.
-        get-active-effects: func() -> list<status-effect-instance>;
-        /// Clears all active status effects and resets modified attributes on this living entity.
-        clear-effects: async func();
-
-        /// Returns whether this living entity is currently climbing (e.g. on a ladder or vine).
-        is-climbing: func() -> bool;
-        /// Returns whether this living entity is currently gliding (e.g. with an elytra).
-        is-gliding: func() -> bool;
-        /// Returns whether this living entity is currently executing a Riptide spin attack.
-        is-riptiding: func() -> bool;
-        /// Returns whether this living entity is currently sleeping.
-        is-sleeping: func() -> bool;
-        /// Returns whether this living entity is actively blocking with a shield or blocking item.
-        is-blocking: func() -> bool;
-        /// Broadcasts an arm-swing animation for the specified hand.
-        swing-hand: async func(hand: hand);
-
-        get-age: func() -> s32;
-        set-age: func(age: s32);
-        send-system-message: func(message: text-component);
-    }
+    resource living-entity {}
 
     /// Represents an AI-driven mob entity with goals, targeting, and pathfinding navigation (e.g. zombies, villagers).
     resource mob {
-        /// Converts back to the base entity handle.
-        as-entity: func() -> entity;
-
-        /// Converts to the living-entity handle.
-        as-living: func() -> living-entity;
-
-        // Goals & Targeting
         add-ai-goal: func(priority: u8, goal: builtin-ai-goal);
         add-custom-ai-goal: func(priority: u8, goal-id: u32);
-        clear-ai-goals: async func();
-        set-ai-disabled: func(disabled: bool);
-        is-ai-disabled: func() -> bool;
-        set-target: func(target: option<entity>);
-        get-target: func() -> option<entity>;
-
-        // Pathfinding & Navigation
-        navigate-to-pos: func(pos: position, speed: f64) -> bool;
-        navigate-to-entity: func(target: entity, speed: f64) -> bool;
-        stop-navigation: func();
-        is-navigating: func() -> bool;
-        has-reached-destination: func() -> bool;
-        set-navigation-speed: func(speed: f64);
-        can-reach: func(pos: position, max-distance: f32) -> bool;
-        set-pathfinding-malus: func(node-type: path-node-type, malus: f32);
-        get-pathfinding-malus: func(node-type: path-node-type) -> f32;
-        look-at: func(pos: position);
-        look-at-entity: func(target: entity);
 
         /// Returns the specialized mob-specific data for this mob.
         get-mob-data: func() -> mob-data;
@@ -517,11 +416,6 @@ interface %world {
         /// Sets the specialized mob-specific data for this mob.
         /// Returns false if the provided data variant is incompatible with this mob.
         set-mob-data: func(data: mob-data) -> bool;
-
-        /// Sets the number of freeze ticks on this entity (0 to 140).
-        set-freeze-ticks: func(ticks: s32);
-        /// Returns the number of freeze ticks currently on this entity.
-        get-freeze-ticks: func() -> s32;
     }
 
     /// Detailed result of a block ray-trace operation.

@@ -1,0 +1,59 @@
+// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+interface mob-control {
+    use common.{position};
+    use %world.{path-node-type};
+    use %world.{entity};
+    use %world.{living-entity};
+    use %world.{mob};
+
+    /// Returns an independent handle to the base entity.
+    as-entity: func(mob: borrow<mob>) -> entity;
+
+    /// Returns an independent handle to this mob's living view.
+    as-living: func(mob: borrow<mob>) -> living-entity;
+
+    /// Clears the registered goals, stopping any goals currently running.
+    clear-ai-goals: async func(mob: borrow<mob>);
+
+    /// Changes the mob's no-AI flag without deleting its goals.
+    set-ai-disabled: func(mob: borrow<mob>, disabled: bool);
+
+    /// Returns whether AI is disabled for this mob.
+    is-ai-disabled: func(mob: borrow<mob>) -> bool;
+
+    /// Assigns a combat target. Omit the target to clear it. Both handles remain usable.
+    set-target: func(mob: borrow<mob>, target: option<borrow<entity>>);
+
+    /// Returns a new handle to the current target if it is still available.
+    target: func(mob: borrow<mob>) -> option<entity>;
+
+    /// Starts navigation to a fixed position. This does not guarantee a route exists.
+    navigate-to: func(mob: borrow<mob>, pos: position, speed: f64);
+
+    /// Faces the target and navigates to a snapshot of its position. This does not track later movement.
+    navigate-to-entity: func(mob: borrow<mob>, target: borrow<entity>, speed: f64);
+
+    /// Cancels the current navigation goal.
+    stop-navigation: func(mob: borrow<mob>);
+
+    /// Returns false when navigation is idle, including after cancellation.
+    is-navigating: func(mob: borrow<mob>) -> bool;
+
+    /// Changes the movement speed requested by the navigator.
+    set-navigation-speed: func(mob: borrow<mob>, speed: f64);
+
+    /// Checks reachability within the supplied distance without starting navigation.
+    can-reach: func(mob: borrow<mob>, pos: position, max-distance: f32) -> bool;
+
+    /// Sets this mob's traversal penalty for one path node type.
+    set-pathfinding-malus: func(mob: borrow<mob>, node-type: path-node-type, malus: f32);
+
+    /// Reads the traversal penalty for a path node type.
+    pathfinding-malus: func(mob: borrow<mob>, node-type: path-node-type) -> f32;
+
+    /// Directs the mob's look control toward a position without moving it.
+    look-at: func(mob: borrow<mob>, pos: position);
+
+    /// Directs the mob's look control toward an entity without consuming its handle.
+    look-at-entity: func(mob: borrow<mob>, target: borrow<entity>);
+}
