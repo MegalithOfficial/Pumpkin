@@ -1226,7 +1226,10 @@ async fn player_effects_borrow_text_and_camera_targets() -> wasmtime::Result<()>
     use pumpkin_data::dimension::Dimension;
     use pumpkin_util::{GameMode, math::vector3::Vector3, text::TextComponent};
     use pumpkin_wasm_host::pumpkin::plugin::{
-        player::Player, player_effects::Host as _, players::Host as _, text,
+        player::{HostPlayer as _, Player},
+        player_effects::Host as _,
+        players::Host as _,
+        text,
     };
 
     let (_dir, server) = test_server().await?;
@@ -1241,6 +1244,7 @@ async fn player_effects_borrow_text_and_camera_targets() -> wasmtime::Result<()>
     let borrow = || Resource::new_borrow(player.rep());
     let label = state.add::<text::TextComponent>(TextComponent::text("Score"))?;
     let shared = || Resource::new_borrow(label.rep());
+    state.send_system_message(borrow(), shared(), false)?;
     state.set_tab_list_header_footer(borrow(), shared(), shared())?;
     state.show_title(borrow(), shared())?;
     let saved = state.take(label)?;
