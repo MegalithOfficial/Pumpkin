@@ -7,7 +7,7 @@ use quote::{format_ident, quote};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write,
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 use wit_encoder::Ident;
 
@@ -22,54 +22,90 @@ impl Field {
 }
 
 impl Value {
-    fn dependencies(&self, deps: &mut BTreeSet<String>) {
+    fn wire_imports(&self, local_module: &str, out: &mut BTreeSet<(String, String)>) {
         match self {
-            Self::OwnedField { module, .. }
-            | Self::BorrowedField { module, .. }
+            Self::OwnedField { module, name }
+            | Self::BorrowedField { module, name }
             | Self::Mapped {
                 module: Some(module),
-                ..
+                name,
             }
-            | Self::Imported { module, .. } => {
-                deps.insert(module.clone());
+            | Self::Imported { module, name } => {
+                out.insert((module.clone(), name.to_kebab_case()));
+            }
+            Self::Named(name)
+            | Self::Alias(name)
+            | Self::OwnedRecord(name)
+            | Self::Mapped { module: None, name }
+            | Self::Resource { name, .. } => {
+                out.insert((local_module.to_owned(), name.to_kebab_case()));
             }
             Self::Option(inner) | Self::List(inner) | Self::Slice(inner) => {
-                inner.dependencies(deps)
+                inner.wire_imports(local_module, out);
             }
             Self::Pair(a, b) | Self::Result(a, b) => {
-                a.dependencies(deps);
-                b.dependencies(deps);
+                a.wire_imports(local_module, out);
+                b.wire_imports(local_module, out);
             }
-            _ => {}
+            Self::Unit | Self::Scalar(_) | Self::Str => {}
         }
     }
 
     fn wire(&self) -> String {
+        self.wire_in("", &BTreeMap::new())
+    }
+
+    fn wire_in(&self, local_module: &str, aliases: &BTreeMap<(String, String), String>) -> String {
+        let resolve = |dep: &str, name: &str| {
+            let kebab = name.to_kebab_case();
+            aliases
+                .get(&(dep.to_owned(), kebab))
+                .map(|alias| wire_name(alias))
+                .unwrap_or_else(|| wire_name(name))
+        };
         match self {
             Self::Unit => "_".into(),
             Self::Scalar(s) => crate::primitive(s).unwrap().to_string(),
             Self::Str => "string".into(),
-            Self::Pair(a, b) => format!("tuple<{}, {}>", a.wire(), b.wire()),
-            Self::OwnedField { name, .. }
-            | Self::OwnedRecord(name)
-            | Self::Mapped { name, .. }
+            Self::Pair(a, b) => format!(
+                "tuple<{}, {}>",
+                a.wire_in(local_module, aliases),
+                b.wire_in(local_module, aliases)
+            ),
+            Self::OwnedField { module, name }
+            | Self::Mapped {
+                module: Some(module),
+                name,
+            }
+            | Self::Imported { module, name } => resolve(module, name),
+            Self::BorrowedField { module, name } => {
+                format!("borrow<{}>", resolve(module, name))
+            }
+            Self::OwnedRecord(name)
+            | Self::Mapped { module: None, name }
             | Self::Alias(name)
             | Self::Named(name)
-            | Self::Imported { name, .. }
             | Self::Resource {
                 name,
                 borrowed: false,
-            } => wire_name(name),
-            Self::BorrowedField { name, .. }
-            | Self::Resource {
+            } => resolve(local_module, name),
+            Self::Resource {
                 name,
                 borrowed: true,
-            } => format!("borrow<{}>", wire_name(name)),
-            Self::List(item) | Self::Slice(item) => format!("list<{}>", item.wire()),
-            Self::Option(item) => format!("option<{}>", item.wire()),
+            } => format!("borrow<{}>", resolve(local_module, name)),
+            Self::List(item) | Self::Slice(item) => {
+                format!("list<{}>", item.wire_in(local_module, aliases))
+            }
+            Self::Option(item) => format!("option<{}>", item.wire_in(local_module, aliases)),
             Self::Result(ok, err) if **err == Self::Unit && **ok == Self::Unit => "result".into(),
-            Self::Result(ok, err) if **err == Self::Unit => format!("result<{}>", ok.wire()),
-            Self::Result(ok, err) => format!("result<{}, {}>", ok.wire(), err.wire()),
+            Self::Result(ok, err) if **err == Self::Unit => {
+                format!("result<{}>", ok.wire_in(local_module, aliases))
+            }
+            Self::Result(ok, err) => format!(
+                "result<{}, {}>",
+                ok.wire_in(local_module, aliases),
+                err.wire_in(local_module, aliases)
+            ),
         }
     }
 
@@ -190,6 +226,16 @@ fn docs(wit: &mut String, indent: &str, docs: &Option<String>) {
 }
 
 fn declaration(wit: &mut String, def: &Definition, layout: Option<&BTreeMap<&str, String>>) {
+    declaration_in(wit, def, layout, "", &BTreeMap::new());
+}
+
+fn declaration_in(
+    wit: &mut String,
+    def: &Definition,
+    layout: Option<&BTreeMap<&str, String>>,
+    local_module: &str,
+    aliases: &BTreeMap<(String, String), String>,
+) {
     if layout.is_none() {
         docs(wit, "    ", &def.docs);
     }
@@ -216,8 +262,16 @@ fn declaration(wit: &mut String, def: &Definition, layout: Option<&BTreeMap<&str
         }
         match (def.variant, ty) {
             (true, Value::Unit) => writeln!(wit, "        {name},"),
-            (true, _) => writeln!(wit, "        {name}({}),", ty.wire()),
-            _ => writeln!(wit, "        {name}: {},", ty.wire()),
+            (true, _) => writeln!(
+                wit,
+                "        {name}({}),",
+                ty.wire_in(local_module, aliases)
+            ),
+            _ => writeln!(
+                wit,
+                "        {name}: {},",
+                ty.wire_in(local_module, aliases)
+            ),
         }
         .unwrap();
     }
@@ -303,6 +357,15 @@ pub(super) fn structural_types(
 }
 
 fn signature(wit: &mut String, op: &Operation) {
+    signature_in(wit, op, "", &BTreeMap::new());
+}
+
+fn signature_in(
+    wit: &mut String,
+    op: &Operation,
+    local_module: &str,
+    aliases: &BTreeMap<(String, String), String>,
+) {
     let indent = if op.resource.is_some() || op.resource_method.is_some() {
         "        "
     } else {
@@ -314,7 +377,11 @@ fn signature(wit: &mut String, op: &Operation) {
         .iter()
         .filter_map(|p| match p {
             Parameter::Context { .. } => None,
-            Parameter::Guest(name, ty) => Some(format!("{}: {}", wire_name(name), ty.wire())),
+            Parameter::Guest(name, ty) => Some(format!(
+                "{}: {}",
+                wire_name(name),
+                ty.wire_in(local_module, aliases)
+            )),
         })
         .skip(usize::from(op.resource_method.is_some()))
         .collect::<Vec<_>>()
@@ -336,7 +403,7 @@ fn signature(wit: &mut String, op: &Operation) {
     let result = if op.result == Value::Unit {
         String::new()
     } else {
-        format!(" -> {}", op.result.wire())
+        format!(" -> {}", op.result.wire_in(local_module, aliases))
     };
     writeln!(
         wit,
@@ -385,44 +452,366 @@ fn check_dependencies<'a>(
     Ok(())
 }
 
+const GENERATED_IMPORTS_START: &str = "    // Generated resource imports\n";
+const GENERATED_IMPORTS_END: &str = "    // End generated resource imports\n";
+const GENERATED_TYPES_START: &str = "    // Generated resource types\n";
+const GENERATED_TYPES_END: &str = "    // End generated resource types\n";
+const GENERATED_METHODS_MARKER: &str = "        // Generated resource methods\n";
+
+fn strip_marked_block(source: &str, start: &str, end: &str) -> Result<(String, bool), String> {
+    let Some((before, rest)) = source.split_once(start) else {
+        return Ok((source.to_owned(), false));
+    };
+    let (_, after) = rest
+        .split_once(end)
+        .ok_or_else(|| format!("unterminated {}", start.trim()))?;
+    let before = before.strip_suffix('\n').unwrap_or(before);
+    let mut out = String::with_capacity(before.len() + after.len() + 1);
+    out.push_str(before);
+    if !before.is_empty() && !before.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push_str(after);
+    Ok((out, true))
+}
+
+fn strip_generated_methods(source: &str) -> Result<(String, bool), String> {
+    let mut current = source.to_owned();
+    let mut stripped = false;
+    while let Some(pos) = current.find(GENERATED_METHODS_MARKER) {
+        let before = current[..pos].strip_suffix('\n').unwrap_or(&current[..pos]);
+        let header_start = before.rfind('\n').map_or(0, |idx| idx + 1);
+        let header = before[header_start..].trim();
+        let name = header
+            .strip_prefix("resource ")
+            .and_then(|s| s.strip_suffix(" {"))
+            .ok_or_else(|| {
+                format!("unexpected resource header before generated methods: {header}")
+            })?;
+        let after_marker = pos + GENERATED_METHODS_MARKER.len();
+        let end_rel = current[after_marker..]
+            .find("\n    }")
+            .ok_or_else(|| format!("unterminated generated resource methods on {name}"))?;
+        let block_end = after_marker + end_rel + "\n    }".len();
+        let replacement = format!("    resource {name};");
+        current.replace_range(header_start..block_end, &replacement);
+        stripped = true;
+    }
+    Ok((current, stripped))
+}
+
+fn strip_projected_blocks(source: &str) -> Result<(String, bool), String> {
+    let (s, a) = strip_marked_block(source, GENERATED_IMPORTS_START, GENERATED_IMPORTS_END)?;
+    let (s, b) = strip_marked_block(&s, GENERATED_TYPES_START, GENERATED_TYPES_END)?;
+    let (s, c) = strip_generated_methods(&s)?;
+    Ok((s, a || b || c))
+}
+
+fn insert_imports_block(source: &str, block: &str) -> Result<String, String> {
+    let mut offset = 0usize;
+    let mut iface_end = None;
+    let mut last_use_end = None;
+    let mut in_use = false;
+    for line in source.split_inclusive('\n') {
+        let trimmed = line.trim();
+        offset += line.len();
+        if iface_end.is_none() {
+            if trimmed.starts_with("interface ") && trimmed.ends_with('{') {
+                iface_end = Some(offset);
+            }
+            continue;
+        }
+        if in_use {
+            if trimmed.ends_with(';') {
+                last_use_end = Some(offset);
+                in_use = false;
+            }
+        } else if trimmed.starts_with("use ") {
+            if trimmed.ends_with(';') {
+                last_use_end = Some(offset);
+            } else {
+                in_use = true;
+            }
+        } else if !trimmed.is_empty() && !trimmed.starts_with("//") {
+            break;
+        }
+    }
+    let insert_at = last_use_end
+        .or(iface_end)
+        .ok_or("expected multi-line interface declaration for generated imports")?;
+    let mut out = String::with_capacity(source.len() + block.len() + 1);
+    out.push_str(&source[..insert_at]);
+    out.push_str(block);
+    if last_use_end.is_none() && !source[insert_at..].starts_with('\n') {
+        out.push('\n');
+    }
+    out.push_str(&source[insert_at..]);
+    Ok(out)
+}
+
+fn insert_types_block(source: &str, block: &str) -> Result<String, String> {
+    if let Some((before, after)) = source.split_once(crate::MARKER) {
+        let mut out = String::with_capacity(source.len() + block.len() + 2);
+        out.push_str(before);
+        if !before.ends_with("\n\n") {
+            out.push('\n');
+        }
+        out.push_str(block);
+        out.push('\n');
+        out.push_str(crate::MARKER);
+        out.push_str(after);
+        return Ok(out);
+    }
+    let close = source
+        .rfind("\n}")
+        .ok_or("expected closing brace for generated resource types")?;
+    let mut out = String::with_capacity(source.len() + block.len() + 2);
+    out.push_str(&source[..close]);
+    out.push_str("\n\n");
+    out.push_str(block.trim_end_matches('\n'));
+    out.push_str(&source[close..]);
+    Ok(out)
+}
+
+fn parse_unmodified_interfaces(
+    base: &BTreeMap<PathBuf, String>,
+    owned_types: &BTreeMap<String, Vec<(&Interface, &Definition)>>,
+) -> Result<wit_parser::Resolve, String> {
+    let mut sources = wit_parser::SourceMap::new();
+    let has_package = base.values().any(|src| {
+        src.lines()
+            .any(|line| line.trim_start().starts_with("package "))
+    });
+    if !has_package {
+        sources.push(Path::new("_package.wit"), "package fixture:check;\n");
+    }
+    for (path, contents) in base {
+        let owner = path
+            .file_stem()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default();
+        if let Some(defs) = owned_types.get(owner) {
+            // Keep zero-dependency placeholder declarations so re-exporting interfaces
+            // (such as entity.wit) still resolve while real dependencies come from Rust IR.
+            let mut placeholders = String::new();
+            for (_, def) in defs {
+                let name = wire_name(&def.name);
+                writeln!(placeholders, "    type {name} = u8;").unwrap();
+            }
+            let patched = insert_types_block(contents, &placeholders)?;
+            sources.push(path, &patched);
+        } else {
+            sources.push(path, contents.as_str());
+        }
+    }
+    let group = sources.parse().map_err(|(_, e)| e.to_string())?;
+    let mut resolve = wit_parser::Resolve::default();
+    resolve.push_group(group).map_err(|e| e.to_string())?;
+    Ok(resolve)
+}
+
 /// A retained resource owns its methods even when several Rust modules implement them.
 pub(crate) fn resource_methods(
     modules: &[Interface],
     inputs: &BTreeMap<PathBuf, String>,
     files: &mut BTreeMap<PathBuf, String>,
 ) -> Result<(), String> {
-    let mut methods = BTreeMap::<_, Vec<_>>::new();
-    for op in modules.iter().flat_map(|m| &m.operations) {
-        if let Some(key) = &op.resource_method {
-            methods.entry(key).or_default().push(op);
+    let mut methods = BTreeMap::<(&str, &str), Vec<(&Interface, &Operation)>>::new();
+    for api in modules {
+        for op in &api.operations {
+            if let Some((owner, resource)) = &op.resource_method {
+                methods
+                    .entry((owner.as_str(), resource.as_str()))
+                    .or_default()
+                    .push((api, op));
+            }
         }
     }
-    let mut graph = BTreeMap::<String, BTreeSet<String>>::new();
-    let mut slots = 0;
+    let mut owned_types = BTreeMap::<String, Vec<(&Interface, &Definition)>>::new();
+    for api in modules {
+        for (owner, def) in &api.owned_types {
+            owned_types
+                .entry(owner.clone())
+                .or_default()
+                .push((api, def));
+        }
+    }
+
+    let mut base = BTreeMap::<PathBuf, String>::new();
+    let mut had_generated = BTreeSet::<PathBuf>::new();
     for (path, source) in inputs
         .iter()
         .filter(|(p, _)| !files.contains_key(*p))
         .chain(files.iter())
     {
-        let owner = path
-            .file_stem()
-            .and_then(|n| n.to_str())
-            .ok_or("invalid WIT filename")?;
-        for line in source.lines().map(str::trim) {
-            if line == "// Generated resource methods" {
-                slots += 1;
+        if path == std::path::Path::new("plugin.wit") {
+            continue;
+        }
+        let (stripped, changed) = strip_projected_blocks(source)?;
+        if changed {
+            had_generated.insert(path.clone());
+        }
+        base.insert(path.clone(), stripped);
+    }
+
+    if methods.is_empty() && owned_types.is_empty() && had_generated.is_empty() {
+        return Ok(());
+    }
+
+    let resolve = parse_unmodified_interfaces(&base, &owned_types)?;
+    let mut graph = BTreeMap::<String, BTreeSet<String>>::new();
+    let mut existing_imports = BTreeMap::<String, BTreeMap<(String, String), String>>::new();
+    let mut existing_names = BTreeMap::<String, BTreeMap<String, Option<String>>>::new();
+    let mut handwritten_methods = BTreeMap::<(String, String), BTreeSet<String>>::new();
+    let mut known_resources = BTreeSet::<(String, String)>::new();
+
+    for (iface_id, iface) in resolve.interfaces.iter() {
+        let Some(iface_name) = iface.name.as_deref() else {
+            continue;
+        };
+        let deps = graph.entry(iface_name.to_owned()).or_default();
+        let imports = existing_imports.entry(iface_name.to_owned()).or_default();
+        let names = existing_names.entry(iface_name.to_owned()).or_default();
+        for (local_name, &ty_id) in &iface.types {
+            let def = &resolve.types[ty_id];
+            if matches!(def.kind, wit_parser::TypeDefKind::Resource) {
+                known_resources.insert((iface_name.to_owned(), local_name.clone()));
             }
-            if let Some((dep, _)) = line.strip_prefix("use ").and_then(|s| s.split_once(".{")) {
-                graph
-                    .entry(owner.into())
+            if let wit_parser::TypeDefKind::Type(wit_parser::Type::Id(target)) = def.kind {
+                let target_def = &resolve.types[target];
+                if let wit_parser::TypeOwner::Interface(dep_id) = target_def.owner
+                    && dep_id != iface_id
+                    && let Some(dep_name) = resolve.interfaces[dep_id].name.as_deref()
+                {
+                    deps.insert(dep_name.to_owned());
+                    if let Some(orig_name) = target_def.name.as_deref() {
+                        imports.insert(
+                            (dep_name.to_owned(), orig_name.to_owned()),
+                            local_name.clone(),
+                        );
+                    }
+                    names.insert(local_name.clone(), Some(dep_name.to_owned()));
+                    continue;
+                }
+            }
+            names.insert(local_name.clone(), None);
+        }
+        for func in iface.functions.values() {
+            if let Some(res_id) = func.kind.resource()
+                && let Some(res_name) = resolve.types[res_id].name.as_deref()
+            {
+                handwritten_methods
+                    .entry((iface_name.to_owned(), res_name.to_owned()))
                     .or_default()
-                    .insert(dep.trim_start_matches('%').into());
+                    .insert(func.item_name().to_owned());
             }
         }
     }
-    for ((owner, _), ops) in &methods {
-        let deps = graph.entry(owner.clone()).or_default();
-        for op in ops {
+
+    // Validate duplicate resource method names across modules and handwritten conflicts.
+    for (&(owner, resource), ops) in &methods {
+        if !known_resources.contains(&(owner.to_owned(), resource.to_owned())) {
+            return Err(format!("missing owner {owner}.{resource}"));
+        }
+        if let Some(existing) = handwritten_methods.get(&(owner.to_owned(), resource.to_owned()))
+            && !existing.is_empty()
+        {
+            return Err(format!(
+                "{owner}.{resource}: cannot attach generated resource methods to a resource with handwritten methods"
+            ));
+        }
+        let mut seen = BTreeMap::<&str, &str>::new();
+        for (_, op) in ops {
+            if let Some(prev) = seen.insert(op.name.as_str(), op.path.as_str()) {
+                return Err(format!(
+                    "{owner}.{resource}.{}: duplicate resource method declared by {prev} and {}",
+                    op.name, op.path
+                ));
+            }
+        }
+    }
+
+    // Validate projected owned types don't collide with each other.
+    for (owner, defs) in &owned_types {
+        let mut seen = BTreeMap::<String, String>::new();
+        for (api, def) in defs {
+            let kebab = def.name.to_kebab_case();
+            let path = def
+                .rust
+                .clone()
+                .unwrap_or_else(|| format!("{}::{}", api.module, def.name));
+            if let Some(prev) = seen.insert(kebab.clone(), path.clone()) {
+                return Err(format!(
+                    "{owner}.{kebab}: duplicate projected type declared by {prev} and {path}"
+                ));
+            }
+        }
+    }
+
+    // Collect required imports and dependency edges for every projected type and method.
+    let mut new_imports = BTreeMap::<String, BTreeMap<String, BTreeSet<String>>>::new();
+    let mut new_names = BTreeMap::<String, BTreeMap<String, String>>::new();
+    let mut record_req = |owner: &str, dep: &str, ty: &str| -> Result<(), String> {
+        if dep == owner {
+            return Ok(());
+        }
+        graph
+            .entry(owner.to_owned())
+            .or_default()
+            .insert(dep.to_owned());
+        if existing_imports
+            .get(owner)
+            .is_some_and(|m| m.contains_key(&(dep.to_owned(), ty.to_owned())))
+        {
+            return Ok(());
+        }
+        if let Some(existing) = existing_names.get(owner).and_then(|m| m.get(ty)) {
+            match existing {
+                Some(other) if other == dep => return Ok(()),
+                Some(other) => {
+                    return Err(format!(
+                        "{owner}: conflicting import {ty} from {other} and {dep} (add an explicit alias in {owner}.wit)"
+                    ));
+                }
+                None => {
+                    return Err(format!(
+                        "{owner}: imported type {dep}.{ty} conflicts with local type {ty} (add an explicit alias in {owner}.wit)"
+                    ));
+                }
+            }
+        }
+        let owner_new = new_names.entry(owner.to_owned()).or_default();
+        if let Some(other) = owner_new.get(ty)
+            && other != dep
+        {
+            return Err(format!(
+                "{owner}: conflicting import {ty} from {other} and {dep} (add an explicit alias in {owner}.wit)"
+            ));
+        }
+        owner_new.insert(ty.to_owned(), dep.to_owned());
+        new_imports
+            .entry(owner.to_owned())
+            .or_default()
+            .entry(dep.to_owned())
+            .or_default()
+            .insert(ty.to_owned());
+        Ok(())
+    };
+
+    for (owner, defs) in &owned_types {
+        for (api, def) in defs {
+            let mut req = BTreeSet::new();
+            for field in &def.fields {
+                field.ty.wire_imports(&api.name, &mut req);
+            }
+            for (dep, ty) in req {
+                record_req(owner, &dep, &ty)?;
+            }
+        }
+    }
+    for (&(owner, _), ops) in &methods {
+        for &(api, op) in ops {
+            let mut req = BTreeSet::new();
             for ty in op
                 .params
                 .iter()
@@ -430,50 +819,95 @@ pub(crate) fn resource_methods(
                     Parameter::Guest(_, ty) => Some(ty),
                     Parameter::Context { .. } => None,
                 })
+                .skip(1)
                 .chain([&op.result])
             {
-                ty.dependencies(deps);
+                ty.wire_imports(&api.name, &mut req);
+            }
+            for (dep, ty) in req {
+                record_req(owner, &dep, &ty)?;
             }
         }
-        deps.remove(owner);
     }
+
     let mut done = BTreeSet::new();
     for owner in graph.keys() {
         check_dependencies(owner, &graph, &mut Vec::new(), &mut done)?;
     }
-    for ((owner, resource), ops) in methods {
+
+    let mut touched_owners = BTreeSet::<String>::new();
+    for &(owner, _) in methods.keys() {
+        touched_owners.insert(owner.to_owned());
+    }
+    for owner in owned_types.keys() {
+        touched_owners.insert(owner.clone());
+    }
+    for path in &had_generated {
+        if let Some(owner) = path.file_stem().and_then(|s| s.to_str()) {
+            touched_owners.insert(owner.to_owned());
+        }
+    }
+
+    for owner in touched_owners {
         let path = PathBuf::from(format!("{owner}.wit"));
-        let source = files
+        let mut rendered = base
             .get(&path)
-            .or_else(|| inputs.get(&path))
-            .ok_or_else(|| format!("missing owner {owner}.{resource}"))?;
-        let name = wire_name(resource);
-        let empty = format!("    resource {name};");
-        let start = format!("    resource {name} {{\n        // Generated resource methods\n");
-        let mut block = start.clone();
-        for op in ops {
-            signature(&mut block, op);
+            .ok_or_else(|| format!("missing owner {owner}.wit"))?
+            .clone();
+        let aliases = existing_imports.get(&owner).cloned().unwrap_or_default();
+
+        if let Some(imports) = new_imports.get(&owner) {
+            let mut block = String::from(GENERATED_IMPORTS_START);
+            for (dep, tys) in imports {
+                let items = tys
+                    .iter()
+                    .map(|ty| wire_name(ty))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                writeln!(block, "    use {}.{{{items}}};", wire_name(dep)).unwrap();
+            }
+            block.push_str(GENERATED_IMPORTS_END);
+            rendered = insert_imports_block(&rendered, &block)?;
         }
-        block.push_str("    }");
-        let old = if let Some((_, rest)) = source.split_once(&start) {
-            slots -= 1;
-            let (body, _) = rest
-                .split_once("\n    }")
-                .ok_or_else(|| format!("unterminated {owner}.{resource}"))?;
-            format!("{start}{body}\n    }}")
-        } else {
-            empty
-        };
-        if source.matches(&old).count() != 1 {
-            return Err(format!(
-                "{owner}.{resource}: expected one retained opaque resource"
-            ));
+
+        if let Some(defs) = owned_types.get(&owner) {
+            let mut block = String::from(GENERATED_TYPES_START);
+            for (index, (api, def)) in defs.iter().enumerate() {
+                if index != 0 {
+                    block.push('\n');
+                }
+                declaration_in(&mut block, def, None, &api.name, &aliases);
+            }
+            block.push_str(GENERATED_TYPES_END);
+            rendered = insert_types_block(&rendered, &block)?;
         }
-        files.insert(path, source.replacen(&old, &block, 1));
+
+        for (&(op_owner, resource), ops) in &methods {
+            if op_owner != owner {
+                continue;
+            }
+            let name = wire_name(resource);
+            let semicolon = format!("    resource {name};");
+            let braces = format!("    resource {name} {{}}");
+            let mut block = format!("    resource {name} {{\n{GENERATED_METHODS_MARKER}");
+            for (api, op) in ops {
+                signature_in(&mut block, op, &api.name, &aliases);
+            }
+            block.push_str("    }");
+            let semi_count = rendered.matches(&semicolon).count();
+            let brace_count = rendered.matches(&braces).count();
+            if semi_count + brace_count != 1 {
+                return Err(format!(
+                    "{owner}.{resource}: expected one retained opaque resource"
+                ));
+            }
+            let target = if semi_count == 1 { semicolon } else { braces };
+            rendered = rendered.replacen(&target, &block, 1);
+        }
+
+        files.insert(path, rendered);
     }
-    if slots != 0 {
-        return Err("stale generated resource methods without a Rust owner".into());
-    }
+
     Ok(())
 }
 
@@ -1209,7 +1643,7 @@ pub fn opaque_handles(
             let wire = quote!(crate::pumpkin::plugin::#module::#ty);
             let mut backing = None;
             for api in apis {
-                for (source, alias) in &api.handle_imports {
+                for (alias, source) in &api.handle_owners {
                     if source != owner || alias.to_kebab_case() != *name {
                         continue;
                     }
@@ -1263,6 +1697,7 @@ pub(crate) fn value_conversions(api: &Interface) -> Result<TokenStream, String> 
         .iter()
         .map(|d| (&api.name, d))
         .chain(api.structural.iter().map(|(owner, d)| (owner, d)))
+        .chain(api.owned_types.iter().map(|(owner, d)| (owner, d)))
     {
         let ty = format_ident!("{}", def.name);
         let path = def
@@ -1279,9 +1714,12 @@ pub(crate) fn value_conversions(api: &Interface) -> Result<TokenStream, String> 
 }
 
 pub fn host(api: &Interface) -> Result<TokenStream, String> {
-    let module = format_ident!("{}", api.name.to_snake_case());
     let mut code = TokenStream::new();
     code.extend(value_conversions(api)?);
+    if !api.has_local_wit() {
+        return Ok(quote! {const _:()={#code};});
+    }
+    let module = format_ident!("{}", api.name.to_snake_case());
     for resource in std::iter::once(None).chain(api.resources.iter().map(Some)) {
         let label = resource
             .map(|(_, name)| name.to_upper_camel_case())

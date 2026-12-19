@@ -164,7 +164,7 @@ impl events::Contract {
             let module = path
                 .file_stem()
                 .and_then(|name| modules.iter().find(|m| name == m.name.as_str()));
-            let discovered = module.is_some_and(|m| !m.external_wit);
+            let discovered = module.is_some_and(|m| !m.external_wit && m.has_local_wit());
             if contents.contains(crate::MARKER) && !module.is_some_and(|m| m.external_wit) {
                 return Err(format!(
                     "{} has generated operations without a matching Rust module",
@@ -214,6 +214,9 @@ fn api_files(
             let content =
                 operations::append_declarations(module, format!("{prefix}{}", crate::MARKER));
             files.insert(path, content);
+            continue;
+        }
+        if !module.has_local_wit() {
             continue;
         }
         if matches!(module.name.as_str(), "plugin" | "event") {
@@ -363,7 +366,10 @@ pub fn prepare_bindings() -> Result<()> {
         dir.join("event.wit"),
     ];
     outputs.push(dir.join("plugin.wit"));
-    for module in modules.iter().filter(|m| !m.external_wit) {
+    for module in modules
+        .iter()
+        .filter(|m| !m.external_wit && m.has_local_wit())
+    {
         outputs.push(dir.join(format!("{}.wit", module.name)));
     }
     outputs.push(out.join("common.wit"));
@@ -378,7 +384,13 @@ pub fn prepare_bindings() -> Result<()> {
     if let Ok(saved) = fs::read_to_string(&stamp)
         && saved.starts_with(&key)
         && fs::read_dir(&dir).is_ok_and(|entries| {
-            entries.count() == files.len() + modules.iter().filter(|m| !m.external_wit).count() + 2
+            entries.count()
+                == files.len()
+                    + modules
+                        .iter()
+                        .filter(|m| !m.external_wit && m.has_local_wit())
+                        .count()
+                    + 2
         })
         && let Ok(digest) = output_digest(&outputs)
         && saved == format!("{key}:{digest}")
@@ -575,4 +587,256 @@ fn resource_method_cycle_reports_both_owners() {
     ]);
     let err = operations::resource_methods(&[api], &inputs, &mut BTreeMap::new()).unwrap_err();
     assert!(err.contains("actors -> levels -> actors"), "{err}");
+}
+
+#[test]
+fn resource_methods_inject_imports_support_empty_braces_and_are_idempotent() -> Result<()> {
+    let api = api::discover(
+        "entity_state",
+        r#"
+        #[api(resource = "world")] pub type Entity = crate::Entity;
+        #[api(import = "common")] pub type Position = crate::Position;
+        #[api(resource_method)] pub fn position(entity: &Entity) -> Position {}
+    "#,
+    )?;
+    assert!(!api.has_local_wit());
+    let inputs = BTreeMap::from([
+        (
+            "common.wit".into(),
+            "package test:pkg@0.1.0;\ninterface common {\n    record position { x: f64 }\n}\n"
+                .into(),
+        ),
+        (
+            "world.wit".into(),
+            "interface %world {\n    resource entity {}\n}\n".into(),
+        ),
+    ]);
+    let mut first = BTreeMap::new();
+    operations::resource_methods(std::slice::from_ref(&api), &inputs, &mut first)?;
+    let rendered = first
+        .get(Path::new("world.wit"))
+        .ok_or("expected world.wit")?;
+    assert!(rendered.contains("use common.{position};"), "{rendered}");
+    assert!(
+        rendered.contains("position: func() -> position;"),
+        "{rendered}"
+    );
+    let mut resolved_files = inputs.clone();
+    resolved_files.extend(first.clone());
+    resolve_package(&resolved_files)?;
+
+    // Re-running on already generated WIT is byte-for-byte idempotent.
+    let mut second = BTreeMap::new();
+    operations::resource_methods(std::slice::from_ref(&api), &resolved_files, &mut second)?;
+    assert_eq!(second.get(Path::new("world.wit")), Some(rendered));
+
+    // Removing the method strips both generated imports and the method block cleanly.
+    let mut cleaned = BTreeMap::new();
+    operations::resource_methods(&[], &resolved_files, &mut cleaned)?;
+    let stripped = cleaned
+        .get(Path::new("world.wit"))
+        .ok_or("expected cleaned world.wit")?;
+    assert!(!stripped.contains("Generated resource"), "{stripped}");
+    assert!(stripped.contains("resource entity;"), "{stripped}");
+    Ok(())
+}
+
+#[test]
+fn resource_methods_detect_local_type_and_single_line_cycles_and_owner_resolves_them() -> Result<()>
+{
+    // Module-local type returned by a projected method creates a cycle when the module imports the owner.
+    let cyclic = api::discover(
+        "players",
+        r#"
+        #[api(resource = "player")] pub type Player = crate::Player;
+        #[api] pub struct SpawnPoint { pub x: i32 }
+        #[api] pub fn online() -> Vec<Player> {}
+        #[api(resource_method)] pub fn respawn_point(player: &Player) -> Option<SpawnPoint> {}
+    "#,
+    )?;
+    let base_inputs = BTreeMap::from([(
+        "player.wit".into(),
+        "package test:pkg@0.1.0;\ninterface player {\n    resource player;\n}\n".into(),
+    )]);
+    let mut files = BTreeMap::from([("players.wit".into(), operations::wit(&cyclic))]);
+    let err = operations::resource_methods(&[cyclic], &base_inputs, &mut files).unwrap_err();
+    assert!(err.contains("player -> players -> player"), "{err}");
+
+    // Single-line interface dependency cycle is detected structurally via wit-parser.
+    let single_line = api::discover(
+        "display_ext",
+        r#"
+        #[api(resource = "world")] pub type Entity = crate::Entity;
+        #[api(resource = "display")] pub type DisplayEntity = crate::DisplayEntity;
+        #[api(resource_method)] pub fn as_display(entity: &Entity) -> Option<DisplayEntity> {}
+    "#,
+    )?;
+    let single_inputs = BTreeMap::from([
+        (
+            "world.wit".into(),
+            "package test:pkg@0.1.0;\ninterface %world {\n    resource entity;\n}\n".into(),
+        ),
+        (
+            "display.wit".into(),
+            "interface display { use %world.{entity}; resource display-entity; }\n".into(),
+        ),
+    ]);
+    let err = operations::resource_methods(&[single_line], &single_inputs, &mut BTreeMap::new())
+        .unwrap_err();
+    assert!(err.contains("display -> world -> display"), "{err}");
+
+    // Moving SpawnPoint to #[api(owner = "player")] resolves the cycle cleanly.
+    let acyclic = api::discover(
+        "players",
+        r#"
+        #[api(resource = "player")] pub type Player = crate::Player;
+        #[api(owner = "player")] pub struct SpawnPoint { pub x: i32 }
+        #[api] pub fn online() -> Vec<Player> {}
+        #[api(resource_method)] pub fn respawn_point(player: &Player) -> Option<SpawnPoint> {}
+    "#,
+    )?;
+    let mut acyclic_files = BTreeMap::from([("players.wit".into(), operations::wit(&acyclic))]);
+    operations::resource_methods(&[acyclic], &base_inputs, &mut acyclic_files)?;
+    let player_wit = acyclic_files
+        .get(Path::new("player.wit"))
+        .ok_or("expected player.wit")?;
+    assert!(player_wit.contains("record spawn-point {"), "{player_wit}");
+    assert!(
+        player_wit.contains("respawn-point: func() -> option<spawn-point>;"),
+        "{player_wit}"
+    );
+    let mut pkg = base_inputs;
+    pkg.extend(acyclic_files);
+    resolve_package(&pkg)?;
+    Ok(())
+}
+
+#[test]
+fn resource_methods_validate_collisions_aliases_and_handwritten_methods() -> Result<()> {
+    // Duplicate method names across two modules report both Rust paths.
+    let mod_a = api::discover(
+        "alpha",
+        r#"
+        #[api(resource = "player")] pub type Player = crate::Player;
+        #[api(resource_method)] pub fn ping(player: &Player) -> u32 {}
+    "#,
+    )?;
+    let mod_b = api::discover(
+        "beta",
+        r#"
+        #[api(resource = "player")] pub type Player = crate::Player;
+        #[api(resource_method)] pub fn ping(player: &Player) -> u32 {}
+    "#,
+    )?;
+    let inputs = BTreeMap::from([(
+        "player.wit".into(),
+        "package test:pkg@0.1.0;\ninterface player {\n    resource player;\n}\n".into(),
+    )]);
+    let err =
+        operations::resource_methods(&[mod_a, mod_b], &inputs, &mut BTreeMap::new()).unwrap_err();
+    assert!(
+        err.contains("duplicate resource method")
+            && err.contains("alpha::ping")
+            && err.contains("beta::ping"),
+        "{err}"
+    );
+
+    // Same-module methods with the same WIT name on distinct resources and a free function do not collide.
+    let multi = api::discover(
+        "multi",
+        r#"
+        #[api(resource = "world")] pub type World = crate::World;
+        #[api(resource = "world")] pub type Entity = crate::Entity;
+        #[api] pub fn name() -> String {}
+        #[api(resource_method, name = "name")] pub fn world_name(world: &World) -> String {}
+        #[api(resource_method, name = "name")] pub fn entity_name(entity: &Entity) -> String {}
+    "#,
+    )?;
+    let world_inputs = BTreeMap::from([(
+        "world.wit".into(),
+        "package test:pkg@0.1.0;\ninterface %world {\n    resource %world;\n    resource entity;\n}\n"
+            .into(),
+    )]);
+    let mut out = BTreeMap::new();
+    operations::resource_methods(&[multi], &world_inputs, &mut out)?;
+    let rendered = out
+        .get(Path::new("world.wit"))
+        .ok_or("expected world.wit")?;
+    assert_eq!(rendered.matches("name: func() -> string;").count(), 2);
+
+    // Existing import alias is honored in projected method signatures; unaliased conflict fails.
+    let clients = api::discover(
+        "clients",
+        r#"
+        #[api(resource = "player")] pub type JavaPlayer = crate::JavaPlayer;
+        #[api(resource = "player")] pub type BedrockPlayer = crate::BedrockPlayer;
+        #[api(import = "java-packets", name = "clientbound-packet")] pub type JavaPacket = crate::JavaPacket;
+        #[api(import = "bedrock-packets", name = "clientbound-packet")] pub type BedrockPacket = crate::BedrockPacket;
+        #[api(resource_method)] pub fn send_packet(player: &JavaPlayer, packet: JavaPacket) {}
+        #[api(resource_method, name = "send-packet")] pub fn send_bedrock(player: &BedrockPlayer, packet: BedrockPacket) {}
+    "#,
+    )?;
+    let packet_inputs = BTreeMap::from([
+        (
+            "java-packets.wit".into(),
+            "package test:pkg@0.1.0;\ninterface java-packets {\n    record clientbound-packet { id: u32 }\n}\n"
+                .into(),
+        ),
+        (
+            "bedrock-packets.wit".into(),
+            "interface bedrock-packets {\n    record clientbound-packet { id: u32 }\n}\n".into(),
+        ),
+        (
+            "player.wit".into(),
+            "interface player {\n    resource java-player;\n    resource bedrock-player;\n}\n"
+                .into(),
+        ),
+    ]);
+    let err = operations::resource_methods(
+        std::slice::from_ref(&clients),
+        &packet_inputs,
+        &mut BTreeMap::new(),
+    )
+    .unwrap_err();
+    assert!(
+        err.contains("conflicting import clientbound-packet"),
+        "{err}"
+    );
+
+    let mut aliased_inputs = packet_inputs;
+    aliased_inputs.insert(
+        "player.wit".into(),
+        "interface player {\n    use java-packets.{clientbound-packet as java-packet};\n    use bedrock-packets.{clientbound-packet as bedrock-packet};\n\n    resource java-player;\n    resource bedrock-player;\n}\n"
+            .into(),
+    );
+    let mut aliased_out = BTreeMap::new();
+    operations::resource_methods(&[clients], &aliased_inputs, &mut aliased_out)?;
+    let aliased_player = aliased_out
+        .get(Path::new("player.wit"))
+        .ok_or("expected player.wit")?;
+    assert!(
+        aliased_player.contains("send-packet: func(packet: java-packet);")
+            && aliased_player.contains("send-packet: func(packet: bedrock-packet);"),
+        "{aliased_player}"
+    );
+    aliased_inputs.extend(aliased_out);
+    resolve_package(&aliased_inputs)?;
+
+    // Handwritten resource methods cannot be silently overwritten.
+    let hand = api::discover(
+        "hand",
+        r#"
+        #[api(resource = "player")] pub type Player = crate::Player;
+        #[api(resource_method)] pub fn ping(player: &Player) -> u32 {}
+    "#,
+    )?;
+    let hand_inputs = BTreeMap::from([(
+        "player.wit".into(),
+        "package test:pkg@0.1.0;\ninterface player {\n    resource player {\n        existing: func();\n    }\n}\n"
+            .into(),
+    )]);
+    let err =
+        operations::resource_methods(&[hand], &hand_inputs, &mut BTreeMap::new()).unwrap_err();
+    assert!(err.contains("handwritten methods"), "{err}");
+    Ok(())
 }

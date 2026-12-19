@@ -26,6 +26,7 @@ struct Attr {
     renames: BTreeMap<String, String>,
     mapped: bool,
     import: Option<String>,
+    owner: Option<String>,
     resource: Option<String>,
     name: Option<String>,
     skip: bool,
@@ -70,7 +71,7 @@ fn resolve_attr(
             }
         } else if names.glob
             && let Some(ident) = attr.path().get_ident()
-            && path == ident.to_string()
+            && *ident == path
             && !matches!(
                 path.as_str(),
                 "allow"
@@ -136,17 +137,16 @@ fn resolve_attr(
                 return Err(meta.error("duplicate API option"));
             }
             match key.as_str() {
-                "resource" | "name" | "import" => {
+                "resource" | "name" | "import" | "owner" => {
                     let value = meta.value()?.parse::<syn::LitStr>()?.value();
                     if !valid_identifier(&value) || value.to_kebab_case() != value {
                         return Err(meta.error("expected a kebab-case identifier"));
                     }
-                    if key == "import" {
-                        opts.import = Some(value)
-                    } else if key == "name" {
-                        opts.name = Some(value)
-                    } else {
-                        opts.resource = Some(value)
+                    match key.as_str() {
+                        "import" => opts.import = Some(value),
+                        "owner" => opts.owner = Some(value),
+                        "name" => opts.name = Some(value),
+                        _ => opts.resource = Some(value),
                     }
                 }
                 "constants" => {
@@ -197,6 +197,9 @@ fn resolve_attr(
             Ok(())
         })
         .map_err(|e| e.to_string())?;
+        if opts.owner.is_some() && seen.len() != 1 {
+            return Err("owner cannot be combined with other API options".into());
+        }
         if opts.resource_method
             && seen.iter().any(|option| {
                 !matches!(
@@ -331,6 +334,7 @@ pub struct EnumImport {
 #[derive(Debug, Serialize)]
 pub struct Interface {
     pub structural: Vec<(String, Definition)>,
+    pub owned_types: Vec<(String, Definition)>,
     pub external_wit: bool,
     pub aliases: Vec<Field>,
     pub mapped_imports: BTreeSet<(String, String)>,
@@ -338,6 +342,7 @@ pub struct Interface {
     pub mapped_resources: BTreeMap<String, String>,
     pub imported_enums: BTreeMap<String, EnumImport>,
     pub handle_types: BTreeMap<String, Type>,
+    pub handle_owners: BTreeMap<String, String>,
     pub handle_imports: BTreeSet<(String, String)>,
     pub since: Option<String>,
     pub module: String,
@@ -346,6 +351,20 @@ pub struct Interface {
     pub imports: BTreeSet<(String, String)>,
     pub resources: BTreeMap<String, String>,
     pub operations: Vec<Operation>,
+}
+
+impl Interface {
+    /// Returns whether this Rust module emits declarations in its own WIT interface.
+    pub fn has_local_wit(&self) -> bool {
+        self.external_wit
+            || !self.types.is_empty()
+            || !self.aliases.is_empty()
+            || !self.resources.is_empty()
+            || self
+                .operations
+                .iter()
+                .any(|op| op.resource_method.is_none())
+    }
 }
 
 fn unconditional(attrs: &[Attribute]) -> Result<(), String> {
@@ -393,10 +412,10 @@ pub fn collect(root: &Path) -> Result<Vec<Interface>, String> {
             analyze(&name, &file.items, Some(&sources), Some(&names))
         }
         .map_err(|e| format!("{}: {e}", name))?;
-        if interface.operations.is_empty()
-            && interface.types.is_empty()
-            && interface.aliases.is_empty()
-            && interface.resources.is_empty()
+        if !interface.has_local_wit()
+            && interface.operations.is_empty()
+            && interface.owned_types.is_empty()
+            && interface.structural.is_empty()
         {
             continue;
         }
@@ -429,19 +448,24 @@ pub fn collect(root: &Path) -> Result<Vec<Interface>, String> {
         }
         for (source, ty) in &interface.imports {
             let exported = interfaces.iter().any(|other| {
-                other.name == *source
-                    && (other.aliases.iter().any(|a| a.name == *ty)
-                        || other.imported_enums.contains_key(ty)
-                        || other.structural.iter().any(|(owner, d)| {
-                            d.name == *ty && other.imports.contains(&(owner.clone(), ty.clone()))
-                        })
-                        || other.types.iter().any(|d| {
-                            d.name == *ty
-                                && !d
-                                    .fields
-                                    .iter()
-                                    .any(|f| matches!(f.ty, Value::OwnedField { .. }))
-                        }))
+                other
+                    .owned_types
+                    .iter()
+                    .any(|(owner, d)| owner == source && d.name == *ty)
+                    || (other.name == *source
+                        && (other.aliases.iter().any(|a| a.name == *ty)
+                            || other.imported_enums.contains_key(ty)
+                            || other.structural.iter().any(|(owner, d)| {
+                                d.name == *ty
+                                    && other.imports.contains(&(owner.clone(), ty.clone()))
+                            })
+                            || other.types.iter().any(|d| {
+                                d.name == *ty
+                                    && !d
+                                        .fields
+                                        .iter()
+                                        .any(|f| matches!(f.ty, Value::OwnedField { .. }))
+                            })))
             });
             if !exported
                 && interface.imported_enums.get(ty).map(|i| &i.owner) != Some(source)
@@ -874,6 +898,9 @@ impl Resolver<'_> {
             _ => Execution::Sync,
         };
         let resource = owner.and_then(|o| self.resources.get(o)).cloned();
+        if opts.owner.is_some() {
+            return Err("owner requires a struct or enum".into());
+        }
         if opts.structural {
             return Err("structural requires a type alias".into());
         }
@@ -1225,7 +1252,10 @@ fn analyze(
     }
     let mut external_wit = false;
     let mut structural = Vec::new();
+    let mut owned_types = Vec::new();
+    let mut owned_type_owners = BTreeMap::new();
     let mut handle_types = BTreeMap::new();
+    let mut handle_owners = BTreeMap::new();
     let mut local_types = BTreeMap::new();
     let mut resolver = Resolver {
         sources,
@@ -1276,8 +1306,8 @@ fn analyze(
                 let Some(opts) = resolve_attr(&alias.attrs, &resolver.names, sources)? else {
                     continue;
                 };
-                if opts.operation_only() {
-                    return Err("operation options require a function or method".into());
+                if opts.operation_only() || opts.owner.is_some() {
+                    return Err("operation and owner options are invalid on a type alias".into());
                 }
                 unconditional(&alias.attrs)?;
                 if !matches!(alias.vis, Visibility::Public(_)) || !alias.generics.params.is_empty()
@@ -1285,6 +1315,9 @@ fn analyze(
                     return Err("expected public non-generic API type alias".into());
                 }
                 let id = alias.ident.to_string();
+                if opts.owner.is_some() {
+                    return Err("owner requires a struct or enum".into());
+                }
                 if opts.structural {
                     let Type::Named { path, args } = resolver.names.lower(&alias.ty)? else {
                         return Err(format!("{id}: expected a concrete Rust type"));
@@ -1358,6 +1391,7 @@ fn analyze(
                     && !opts.static_method
                 {
                     handle_types.insert(id.clone(), resolver.names.lower(&alias.ty)?);
+                    handle_owners.insert(id.clone(), owner.clone());
                     resolver.handles.insert(format!("{module}::{id}"), owner);
                 } else if let Some(source) = opts.import {
                     resolver
@@ -1410,7 +1444,8 @@ fn analyze(
                 let Some(opts) = resolve_attr(&i.attrs, &resolver.names, sources)? else {
                     continue;
                 };
-                if opts.name.is_some() || opts.skip || opts.operation_only() {
+                if opts.name.is_some() || opts.skip || opts.operation_only() || opts.owner.is_some()
+                {
                     return Err("invalid resource options".into());
                 }
                 let Some(resource) = opts.resource else {
@@ -1461,6 +1496,18 @@ fn analyze(
             return Err(format!("{ident}: expected a public, non-generic API value"));
         }
         let value = ident.to_string();
+        if let Some(owner) = opts.owner {
+            if owner == name.to_kebab_case() {
+                return Err(format!(
+                    "{ident}: omit owner when declaring a type in its own interface"
+                ));
+            }
+            resolver
+                .mapped_imports
+                .insert(format!("{module}::{ident}"), (owner.clone(), value.clone()));
+            owned_type_owners.insert(value, owner);
+            continue;
+        }
         if !seen.insert(value.to_kebab_case()) {
             return Err(format!("duplicate type {value}"));
         }
@@ -1580,7 +1627,11 @@ fn analyze(
         {
             return Err(format!("{binding} is reserved for resource cleanup"));
         }
-        if !ids.insert((op.resource.clone(), binding.to_owned())) {
+        if !ids.insert((
+            op.resource.clone(),
+            op.resource_method.clone(),
+            binding.to_owned(),
+        )) {
             return Err(format!("duplicate operation {}", op.name));
         }
         operations.push(op);
@@ -1629,6 +1680,18 @@ fn analyze(
                     types.push(def);
                 }
             }
+            Item::Struct(s) if owned_type_owners.contains_key(&s.ident.to_string()) => {
+                let owner = owned_type_owners[&s.ident.to_string()].clone();
+                let mut def = resolver.definition(item, &resolver.names)?;
+                def.rust = Some(format!("{module}::{}", s.ident));
+                owned_types.push((owner, def));
+            }
+            Item::Enum(e) if owned_type_owners.contains_key(&e.ident.to_string()) => {
+                let owner = owned_type_owners[&e.ident.to_string()].clone();
+                let mut def = resolver.definition(item, &resolver.names)?;
+                def.rust = Some(format!("{module}::{}", e.ident));
+                owned_types.push((owner, def));
+            }
             Item::Struct(s)
                 if resolver
                     .values
@@ -1664,9 +1727,10 @@ fn analyze(
             }
         }
     }
-    // Conversion-only enum aliases should not add guest-visible WIT imports.
+    // Conversion-only enum aliases and projected resource methods should not add
+    // guest-visible WIT imports to the implementing module.
     let mut imports = BTreeSet::new();
-    for operation in &operations {
+    for operation in operations.iter().filter(|op| op.resource_method.is_none()) {
         operation.result.imports(&mut imports);
         for p in &operation.params {
             if let Parameter::Guest(_, value) = p {
@@ -1688,7 +1752,21 @@ fn analyze(
             ty.data().map_err(|e| format!("{}.{name}: {e}", def.name))?;
         }
     }
-    for op in &operations {
+    for (_, def) in &owned_types {
+        for Field { name, ty, .. } in &def.fields {
+            if def.variant && *ty == Value::Unit {
+                continue;
+            }
+            if matches!(ty, Value::OwnedField { .. }) {
+                return Err(format!(
+                    "{}.{name}: projected owned types cannot contain owned resource handles",
+                    def.name
+                ));
+            }
+            ty.data().map_err(|e| format!("{}.{name}: {e}", def.name))?;
+        }
+    }
+    for op in operations.iter().filter(|op| op.resource_method.is_none()) {
         for ty in op
             .params
             .iter()
@@ -1743,12 +1821,14 @@ fn analyze(
 
     Ok(Interface {
         structural: imported,
+        owned_types,
         external_wit,
         aliases: resolver.aliases,
         mapped_resources: resolver.mapped_resources,
         mapped_imports: resolver.mapped_imports.into_values().collect(),
         imported_enums: resolver.imported_enums,
         handle_types,
+        handle_owners,
         handle_imports: handles,
         imports,
         since,
