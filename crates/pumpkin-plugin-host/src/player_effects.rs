@@ -47,7 +47,7 @@ pub async fn show_equipment(
 }
 
 /// Sends a system message to chat, or to the action bar when overlay is true.
-#[api(method)]
+#[api(resource_method)]
 pub fn send_system_message(player: &Player, text: &TextComponent, overlay: bool) {
     player.send_system_message_raw(text, overlay);
 }

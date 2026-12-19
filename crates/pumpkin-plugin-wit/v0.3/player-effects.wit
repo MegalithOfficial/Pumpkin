@@ -21,9 +21,6 @@ interface player-effects {
     /// A missing stack clears the displayed slot. The caller keeps the supplied stack.
     show-equipment: async func(player: borrow<player>, entity-id: s32, slot: equipment-slot, item: option<borrow<item-stack>>);
 
-    /// Sends a system message to chat, or to the action bar when overlay is true.
-    send-system-message: func(player: borrow<player>, text: borrow<text-component>, overlay: bool);
-
     /// Updates both ends of the player list. The same text handle may be used twice.
     set-tab-list-header-footer: func(player: borrow<player>, header: borrow<text-component>, footer: borrow<text-component>);
 

@@ -49,6 +49,9 @@ impl Plugin for Probe {
         let limit = server_status::get_max_players();
         let enabled = datapack::is_enabled("vanilla");
         let worlds = worlds::loaded();
+        for player in worlds::players(&worlds[0]) {
+            player.send_system_message(&TextComponent::text("current"), false);
+        }
         let world = &worlds[0];
         let rule = GameRule::BlockDrops;
         let drops = world

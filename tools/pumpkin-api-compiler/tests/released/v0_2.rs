@@ -39,6 +39,14 @@ impl Plugin for Probe {
         let limit = server.get_max_players();
         let enabled = server.get_datapack_manager().is_enabled("vanilla");
         let worlds = server.get_all_worlds();
+        for world in server.get_all_worlds() {
+            for player in pumpkin_plugin_api::host::player::get_world_players(world) {
+                player.send_system_message(
+                    pumpkin_plugin_api::host::text::TextComponent::text("legacy"),
+                    false,
+                );
+            }
+        }
         let world = &worlds[0];
         if world.get_id() != world.get_name() {
             return Err("world ID no longer aliases the storage name".into());

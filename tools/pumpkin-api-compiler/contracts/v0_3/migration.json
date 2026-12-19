@@ -306,7 +306,6 @@
       "pumpkin:plugin/player/[method]player.show-player": "pumpkin:plugin/players/show",
       "pumpkin:plugin/player/[method]player.can-see": "pumpkin:plugin/players/can-see",
       "pumpkin:plugin/player/[method]player.can-see-player": "pumpkin:plugin/players/can-see",
-      "pumpkin:plugin/player/[method]player.send-system-message": "pumpkin:plugin/player-effects/send-system-message",
       "pumpkin:plugin/player/[method]player.set-tab-list-header-footer": "pumpkin:plugin/player-effects/set-tab-list-header-footer",
       "pumpkin:plugin/player/[method]player.show-title": "pumpkin:plugin/player-effects/show-title",
       "pumpkin:plugin/player/[method]player.show-subtitle": "pumpkin:plugin/player-effects/show-subtitle",

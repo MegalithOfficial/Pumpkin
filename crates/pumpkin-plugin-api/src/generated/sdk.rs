@@ -298,15 +298,6 @@ A missing stack clears the displayed slot. The caller keeps the supplied stack.*
     ) {
         crate::host::player_effects::show_equipment(self, entity_id, slot, item).await
     }
-    ///Sends a system message to chat, or to the action bar when overlay is true.
-    #[inline]
-    pub fn send_system_message(
-        &self,
-        text: &crate::host::player_effects::TextComponent,
-        overlay: bool,
-    ) {
-        crate::host::player_effects::send_system_message(self, text, overlay)
-    }
     ///Updates both ends of the player list. The same text handle may be used twice.
     #[inline]
     pub fn set_tab_list_header_footer(
@@ -3526,11 +3517,11 @@ macro_rules! sdk_exports {
     };
     (player_effects) => {
         sdk_exports!(types player_effects); pub use $crate::host::player_effects:: {
-        show_equipment, send_system_message, set_tab_list_header_footer, show_title,
-        show_subtitle, show_action_bar, set_title_times, reset_title, set_camera,
-        camera_entity_id, look_at, update_chat_completions, play_sound,
-        play_custom_sound, play_entity_sound, stop_sound, stop_custom_sound,
-        spawn_particle, spawn_particle_raw };
+        show_equipment, set_tab_list_header_footer, show_title, show_subtitle,
+        show_action_bar, set_title_times, reset_title, set_camera, camera_entity_id,
+        look_at, update_chat_completions, play_sound, play_custom_sound,
+        play_entity_sound, stop_sound, stop_custom_sound, spawn_particle,
+        spawn_particle_raw };
     };
     (types server_status) => {
         pub use $crate::host::server_status:: { SysInfo, ServerTickInfo, SoundEntry };

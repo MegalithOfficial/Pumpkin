@@ -733,7 +733,11 @@ interface player {
     }
 
     /// A handle to a player on the server.
-    resource player;
+    resource player {
+        // Generated resource methods
+        /// Sends a system message to chat, or to the action bar when overlay is true.
+        send-system-message: func(text: borrow<text-component>, overlay: bool);
+    }
 
     /// Represents a resource pack sent to a Java Edition player.
     record java-resource-pack {
