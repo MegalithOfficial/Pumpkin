@@ -58,19 +58,19 @@ interface player {
     /// Various abilities a player can have.
     record player-abilities {
         /// Whether the player is invulnerable to damage.
-        invulnerable:       bool,
+        invulnerable: bool,
         /// Whether the player is currently flying.
-        flying:             bool,
+        flying: bool,
         /// Whether the player is allowed to fly.
-        allow-flying:       bool,
+        allow-flying: bool,
         /// Whether the player is in creative mode.
-        creative:           bool,
+        creative: bool,
         /// Whether the player can modify the world.
         allow-modify-world: bool,
         /// The speed at which the player flies.
-        fly-speed:          f32,
+        fly-speed: f32,
         /// The speed at which the player walks.
-        walk-speed:         f32,
+        walk-speed: f32,
     }
 
     /// Represents a player's skin textures and metadata.

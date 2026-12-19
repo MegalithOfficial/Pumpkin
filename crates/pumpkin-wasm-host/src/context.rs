@@ -1,12 +1,11 @@
 use crate::{
     events::{WasmPluginEventHandler, event_type_to_name},
     plugin::WasmPlugin,
-    pumpkin::plugin::{context::Context, event::EventType, player::JavaMinecraftVersion},
-    signature::PumpkinMetadata,
+    pumpkin::plugin::{context::Context, event::EventType},
     state::PluginHostState,
 };
 use pumpkin_core::plugin::{DynEventHandler, EventPriority};
-use pumpkin_plugin_host::context::{EventSource, MarketplaceMetadata, PluginContext};
+use pumpkin_plugin_host::context::{EventSource, PluginContext};
 use std::sync::{Arc, Weak};
 use wasmtime::component::Resource;
 
@@ -34,29 +33,6 @@ impl From<EventType> for &'static str {
     }
 }
 
-impl From<JavaMinecraftVersion> for pumpkin_util::version::JavaMinecraftVersion {
-    fn from(version: JavaMinecraftVersion) -> Self {
-        crate::player::from_wasm_java_version(version)
-    }
-}
-
-impl From<PumpkinMetadata> for MarketplaceMetadata {
-    fn from(meta: PumpkinMetadata) -> Self {
-        Self {
-            marketplace_url: meta.marketplace_url,
-            plugin_id: meta.plugin_id,
-            plugin_name: meta.plugin_name,
-            version: meta.version,
-            dev_id: meta.dev_id,
-            dev_name: meta.dev_name,
-            is_paid: meta.is_paid,
-            user_id: meta.user_id,
-            license_key: meta.license_key,
-            issued_at: meta.issued_at,
-        }
-    }
-}
-
 impl PluginHostState {
     pub(crate) fn add_context(
         &mut self,
@@ -72,7 +48,7 @@ impl PluginHostState {
                 .native_data_folder
                 .clone()
                 .unwrap_or_else(|| "data".into()),
-            marketplace: self.marketplace_metadata.clone().map(Into::into),
+            marketplace: self.marketplace_metadata.clone(),
         }))
     }
 }

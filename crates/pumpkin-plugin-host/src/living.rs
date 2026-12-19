@@ -17,7 +17,7 @@ pub type ItemStack = crate::item_stack::SharedStack;
 pub type EquipmentSlot = pumpkin_data::data_component_impl::EquipmentSlot;
 #[api(import = "attributes", name = "attribute")]
 pub type Attribute = crate::item_stack::Attribute;
-#[api(import = "attributes", name = "attribute-modifier")]
+#[api(import = "attributes", name = "attribute-modifier", structural)]
 pub type AttributeModifier = pumpkin_core::entity::attributes::Modifier;
 #[api(import = "common", name = "hand")]
 pub type Hand = crate::inventory::Hand;
@@ -326,14 +326,14 @@ pub fn set_age(entity: &LivingEntity, age: i32) {
     entity.get_entity().age.store(age, Ordering::Relaxed);
 }
 
-#[api(import = "status-effect", name = "status-effect-type")]
-pub type EffectType = pumpkin_data::status_effect::EffectType;
-#[api(import = "status-effect", name = "status-effect-instance")]
+#[api(import = "status-effect")]
+pub type StatusEffectType = pumpkin_data::status_effect::EffectType;
+#[api(import = "status-effect", name = "status-effect-instance", structural)]
 pub type EffectInstance = EffectView;
 
 #[derive(Clone, Copy)]
 pub struct EffectView {
-    pub kind: EffectType,
+    pub effect_type: StatusEffectType,
     pub duration: u32,
     pub amplifier: u8,
     pub ambient: bool,
@@ -346,7 +346,9 @@ impl EffectView {
     pub fn from_effect(effect: &pumpkin_data::potion::Effect) -> Option<Self> {
         let key = effect.effect_type.minecraft_name;
         Some(Self {
-            kind: EffectType::from_name(key.strip_prefix("minecraft:").unwrap_or(key))?,
+            effect_type: StatusEffectType::from_name(
+                key.strip_prefix("minecraft:").unwrap_or(key),
+            )?,
             duration: effect.duration.cast_unsigned(),
             amplifier: effect.amplifier,
             ambient: effect.ambient,
@@ -368,7 +370,8 @@ pub fn add_effect(entity: &LivingEntity, effect: EffectInstance) -> HostResult<b
 
 /// Applies the engine's signed duration semantics after guest-specific validation.
 pub fn apply_effect(entity: &LivingEntity, effect: EffectInstance) -> HostResult<bool> {
-    let Some(effect_type) = pumpkin_data::effect::StatusEffect::from_name(effect.kind.to_name())
+    let Some(effect_type) =
+        pumpkin_data::effect::StatusEffect::from_name(effect.effect_type.to_name())
     else {
         return Ok(false);
     };
@@ -385,7 +388,7 @@ pub fn apply_effect(entity: &LivingEntity, effect: EffectInstance) -> HostResult
 
 /// Removes the specified effect and its modifiers.
 #[api]
-pub fn remove_effect(entity: &LivingEntity, effect: EffectType) -> HostResult<bool> {
+pub fn remove_effect(entity: &LivingEntity, effect: StatusEffectType) -> HostResult<bool> {
     let target = living(entity)?;
     Ok(
         pumpkin_data::effect::StatusEffect::from_name(effect.to_name())
@@ -395,7 +398,7 @@ pub fn remove_effect(entity: &LivingEntity, effect: EffectType) -> HostResult<bo
 
 /// Tests whether an effect is active without copying its details.
 #[api]
-pub fn has_effect(entity: &LivingEntity, effect: EffectType) -> HostResult<bool> {
+pub fn has_effect(entity: &LivingEntity, effect: StatusEffectType) -> HostResult<bool> {
     let target = living(entity)?;
     Ok(
         pumpkin_data::effect::StatusEffect::from_name(effect.to_name())
@@ -405,7 +408,10 @@ pub fn has_effect(entity: &LivingEntity, effect: EffectType) -> HostResult<bool>
 
 /// Returns a snapshot of an active effect if the type is supported.
 #[api]
-pub fn effect(entity: &LivingEntity, effect: EffectType) -> HostResult<Option<EffectInstance>> {
+pub fn effect(
+    entity: &LivingEntity,
+    effect: StatusEffectType,
+) -> HostResult<Option<EffectInstance>> {
     let target = living(entity)?;
     Ok(
         pumpkin_data::effect::StatusEffect::from_name(effect.to_name())

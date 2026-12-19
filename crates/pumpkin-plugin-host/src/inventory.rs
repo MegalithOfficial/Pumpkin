@@ -16,7 +16,7 @@ pub const API_SINCE: &str = "0.1.0";
 
 #[api(resource = "item-stack")]
 pub type ItemStack = crate::item_stack::SharedStack;
-#[api(import = "common")]
+#[api(import = "common", name = "hand", structural)]
 pub type Hand = pumpkin_util::Hand;
 
 #[derive(Clone)]

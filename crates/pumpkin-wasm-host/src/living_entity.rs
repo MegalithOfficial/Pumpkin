@@ -1,12 +1,5 @@
 use crate::pumpkin::plugin::{
-    attributes::{
-        Attribute, AttributeModifier as WitAttributeModifier,
-        ModifierOperation as WitModifierOperation,
-    },
-    damage_types::DamageType as WitDamageType,
-    status_effect::{
-        StatusEffectInstance as WitStatusEffectInstance, StatusEffectType as WitStatusEffectType,
-    },
+    attributes::Attribute, damage_types::DamageType as WitDamageType,
     world::EquipmentSlot as WitEquipmentSlot,
 };
 
@@ -58,36 +51,6 @@ pub const fn from_wit_attribute(attr: Attribute) -> &'static pumpkin_data::attri
 }
 
 #[must_use]
-pub const fn from_wit_modifier_op(
-    op: WitModifierOperation,
-) -> pumpkin_core::entity::attributes::ModifierOperation {
-    match op {
-        WitModifierOperation::Add => pumpkin_core::entity::attributes::ModifierOperation::Add,
-        WitModifierOperation::MultiplyBase => {
-            pumpkin_core::entity::attributes::ModifierOperation::MultiplyBase
-        }
-        WitModifierOperation::MultiplyTotal => {
-            pumpkin_core::entity::attributes::ModifierOperation::MultiplyTotal
-        }
-    }
-}
-
-#[must_use]
-pub const fn to_wit_modifier_op(
-    op: pumpkin_core::entity::attributes::ModifierOperation,
-) -> WitModifierOperation {
-    match op {
-        pumpkin_core::entity::attributes::ModifierOperation::Add => WitModifierOperation::Add,
-        pumpkin_core::entity::attributes::ModifierOperation::MultiplyBase => {
-            WitModifierOperation::MultiplyBase
-        }
-        pumpkin_core::entity::attributes::ModifierOperation::MultiplyTotal => {
-            WitModifierOperation::MultiplyTotal
-        }
-    }
-}
-
-#[must_use]
 pub const fn from_wit_equipment_slot(
     slot: WitEquipmentSlot,
 ) -> pumpkin_data::data_component_impl::EquipmentSlot {
@@ -124,52 +87,5 @@ impl From<WitEquipmentSlot> for pumpkin_data::data_component_impl::EquipmentSlot
 impl From<WitDamageType> for pumpkin_data::damage::DamageType {
     fn from(value: WitDamageType) -> Self {
         from_wit_damage_type(value)
-    }
-}
-impl From<WitAttributeModifier> for pumpkin_core::entity::attributes::Modifier {
-    fn from(modifier: WitAttributeModifier) -> Self {
-        Self {
-            id: modifier.id,
-            amount: modifier.amount,
-            operation: from_wit_modifier_op(modifier.operation),
-        }
-    }
-}
-impl From<pumpkin_core::entity::attributes::Modifier> for WitAttributeModifier {
-    fn from(modifier: pumpkin_core::entity::attributes::Modifier) -> Self {
-        Self {
-            id: modifier.id,
-            amount: modifier.amount,
-            operation: to_wit_modifier_op(modifier.operation),
-        }
-    }
-}
-impl From<WitStatusEffectType> for pumpkin_data::status_effect::EffectType {
-    fn from(kind: WitStatusEffectType) -> Self {
-        crate::status_effect::from_wasm_status_effect_type(kind)
-    }
-}
-impl From<WitStatusEffectInstance> for pumpkin_plugin_host::living::EffectView {
-    fn from(value: WitStatusEffectInstance) -> Self {
-        Self {
-            kind: value.effect_type.into(),
-            duration: value.duration,
-            amplifier: value.amplifier,
-            ambient: value.ambient,
-            show_particles: value.show_particles,
-            show_icon: value.show_icon,
-        }
-    }
-}
-impl From<pumpkin_plugin_host::living::EffectView> for WitStatusEffectInstance {
-    fn from(value: pumpkin_plugin_host::living::EffectView) -> Self {
-        Self {
-            effect_type: crate::status_effect::to_wasm_status_effect_type(value.kind),
-            duration: value.duration,
-            amplifier: value.amplifier,
-            ambient: value.ambient,
-            show_particles: value.show_particles,
-            show_icon: value.show_icon,
-        }
     }
 }

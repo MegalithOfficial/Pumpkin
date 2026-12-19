@@ -1,12 +1,8 @@
 use super::common::{WitNbtTree, from_wit_nbt_tree, to_wit_nbt_tree};
-use crate::pumpkin::plugin::attributes::{
-    Attribute as WitAttribute, AttributeModifier as WitAttributeModifier,
-    ModifierOperation as WitModifierOperation,
-};
+use crate::pumpkin::plugin::attributes::Attribute as WitAttribute;
 use crate::pumpkin::plugin::enchantments::Enchantment as WitEnchantment;
-use pumpkin_data::{Enchantment, attributes::Attributes, data_component_impl::combat::Operation};
+use pumpkin_data::{Enchantment, attributes::Attributes};
 use pumpkin_nbt::tag::NbtTag;
-use pumpkin_plugin_host::item_stack::StackModifier;
 
 pub(crate) fn to_wit_enchantment(id: &Enchantment) -> WitEnchantment {
     // SAFETY: WIT enum is generated in the same order as the internal enum
@@ -24,24 +20,6 @@ pub fn to_wit_attribute(attr: &Attributes) -> WitAttribute {
     unsafe { std::mem::transmute(attr.id) }
 }
 
-#[must_use]
-pub const fn from_wit_item_operation(op: WitModifierOperation) -> Operation {
-    match op {
-        WitModifierOperation::Add => Operation::AddValue,
-        WitModifierOperation::MultiplyBase => Operation::AddMultipliedBase,
-        WitModifierOperation::MultiplyTotal => Operation::AddMultipliedTotal,
-    }
-}
-
-#[must_use]
-pub const fn to_wit_item_operation(op: Operation) -> WitModifierOperation {
-    match op {
-        Operation::AddValue => WitModifierOperation::Add,
-        Operation::AddMultipliedBase => WitModifierOperation::MultiplyBase,
-        Operation::AddMultipliedTotal => WitModifierOperation::MultiplyTotal,
-    }
-}
-
 impl From<WitNbtTree> for Result<NbtTag, String> {
     fn from(tree: WitNbtTree) -> Self {
         from_wit_nbt_tree(&tree)
@@ -51,25 +29,6 @@ impl From<WitNbtTree> for Result<NbtTag, String> {
 impl From<NbtTag> for WitNbtTree {
     fn from(tag: NbtTag) -> Self {
         to_wit_nbt_tree(tag)
-    }
-}
-
-impl From<WitAttributeModifier> for StackModifier {
-    fn from(value: WitAttributeModifier) -> Self {
-        Self {
-            id: value.id,
-            amount: value.amount,
-            operation: from_wit_item_operation(value.operation),
-        }
-    }
-}
-impl From<StackModifier> for WitAttributeModifier {
-    fn from(value: StackModifier) -> Self {
-        Self {
-            id: value.id,
-            amount: value.amount,
-            operation: to_wit_item_operation(value.operation),
-        }
     }
 }
 

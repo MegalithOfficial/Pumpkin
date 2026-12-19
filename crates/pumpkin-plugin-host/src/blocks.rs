@@ -6,10 +6,10 @@ pub type Block = &'static NativeBlock;
 #[api(import = "world", name = "block-state")]
 pub type BlockState = &'static NativeState;
 
-#[api(import = "world", name = "block-state-info")]
+#[api(import = "world", name = "block-state-info", structural)]
 pub type BlockStateInfo = StateInfo;
 
-/// A namespaced block key and the properties that uniquely identify its state.
+/// A block's registry name and its property key-value pairs for a state ID.
 pub struct StateInfo {
     pub name: String,
     pub properties: Vec<(String, String)>,

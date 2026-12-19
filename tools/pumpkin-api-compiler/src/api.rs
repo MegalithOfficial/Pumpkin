@@ -272,6 +272,9 @@ pub fn collect(root: &Path) -> Result<Vec<Interface>, String> {
             let exported = interfaces.iter().any(|other| {
                 other.name == *source
                     && (other.imported_enums.contains_key(ty)
+                        || other.structural.iter().any(|(owner, d)| {
+                            d.name == *ty && other.imports.contains(&(owner.clone(), ty.clone()))
+                        })
                         || other.types.iter().any(|d| {
                             d.name == *ty
                                 && !d
@@ -318,6 +321,7 @@ struct Resolver<'a> {
     aliases: Vec<Field>,
     mapped_resources: BTreeMap<String, String>,
     mapped_imports: BTreeMap<String, (String, String)>,
+    concrete_imports: Vec<(Type, String, String)>,
     imported_enums: BTreeMap<String, String>,
     owned_records: BTreeSet<String>,
     resources: BTreeMap<String, String>,
@@ -655,7 +659,23 @@ impl Resolver<'_> {
                             return self.reachable(path);
                         }
                     }
-                    _ => {}
+                    _ => {
+                        // External records use the underlying type, not our local
+                        // alias. Only reuse an exact, unambiguous instantiation.
+                        let mut imports = self
+                            .concrete_imports
+                            .iter()
+                            .filter(|(target, _, _)| target == ty);
+                        if let Some((_, module, name)) = imports.next() {
+                            if imports.any(|(_, other, wire)| (other, wire) != (module, name)) {
+                                return Err(format!("ambiguous API imports for {ty:?}"));
+                            }
+                            return Ok(Value::Imported {
+                                module: module.clone(),
+                                name: name.clone(),
+                            });
+                        }
+                    }
                 }
             }
             _ => {}
@@ -995,6 +1015,7 @@ fn analyze(
         mapped: BTreeSet::new(),
         aliases: Vec::new(),
         mapped_imports: BTreeMap::new(),
+        concrete_imports: Vec::new(),
         mapped_resources: BTreeMap::new(),
         imported_enums: BTreeMap::new(),
         owned_records: BTreeSet::new(),
@@ -1057,6 +1078,17 @@ fn analyze(
                     ));
                 }
                 if let (Some(source), Some(wire)) = (&opts.import, &opts.name) {
+                    if !opts.structural && !opts.mapped {
+                        let concrete = resolver.names.lower(&alias.ty)?;
+                        if matches!(&concrete,Type::Named{path,args} if path.contains("::") && !args.is_empty())
+                        {
+                            resolver.concrete_imports.push((
+                                concrete,
+                                source.clone(),
+                                wire.to_upper_camel_case(),
+                            ));
+                        }
+                    }
                     resolver.mapped_imports.insert(
                         format!("{module}::{id}"),
                         (source.clone(), wire.to_upper_camel_case()),

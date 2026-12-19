@@ -12,7 +12,7 @@ pub const API_SINCE: &str = "0.1.0";
 
 #[api(resource = "text")]
 pub type TextComponent = pumpkin_util::text::TextComponent;
-#[api(import = "common")]
+#[api(import = "common", name = "named-color", structural)]
 pub type NamedColor = color::NamedColor;
 #[api(import = "common", name = "rgb-color")]
 pub type RgbColor = color::RGBColor;

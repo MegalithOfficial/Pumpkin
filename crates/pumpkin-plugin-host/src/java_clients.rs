@@ -7,8 +7,11 @@ use pumpkin_protocol::java::client::play::{CAddResourcePack, CEntityStatus, CRem
 pub type JavaPlayer = crate::players::Player;
 #[api(resource = "scoreboard")]
 pub type Scoreboard = crate::scoreboard::ScoreboardProvider;
-#[api(import = "player", name = "java-minecraft-version")]
+#[api(import = "player", name = "java-minecraft-version", structural)]
 pub type JavaMinecraftVersion = pumpkin_util::version::JavaMinecraftVersion;
+
+#[api(import = "player", name = "chat-mode", structural)]
+pub type ChatMode = pumpkin_core::entity::player::ChatMode;
 
 #[api(import = "player", name = "java-player-settings")]
 pub type JavaPlayerSettings = pumpkin_core::net::PlayerConfig;

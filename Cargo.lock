@@ -3398,6 +3398,7 @@ dependencies = [
  "pumpkin-world",
  "rand 0.10.5",
  "ref-cast",
+ "serde",
  "serde_json",
  "sysinfo",
  "time",

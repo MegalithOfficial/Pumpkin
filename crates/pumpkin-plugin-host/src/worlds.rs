@@ -173,20 +173,30 @@ pub type Rule = &'static pumpkin_data::game_rules::GameRule;
 pub type RuleValue = pumpkin_data::game_rules::GameRuleValue<i64, bool>;
 #[api(import = "world", name = "world-difficulty", structural)]
 pub type Difficulty = pumpkin_util::Difficulty;
-#[api(import = "world", name = "world-spawn-location")]
-pub type SpawnLocation = (crate::world::BlockPos, f32, f32);
+#[api(import = "common", name = "block-pos")]
+pub type BlockPos = crate::world::BlockPos;
+#[api(import = "world", name = "world-spawn-location", structural)]
+pub type SpawnLocation = WorldSpawn;
+
+#[derive(Clone, Copy)]
+pub struct WorldSpawn {
+    pub pos: BlockPos,
+    pub yaw: f32,
+    pub pitch: f32,
+}
 
 /// Returns the shared spawn position, yaw and pitch.
 #[api]
 #[must_use]
 pub fn spawn_location(world: &World) -> SpawnLocation {
-    world.get_spawn_location()
+    let (pos, yaw, pitch) = world.get_spawn_location();
+    WorldSpawn { pos, yaw, pitch }
 }
 
 /// Updates the shared spawn in this dimension without moving players.
 #[api]
 pub fn set_spawn_location(world: &World, location: SpawnLocation) {
-    let (pos, yaw, pitch) = location;
+    let WorldSpawn { pos, yaw, pitch } = location;
     world.level_info.rcu(|current| {
         let mut info = (**current).clone();
         info.spawn_dimension = world.dimension.minecraft_name.to_string();

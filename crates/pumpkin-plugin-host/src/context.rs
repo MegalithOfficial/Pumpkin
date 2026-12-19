@@ -10,14 +10,14 @@ pub const API_SINCE: &str = "0.1.0";
 pub type Command = crate::command::Command;
 #[api(import = "event", name = "event-type")]
 pub type EventType = &'static str;
-#[api(import = "event")]
-pub type EventPriority = pumpkin_core::plugin::EventPriority;
+#[api(import = "event", name = "event-priority", structural)]
+pub type EventPriority = pumpkin_core::plugin::api::events::EventPriority;
 #[api(import = "player", name = "java-minecraft-version")]
 pub type JavaMinecraftVersion = pumpkin_util::version::JavaMinecraftVersion;
 
 /// Verified marketplace information belonging to the loaded plugin.
 #[api]
-#[derive(Clone)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct MarketplaceMetadata {
     /// Base URL of the issuing marketplace.
     pub marketplace_url: String,

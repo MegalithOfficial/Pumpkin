@@ -263,10 +263,10 @@ pub fn has_world(ctx: &HostContext<'_>, name: &str) -> HostResult<bool> {
     Ok(ctx.require_server()?.get_world_by_name(name).is_some())
 }
 
-#[api(import = "server")]
+#[api(import = "server", name = "difficulty", structural)]
 pub type Difficulty = pumpkin_util::Difficulty;
 
-#[api(import = "common")]
+#[api(import = "common", name = "game-mode", structural)]
 pub type GameMode = pumpkin_util::GameMode;
 
 /// Returns the server difficulty. Individual worlds can have a different difficulty.

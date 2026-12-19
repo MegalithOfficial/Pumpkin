@@ -1,5 +1,6 @@
 //! Cargo consumers own separate output directories. Only the CLI publishes WIT.
 use crate::{CURRENT, api, events, operations};
+use heck::ToKebabCase;
 use std::{
     collections::BTreeMap,
     env, fs,
@@ -61,6 +62,12 @@ impl events::Contract {
         let mut files = self.inputs(&modules)?;
         for module in modules.iter().filter(|m| m.external_wit) {
             let path = PathBuf::from(format!("{}.wit", module.name));
+            if let Some(candidate) = interfaces.remove(&path) {
+                files.insert(path, candidate);
+            }
+        }
+        for (owner, _) in modules.iter().flat_map(|m| &m.structural) {
+            let path = PathBuf::from(format!("{owner}.wit"));
             if let Some(candidate) = interfaces.remove(&path) {
                 files.insert(path, candidate);
             }
@@ -198,6 +205,32 @@ fn api_files(
         );
     }
     world.push_str(suffix);
+    let mut by_owner = BTreeMap::<PathBuf, BTreeMap<_, _>>::new();
+    for (owner, def) in modules.iter().flat_map(|m| &m.structural) {
+        let path = PathBuf::from(format!("{owner}.wit"));
+        let name = def.name.to_kebab_case();
+        if by_owner
+            .entry(path)
+            .or_default()
+            .insert(name.clone(), def)
+            .is_some()
+        {
+            return Err(format!("duplicate structural declaration {owner}.{name}").into());
+        }
+    }
+    for (path, input) in inputs {
+        let types = by_owner.remove(path).unwrap_or_default();
+        if types.is_empty() && !input.contains("// Generated type ") {
+            continue;
+        }
+        let source = files.get(path).unwrap_or(input);
+        let rendered = operations::structural_types(source, types)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        files.insert(path.clone(), rendered);
+    }
+    if let Some(path) = by_owner.keys().next() {
+        return Err(format!("missing structural owner {}", path.display()).into());
+    }
     files.insert("plugin.wit".into(), world);
     Ok(files)
 }
@@ -416,8 +449,8 @@ fn output_digest(paths: &[PathBuf]) -> io::Result<String> {
 fn templates_resolve_before_and_after_generation() -> Result<()> {
     let modules = api::collect(Path::new(api::SOURCE))?;
     let mut files = CURRENT.inputs(&modules)?;
-    files.extend(api_files(&modules, &files)?);
     files.insert("event.wit".into(), CURRENT.render(&events::collect()?)?);
+    files.extend(api_files(&modules, &files)?);
     files.insert(
         "event-template.wit".into(),
         CURRENT

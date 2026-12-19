@@ -509,7 +509,7 @@ pub async fn respawn(player: &Player) {
 #[api(import = "common", name = "block-pos")]
 pub type BlockPos = crate::world::BlockPos;
 
-#[api(import = "player")]
+#[api(import = "player", name = "player-weather", structural)]
 pub type PlayerWeather = pumpkin_core::entity::player::PlayerWeather;
 
 /// A stored respawn point. The server checks the destination again on respawn.
@@ -947,7 +947,7 @@ pub fn damage_stack(player: &Player, item: &ItemStack, amount: i32) -> Result<bo
 #[api(resource = "world")]
 pub type LivingEntity = crate::living::LivingEntity;
 #[api(import = "status-effect", name = "status-effect-type")]
-pub type EffectType = crate::living::EffectType;
+pub type EffectType = crate::living::StatusEffectType;
 
 /// Returns an independent handle for health, damage, healing and status effects.
 /// Dropping either handle leaves the other valid.

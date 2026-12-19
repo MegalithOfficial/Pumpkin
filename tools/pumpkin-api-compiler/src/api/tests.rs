@@ -1,6 +1,6 @@
 use super::{Execution, Interface, Kind, collect, discover};
 use crate::operations;
-use std::fs;
+use std::{collections::BTreeMap, fs};
 use wit_parser::{FunctionKind, Handle, InterfaceId, Resolve, Type, TypeDefKind};
 
 fn render(api: &Interface) -> (Resolve, InterfaceId, String) {
@@ -609,6 +609,19 @@ fn structural_imports_check_field_order_before_emitting_glue()
     "#,
     )?;
     let interfaces = collect(api)?;
+    let def = &interfaces[0].structural[0].1;
+    let render =
+        |input| operations::structural_types(input, BTreeMap::from([("bounds".into(), def)]));
+    let generated = render(
+        "    record bounds {\n        high: u64,\n        /// Lower limit.\n        low: u32,\n    }\n",
+    )?;
+    assert_eq!(
+        generated,
+        "    record bounds {\n        /// Lower limit.\n        low: u32,\n        high: u32,\n    }\n"
+    );
+    assert_eq!(render(&generated)?, generated);
+    assert!(render("    // Generated type bounds\n    // Generated type bounds\n").is_err());
+    assert!(render("").is_err());
     for (fields, valid) in [
         ("low: u32, high: u32", true),
         ("high: u32, low: u32", false),
@@ -624,5 +637,44 @@ fn structural_imports_check_field_order_before_emitting_glue()
             valid
         );
     }
+    Ok(())
+}
+
+#[test]
+fn external_fields_require_one_exact_concrete_mapping() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    fs::write(root.join("lib.rs"), "pub mod view; pub mod geometry;")?;
+    fs::write(
+        root.join("geometry.rs"),
+        "pub struct Point<T>(T); pub struct Shape { pub end: Point<f64> }",
+    )?;
+    let input = r#"
+        #[api(import = "coords", name = "position")]
+        pub type Position = crate::geometry::Point<f64>;
+        #[api(import = "shapes", name = "shape", structural)]
+        pub type Shape = crate::geometry::Shape;
+        #[api] pub fn draw(value: Shape) {}
+    "#;
+    let file = root.join("view.rs");
+    fs::write(&file, input)?;
+    let modules = collect(root)?;
+    let generated = operations::structural_types(
+        "    // Generated type shape\n",
+        BTreeMap::from([("shape".into(), &modules[0].structural[0].1)]),
+    )?;
+    assert!(generated.contains("end: position,"));
+    fs::write(&file, input.replace("Point<f64>", "Point<u32>"))?;
+    assert!(collect(root).unwrap_err().contains("unsupported API type"));
+    fs::write(
+        &file,
+        format!(
+            r#"{input}
+        #[api(import = "other", name = "vector")]
+        pub type Vector = crate::geometry::Point<f64>;
+    "#
+        ),
+    )?;
+    assert!(collect(root).unwrap_err().contains("ambiguous API imports"));
     Ok(())
 }

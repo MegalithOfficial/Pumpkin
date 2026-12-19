@@ -13,7 +13,9 @@ pub type Mob = Entity;
 pub type TextComponent = pumpkin_util::text::TextComponent;
 #[api(import = "common")]
 pub type EntityPose = pumpkin_data::entity::EntityPose;
-#[api(import = "world", name = "bounding-box")]
+#[api(import = "common", name = "position")]
+pub type Position = Vector3<f64>;
+#[api(import = "world", name = "bounding-box", structural)]
 pub type Bounds = BoundingBox;
 #[api(import = "world", name = "ray-trace-block-result")]
 pub type BlockHit = world_queries::BlockHit;

@@ -3,10 +3,7 @@ use std::sync::Arc;
 use pumpkin_data::{Block, entity::EntityType};
 use pumpkin_inventory::screen_handler::ClickType;
 use pumpkin_protocol::java::server::play::ActionType;
-use pumpkin_util::{
-    Hand,
-    math::{position::BlockPos, vector3::Vector3},
-};
+use pumpkin_util::math::{position::BlockPos, vector3::Vector3};
 use wasmtime::component::Resource;
 
 use crate::pumpkin::{
@@ -288,20 +285,6 @@ pub(super) fn from_wasm_entity_type(entity_type: &str) -> &'static EntityType {
             .unwrap_or(entity_type),
     )
     .unwrap_or(&EntityType::PLAYER)
-}
-
-pub(super) const fn to_wasm_hand(hand: Hand) -> pumpkin::plugin::common::Hand {
-    match hand {
-        Hand::Left => pumpkin::plugin::common::Hand::Left,
-        Hand::Right => pumpkin::plugin::common::Hand::Right,
-    }
-}
-
-pub(super) const fn from_wasm_hand(hand: pumpkin::plugin::common::Hand) -> Hand {
-    match hand {
-        pumpkin::plugin::common::Hand::Left => Hand::Left,
-        pumpkin::plugin::common::Hand::Right => Hand::Right,
-    }
 }
 
 pub(super) const fn to_wasm_entity_interaction_action(

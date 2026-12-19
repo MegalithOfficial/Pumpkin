@@ -349,8 +349,8 @@ mod tests {
             J::Unknown,
         ];
         for v in versions {
-            let wasm_v = crate::player::to_wasm_java_version(v);
-            let round_trip = crate::player::from_wasm_java_version(wasm_v);
+            let wasm_v = crate::pumpkin::plugin::player::JavaMinecraftVersion::from(v);
+            let round_trip = J::from(wasm_v);
             assert_eq!(round_trip, v, "Failed bijection for version {v:?}");
         }
     }

@@ -1,11 +1,5 @@
-use crate::pumpkin::plugin::{entity_types, world::BoundingBox};
+use crate::pumpkin::plugin::entity_types;
 use crate::state::PluginHostState;
-
-impl From<pumpkin_plugin_host::entity_queries::Bounds> for BoundingBox {
-    fn from(bounds: pumpkin_plugin_host::entity_queries::Bounds) -> Self {
-        crate::world::to_wit_bounding_box(bounds)
-    }
-}
 
 impl entity_types::EntityType {
     pub(crate) fn from_host(_state: &mut PluginHostState, name: &str) -> wasmtime::Result<Self> {

@@ -3,7 +3,7 @@ use crate::api::{Definition, Execution, Field, Interface, Kind, Operation, Param
 use heck::{ToKebabCase, ToSnakeCase, ToUpperCamelCase};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
-use std::fmt::Write;
+use std::{collections::BTreeMap, fmt::Write};
 use wit_encoder::Ident;
 
 fn wire_name(name: &str) -> String {
@@ -156,8 +156,10 @@ fn docs(wit: &mut String, indent: &str, docs: &Option<String>) {
     }
 }
 
-fn declaration(wit: &mut String, def: &Definition) {
-    docs(wit, "    ", &def.docs);
+fn declaration(wit: &mut String, def: &Definition, layout: Option<&BTreeMap<&str, String>>) {
+    if layout.is_none() {
+        docs(wit, "    ", &def.docs);
+    }
     let kind = if !def.variant {
         "record"
     } else if def.fields.iter().all(|field| field.ty == Value::Unit) {
@@ -172,8 +174,12 @@ fn declaration(wit: &mut String, def: &Definition) {
         docs: field_docs,
     } in &def.fields
     {
-        docs(wit, "        ", field_docs);
         let name = wire_name(name);
+        if let Some(doc) = layout.and_then(|comments| comments.get(name.as_str())) {
+            wit.push_str(doc);
+        } else {
+            docs(wit, "        ", field_docs);
+        }
         match (def.variant, ty) {
             (true, Value::Unit) => writeln!(wit, "        {name},"),
             (true, _) => writeln!(wit, "        {name}({}),", ty.wire()),
@@ -182,6 +188,64 @@ fn declaration(wit: &mut String, def: &Definition) {
         .unwrap();
     }
     wit.push_str("    }\n");
+}
+
+/// Mixed interfaces retain their published order, stability and guest-specific
+/// documentation. Only explicitly mapped declarations are regenerated. An empty
+/// slot in a registry generator can supply the position on its first render.
+pub(super) fn structural_types(
+    input: &str,
+    mut types: BTreeMap<String, &Definition>,
+) -> Result<String, String> {
+    let mut output = String::with_capacity(input.len());
+    let mut lines = input.split_inclusive('\n');
+    while let Some(line) = lines.next() {
+        let header = line.trim();
+        let slot = header.strip_prefix("// Generated type ");
+        let name = slot.or_else(|| {
+            let (kind, name) = header.strip_suffix(" {")?.split_once(' ')?;
+            matches!(kind, "enum" | "record" | "variant").then_some(name)
+        });
+        let Some(def) = name.and_then(|name| types.remove(name.strip_prefix('%').unwrap_or(name)))
+        else {
+            if slot.is_some() {
+                return Err(format!("unknown or duplicate type slot {header}"));
+            }
+            output.push_str(line);
+            continue;
+        };
+        let mut comments = BTreeMap::new();
+        if slot.is_none() {
+            // Bind public docs by field name. The old payloads and their order
+            // never enter the Rust model, including for nested declarations.
+            let mut doc = String::new();
+            loop {
+                let field = lines
+                    .next()
+                    .ok_or_else(|| format!("unterminated {header}"))?;
+                let trimmed = field.trim();
+                if trimmed == "}" && doc.is_empty() {
+                    break;
+                }
+                if trimmed.starts_with("//") {
+                    doc.push_str(field);
+                } else if !trimmed.is_empty() {
+                    if trimmed.contains(['{', '}', '@', '/']) {
+                        return Err(format!("unsupported field syntax in {header}: {trimmed}"));
+                    }
+                    let key = trimmed.split([':', ',', '(']).next().unwrap().trim();
+                    if comments.insert(key, std::mem::take(&mut doc)).is_some() {
+                        return Err(format!("duplicate field {key} in {header}"));
+                    }
+                }
+            }
+        }
+        declaration(&mut output, def, Some(&comments));
+    }
+    if let Some(name) = types.keys().next() {
+        return Err(format!("missing generated type slot for {name}"));
+    }
+    Ok(output)
 }
 
 fn signature(wit: &mut String, op: &Operation) {
@@ -257,7 +321,7 @@ pub(crate) fn append_declarations(api: &Interface, mut wit: String) -> String {
         wit.push('\n');
     }
     for def in &api.types {
-        declaration(&mut wit, def);
+        declaration(&mut wit, def, None);
         wit.push('\n');
     }
     for name in api.resources.values() {
@@ -891,6 +955,10 @@ fn check_structural(
                     && matches_type(resolve, b, Some(t.types[1]))
             }
             (Kind::Type(t), _) => matches_type(resolve, value, Some(*t)),
+            (_, Value::Imported { module, name }) => {
+                matches!(actual.owner, wit_parser::TypeOwner::Interface(id) if resolve.interfaces[id].name.as_ref()==Some(module))
+                    && actual.name.as_ref() == Some(&name.to_kebab_case())
+            }
             (_, Value::Named(name)) => actual.name.as_ref() == Some(&name.to_kebab_case()),
             _ => false,
         }

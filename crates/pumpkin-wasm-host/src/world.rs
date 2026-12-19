@@ -13,11 +13,9 @@ use crate::pumpkin::plugin::game_rules::{
 };
 use crate::pumpkin::plugin::world::{
     Block as WitBlock, BlockDirection as WitBlockDirection, BlockFlags as WitBlockFlags,
-    BlockPos as WitBlockPos, BlockState as WitBlockState, BlockStateInfo as WitBlockStateInfo,
-    BoundingBox as WitBoundingBox, Flammable as WitFlammable,
+    BlockPos as WitBlockPos, BlockState as WitBlockState, Flammable as WitFlammable,
     NoteblockInstrument as WitNoteblockInstrument, PistonBehavior as WitPistonBehavior,
     RayTraceBlockResult as WitRayTraceBlockResult, RayTraceEntityResult as WitRayTraceEntityResult,
-    WorldSpawnLocation as WitWorldSpawnLocation,
 };
 use crate::state::PluginHostState;
 use pumpkin_data::game_rules::{GameRule, GameRuleValue};
@@ -46,22 +44,6 @@ impl From<WitGameRuleValue> for GameRuleValue<i64, bool> {
         match value {
             WitGameRuleValue::Int(v) => Self::Int(i64::from(v)),
             WitGameRuleValue::Bool(v) => Self::Bool(v),
-        }
-    }
-}
-
-impl From<WitWorldSpawnLocation> for pumpkin_plugin_host::worlds::SpawnLocation {
-    fn from(location: WitWorldSpawnLocation) -> Self {
-        (location.pos.into(), location.yaw, location.pitch)
-    }
-}
-
-impl From<pumpkin_plugin_host::worlds::SpawnLocation> for WitWorldSpawnLocation {
-    fn from((pos, yaw, pitch): pumpkin_plugin_host::worlds::SpawnLocation) -> Self {
-        Self {
-            pos: pos.into(),
-            yaw,
-            pitch,
         }
     }
 }
@@ -142,15 +124,6 @@ pub(crate) const fn to_wit_noteblock_instrument(
     }
 }
 
-pub(crate) const fn to_wit_bounding_box(
-    bb: pumpkin_util::math::boundingbox::BoundingBox,
-) -> WitBoundingBox {
-    WitBoundingBox {
-        min: (bb.min.x, bb.min.y, bb.min.z),
-        max: (bb.max.x, bb.max.y, bb.max.z),
-    }
-}
-
 pub(crate) fn to_wit_block(block: &pumpkin_data::Block) -> WitBlock {
     WitBlock {
         id: block.id.as_u16(),
@@ -209,11 +182,11 @@ pub(crate) fn to_wit_block_state(
         instrument: to_wit_noteblock_instrument(block.instrument),
         collision_shapes: state
             .get_block_collision_shapes_at(internal_pos)
-            .map(to_wit_bounding_box)
+            .map(Into::into)
             .collect(),
         outline_shapes: state
             .get_block_outline_shapes_at(internal_pos)
-            .map(to_wit_bounding_box)
+            .map(Into::into)
             .collect(),
         down_side_solid: state.is_side_solid(InternalBlockDirection::Down),
         up_side_solid: state.is_side_solid(InternalBlockDirection::Up),
@@ -237,15 +210,6 @@ impl From<pumpkin_plugin_host::blocks::Block> for WitBlock {
 impl From<pumpkin_plugin_host::blocks::BlockState> for WitBlockState {
     fn from(state: pumpkin_plugin_host::blocks::BlockState) -> Self {
         to_wit_block_state(state, None)
-    }
-}
-
-impl From<pumpkin_plugin_host::blocks::BlockStateInfo> for WitBlockStateInfo {
-    fn from(info: pumpkin_plugin_host::blocks::BlockStateInfo) -> Self {
-        Self {
-            name: info.name,
-            properties: info.properties,
-        }
     }
 }
 

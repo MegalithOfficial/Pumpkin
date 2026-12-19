@@ -85,8 +85,7 @@ fn enum_conversion(
         ),
         other => {
             let (to, from) = match other {
-                "hand" => (quote!(to_wasm_hand), quote!(from_wasm_hand)),
-                "game-mode" => (quote!(Into::into), quote!(Into::into)),
+                "hand" | "game-mode" => (quote!(Into::into), quote!(Into::into)),
                 "click-type" => (quote!(to_wasm_click_type), quote!(from_wasm_click_type)),
                 "entity-interaction-action" => (
                     quote!(to_wasm_entity_interaction_action),
@@ -254,7 +253,7 @@ fn value_conversion(
                 return Err(format!("invalid enum {}", field.name));
             };
             let output = match name.raw_name() {
-                "java-minecraft-version" => quote!(crate::player::to_wasm_java_version),
+                "java-minecraft-version" => quote!(Into::into),
                 "bedrock-minecraft-version" => quote!(crate::player::to_wasm_bedrock_version),
                 "java-connection-state" => quote!(server::to_wasm_java_connection_state),
                 other => {
