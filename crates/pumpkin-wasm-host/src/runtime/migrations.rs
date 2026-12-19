@@ -1644,6 +1644,264 @@ pub(super) async fn player_set_experience_points(
     .await
 }
 
+use crate::pumpkin::plugin::player_effects::Host as EffectsHost;
+use pumpkin_plugin_host::player_effects;
+
+#[expect(clippy::needless_pass_by_value, reason = "Released WIT receiver")]
+pub(super) fn player_show_title(
+    state: &mut PluginHostState,
+    player: Resource<Player>,
+    text: Resource<TextComponent>,
+) -> wasmtime::Result<()> {
+    let text = state.take(text)?;
+    player_effects::show_title(state.get(&player)?, &text);
+    Ok(())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Released WIT receiver")]
+pub(super) fn player_show_subtitle(
+    state: &mut PluginHostState,
+    player: Resource<Player>,
+    text: Resource<TextComponent>,
+) -> wasmtime::Result<()> {
+    let text = state.take(text)?;
+    player_effects::show_subtitle(state.get(&player)?, &text);
+    Ok(())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Released WIT receiver")]
+pub(super) fn player_show_actionbar(
+    state: &mut PluginHostState,
+    player: Resource<Player>,
+    text: Resource<TextComponent>,
+) -> wasmtime::Result<()> {
+    let text = state.take(text)?;
+    player_effects::show_action_bar(state.get(&player)?, &text);
+    Ok(())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Released WIT receiver")]
+pub(super) fn player_send_system_message(
+    state: &mut PluginHostState,
+    player: Resource<Player>,
+    text: Resource<TextComponent>,
+    overlay: bool,
+) -> wasmtime::Result<()> {
+    let text = state.take(text)?;
+    player_effects::send_system_message(state.get(&player)?, &text, overlay);
+    Ok(())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Released WIT receiver")]
+pub(super) fn player_set_tab_list_header_footer(
+    state: &mut PluginHostState,
+    player: Resource<Player>,
+    header: Resource<TextComponent>,
+    footer: Resource<TextComponent>,
+) -> wasmtime::Result<()> {
+    let header = state.take(header);
+    let footer = state.take(footer);
+    player_effects::set_tab_list_header_footer(state.get(&player)?, &header?, &footer?);
+    Ok(())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Released WIT receiver")]
+pub(super) fn player_set_camera(
+    state: &mut PluginHostState,
+    player: Resource<Player>,
+    entity: Option<Resource<Entity>>,
+) -> wasmtime::Result<()> {
+    let target = entity.map(|e| state.take(e)).transpose()?;
+    player_effects::set_camera(state.get(&player)?, target.as_ref());
+    Ok(())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Released WIT receiver")]
+pub(super) fn player_set_camera_entity_id(
+    state: &PluginHostState,
+    player: Resource<Player>,
+    entity_id: u32,
+) -> wasmtime::Result<()> {
+    state
+        .get(&player)?
+        .set_camera_entity_id(entity_id.cast_signed());
+    Ok(())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Released WIT receiver")]
+pub(super) fn player_get_camera_entity_id(
+    state: &PluginHostState,
+    player: Resource<Player>,
+) -> wasmtime::Result<u32> {
+    Ok(player_effects::camera_entity_id(state.get(&player)?).cast_unsigned())
+}
+
+pub(super) fn player_reset_camera(
+    state: &mut PluginHostState,
+    player: Resource<Player>,
+) -> wasmtime::Result<()> {
+    EffectsHost::set_camera(state, player, None)
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Released WIT receiver")]
+pub(super) fn player_add_custom_chat_completions(
+    state: &PluginHostState,
+    player: Resource<Player>,
+    completions: Vec<String>,
+) -> wasmtime::Result<()> {
+    player_effects::update_chat_completions(
+        state.get(&player)?,
+        player_effects::CompletionAction::Add,
+        &completions,
+    );
+    Ok(())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Released WIT receiver")]
+pub(super) fn player_remove_custom_chat_completions(
+    state: &PluginHostState,
+    player: Resource<Player>,
+    completions: Vec<String>,
+) -> wasmtime::Result<()> {
+    player_effects::update_chat_completions(
+        state.get(&player)?,
+        player_effects::CompletionAction::Remove,
+        &completions,
+    );
+    Ok(())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Released WIT receiver")]
+pub(super) fn player_set_custom_chat_completions(
+    state: &PluginHostState,
+    player: Resource<Player>,
+    completions: Vec<String>,
+) -> wasmtime::Result<()> {
+    player_effects::update_chat_completions(
+        state.get(&player)?,
+        player_effects::CompletionAction::Replace,
+        &completions,
+    );
+    Ok(())
+}
+
+pub(super) fn player_play_sound(
+    state: &mut PluginHostState,
+    player: Resource<Player>,
+    sound: Sound,
+    category: SoundCategory,
+    volume: f32,
+    pitch: f32,
+) -> wasmtime::Result<()> {
+    EffectsHost::play_sound(state, player, sound, category, None, volume, pitch, None)
+}
+
+pub(super) fn player_play_sound_at(
+    state: &mut PluginHostState,
+    player: Resource<Player>,
+    pos: Position,
+    sound: Sound,
+    category: SoundCategory,
+    volume: f32,
+    pitch: f32,
+) -> wasmtime::Result<()> {
+    EffectsHost::play_sound(
+        state,
+        player,
+        sound,
+        category,
+        Some(pos),
+        volume,
+        pitch,
+        None,
+    )
+}
+
+#[expect(clippy::too_many_arguments, reason = "Released sound signature")]
+pub(super) fn player_play_sound_at_with_seed(
+    state: &mut PluginHostState,
+    player: Resource<Player>,
+    pos: Position,
+    sound: Sound,
+    category: SoundCategory,
+    volume: f32,
+    pitch: f32,
+    seed: i64,
+) -> wasmtime::Result<()> {
+    EffectsHost::play_sound(
+        state,
+        player,
+        sound,
+        category,
+        Some(pos),
+        volume,
+        pitch,
+        Some(seed),
+    )
+}
+
+pub(super) fn player_play_custom_sound(
+    state: &mut PluginHostState,
+    player: Resource<Player>,
+    sound: String,
+    category: SoundCategory,
+    volume: f32,
+    pitch: f32,
+) -> wasmtime::Result<()> {
+    EffectsHost::play_custom_sound(state, player, sound, category, None, volume, pitch)
+}
+
+pub(super) fn player_play_custom_sound_at(
+    state: &mut PluginHostState,
+    player: Resource<Player>,
+    pos: Position,
+    sound: String,
+    category: SoundCategory,
+    volume: f32,
+    pitch: f32,
+) -> wasmtime::Result<()> {
+    EffectsHost::play_custom_sound(state, player, sound, category, Some(pos), volume, pitch)
+}
+
+pub(super) fn player_stop_custom_sound(
+    state: &mut PluginHostState,
+    player: Resource<Player>,
+    sound_name: Option<String>,
+    category: Option<SoundCategory>,
+) -> wasmtime::Result<()> {
+    match sound_name {
+        Some(name) => EffectsHost::stop_custom_sound(state, player, name, category),
+        None => EffectsHost::stop_sound(state, player, None, category),
+    }
+}
+
+pub(super) fn player_stop_all_sounds(
+    state: &mut PluginHostState,
+    player: Resource<Player>,
+) -> wasmtime::Result<()> {
+    EffectsHost::stop_sound(state, player, None, None)
+}
+
+pub(super) fn player_spawn_particles(
+    state: &mut PluginHostState,
+    player: Resource<Player>,
+    particle: crate::pumpkin::plugin::particles::Particle,
+    pos: Position,
+    count: u32,
+    offset: Position,
+    max_speed: f32,
+) -> wasmtime::Result<()> {
+    EffectsHost::spawn_particle(
+        state,
+        player,
+        particle,
+        pos,
+        offset,
+        max_speed,
+        count.cast_signed(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

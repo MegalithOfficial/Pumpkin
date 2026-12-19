@@ -59,6 +59,7 @@ world plugin {
     import mob-control;
     import operators;
     import permission;
+    import player-effects;
     import players;
     import recipe;
     import scheduler;

@@ -28,6 +28,7 @@ pub mod messages;
 pub mod mob_control;
 pub mod operators;
 pub mod permission;
+pub mod player_effects;
 pub mod players;
 pub mod recipe;
 pub mod scheduler;

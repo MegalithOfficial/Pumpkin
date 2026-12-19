@@ -1,0 +1,71 @@
+// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+interface player-effects {
+    use common.{position};
+    use particles.{particle};
+    use sounds.{sound};
+    use sounds.{sound-category};
+    use player.{player};
+    use text.{text-component};
+    use %world.{entity};
+
+    /// How the Java client should update its list of chat suggestions.
+    enum completion-action {
+        add,
+        remove,
+        replace,
+    }
+
+    /// Sends a system message to chat, or to the action bar when overlay is true.
+    send-system-message: func(player: borrow<player>, text: borrow<text-component>, overlay: bool);
+
+    /// Updates both ends of the player list. The same text handle may be used twice.
+    set-tab-list-header-footer: func(player: borrow<player>, header: borrow<text-component>, footer: borrow<text-component>);
+
+    /// Displays the main title using the current animation timings.
+    show-title: func(player: borrow<player>, text: borrow<text-component>);
+
+    /// Sets the subtitle displayed with the main title.
+    show-subtitle: func(player: borrow<player>, text: borrow<text-component>);
+
+    /// Shows a short message above the hotbar.
+    show-action-bar: func(player: borrow<player>, text: borrow<text-component>);
+
+    /// Sets title fade-in, display and fade-out durations in ticks.
+    set-title-times: func(player: borrow<player>, fade-in: s32, stay: s32, fade-out: s32);
+
+    /// Clears the current title and restores the default timings.
+    reset-title: func(player: borrow<player>);
+
+    /// Attaches the camera to an entity. Omit the target to return to the player's perspective.
+    set-camera: func(player: borrow<player>, target: option<borrow<entity>>);
+
+    /// Returns the camera target's network ID, or the player's own ID when detached.
+    camera-entity-id: func(player: borrow<player>) -> s32;
+
+    /// Rotates the Java client's view toward a world position from the player's eyes.
+    look-at: func(player: borrow<player>, target: position);
+
+    /// Updates the Java client's chat suggestions. Replace with an empty list to clear them.
+    update-chat-completions: func(player: borrow<player>, action: completion-action, completions: list<string>);
+
+    /// Plays a built-in sound at a position or at the player's feet. Omit the seed for a random variant.
+    play-sound: func(player: borrow<player>, sound: sound, category: sound-category, pos: option<position>, volume: f32, pitch: f32, seed: option<s64>);
+
+    /// Plays a named resource pack sound. Omit the position to use the player's feet.
+    play-custom-sound: func(player: borrow<player>, sound-name: string, category: sound-category, pos: option<position>, volume: f32, pitch: f32);
+
+    /// Plays a Java sound that follows the entity with the specified network ID.
+    play-entity-sound: func(player: borrow<player>, entity-id: s32, sound: sound, category: sound-category, volume: f32, pitch: f32, seed: s64);
+
+    /// Stops matching built-in sounds. Omit both filters to stop all sounds.
+    stop-sound: func(player: borrow<player>, sound: option<sound>, category: option<sound-category>);
+
+    /// Stops a named sound in one category or in all categories when omitted.
+    stop-custom-sound: func(player: borrow<player>, sound-name: string, category: option<sound-category>);
+
+    /// Sends a Java particle with no additional data to this player only.
+    spawn-particle: func(player: borrow<player>, particle: particle, pos: position, offset: position, max-speed: f32, count: s32);
+
+    /// Sends a Java particle with type-specific payload bytes to this player only.
+    spawn-particle-raw: func(player: borrow<player>, particle: particle, force: bool, pos: position, offset: position, max-speed: f32, count: s32, data: list<u8>);
+}

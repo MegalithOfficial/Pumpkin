@@ -1098,3 +1098,55 @@ async fn player_progress_survives_across_generated_views() -> wasmtime::Result<(
     assert!(state.resource_table.is_empty());
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn player_effects_borrow_text_and_camera_targets() -> wasmtime::Result<()> {
+    use pumpkin_data::dimension::Dimension;
+    use pumpkin_util::{GameMode, math::vector3::Vector3, text::TextComponent};
+    use pumpkin_wasm_host::pumpkin::plugin::{
+        player::Player, player_effects::Host as _, players::Host as _, text,
+    };
+
+    let (_dir, server) = test_server().await?;
+    let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
+    let spawn = |name| {
+        server.spawn_simulated_player(&world, name, Vector3::new(0., 64., 0.), GameMode::Survival)
+    };
+    let viewer = spawn("Viewer").await.map_err(wasmtime::Error::msg)?;
+    let target = spawn("Target").await.map_err(wasmtime::Error::msg)?;
+    let mut state = PluginHostState::new();
+    let player = state.add::<Player>(viewer.player().clone())?;
+    let borrow = || Resource::new_borrow(player.rep());
+    let label = state.add::<text::TextComponent>(TextComponent::text("Score"))?;
+    let shared = || Resource::new_borrow(label.rep());
+    state.set_tab_list_header_footer(borrow(), shared(), shared())?;
+    state.show_title(borrow(), shared())?;
+    let saved = state.take(label)?;
+    for field in [
+        &viewer.player().tab_list_header,
+        &viewer.player().tab_list_footer,
+    ] {
+        assert_eq!(
+            *field
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+            saved
+        );
+    }
+    let other = state.add::<Player>(target.player().clone())?;
+    let entity = state.as_entity(Resource::new_borrow(other.rep()))?;
+    state.drop(other)?;
+    let own_id = state.camera_entity_id(borrow())?;
+    state.set_camera(borrow(), Some(Resource::new_borrow(entity.rep())))?;
+    assert_eq!(
+        state.camera_entity_id(borrow())?,
+        target.player().get_camera_entity_id()
+    );
+    assert_ne!(state.camera_entity_id(borrow())?, own_id);
+    state.drop(entity)?;
+    state.set_camera(borrow(), None)?;
+    assert_eq!(state.camera_entity_id(borrow())?, own_id);
+    state.drop(player)?;
+    assert!(state.resource_table.is_empty());
+    Ok(())
+}

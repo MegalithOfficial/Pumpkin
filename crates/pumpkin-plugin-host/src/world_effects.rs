@@ -55,7 +55,7 @@ pub fn play_custom_sound(
     world.play_custom_sound(sound_name, category, &pos, volume, pitch);
 }
 
-const fn spread(offset: Position) -> Vector3<f32> {
+pub(crate) const fn spread(offset: Position) -> Vector3<f32> {
     Vector3::new(offset.x as f32, offset.y as f32, offset.z as f32)
 }
 

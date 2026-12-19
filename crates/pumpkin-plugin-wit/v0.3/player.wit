@@ -17,8 +17,6 @@ interface player {
     use damage-types.{damage-type};
     use statistics.{statistic-category, custom-statistic};
     use inventory.{inventory, player-inventory};
-    use sounds.{sound, sound-category};
-    use particles.{particle};
     use entity-statuses.{entity-status};
 
     /// Represents per-player weather condition overrides.
@@ -846,67 +844,10 @@ interface player {
         /// Makes the player send a chat message, or executes a command if it begins with '/'.
         chat: async func (message: string);
 
-        /// Adds custom chat completions to this player's client.
-        add-custom-chat-completions: func (completions: list<string>);
-        /// Removes custom chat completions from this player's client.
-        remove-custom-chat-completions: func (completions: list<string>);
-        /// Overwrites all custom chat completions for this player's client.
-        set-custom-chat-completions: func (completions: list<string>);
-
-        /// Sends a system message to the player's chat.
-        send-system-message: func (text: text-component, overlay: bool);
         /// Deletes a signed chat message from the player's chat window using its 256-byte signature.
         delete-message-by-signature: async func (signature: list<u8>);
         /// Deletes a signed chat message from the player's chat window using its signature cache ID.
         delete-message-by-id: async func (signature-id: s32);
-        /// Sets the header and footer of the player's Tab list.
-        set-tab-list-header-footer: func (header: text-component, footer: text-component);
-
-        /// Shows a large title on the player's screen.
-
-        show-title: func (text: text-component);
-        /// Shows a smaller subtitle on the player's screen.
-        show-subtitle: func (text: text-component);
-        /// Shows a message in the action bar area.
-        show-actionbar: func (text: text-component);
-        /// Sets the fade-in, stay, and fade-out times for titles.
-        send-title-animation: func (fade-in: s32, stay: s32, fade-out: s32);
-
-        // Camera & Spectating
-
-        /// Sets the player's camera to view from the perspective of another entity.
-        /// If `entity` is `none`, the camera is reset back to the player.
-        set-camera: func (entity: option<entity>);
-        /// Sets the player's camera to view from the perspective of an entity with the given entity ID.
-        /// If `entity-id` is the player's own entity ID, the camera is reset back to the player.
-        set-camera-entity-id: func (entity-id: u32);
-        /// Gets the entity ID of the entity that the player's camera is currently attached to,
-        /// or the player's own entity ID if the camera has not been overridden.
-        get-camera-entity-id: func () -> u32;
-        /// Resets the player's camera back to their own perspective.
-        reset-camera: func ();
-
-        // Audio & Particles
-
-        /// Plays a sound effect for this player at their current location.
-        play-sound: func(sound: sound, category: sound-category, volume: f32, pitch: f32);
-        /// Plays a sound effect for this player at a specific location.
-        play-sound-at: func(pos: position, sound: sound, category: sound-category, volume: f32, pitch: f32);
-        /// Stops a sound effect from playing for this player.
-        stop-sound: func(sound: option<sound>, category: option<sound-category>);
-
-        /// Plays a custom resource pack sound identifier for this player at their current location.
-        play-custom-sound: func(sound-name: string, category: sound-category, volume: f32, pitch: f32);
-        /// Plays a custom resource pack sound identifier for this player at a specific location.
-        play-custom-sound-at: func(pos: position, sound-name: string, category: sound-category, volume: f32, pitch: f32);
-        /// Stops a custom sound identifier from playing for this player.
-        stop-custom-sound: func(sound-name: option<string>, category: option<sound-category>);
-        /// Stops all sounds currently playing for this player across all categories.
-        stop-all-sounds: func();
-
-        /// Spawns particles visible only to this player.
-        spawn-particles: func(particle: particle, pos: position, count: u32, offset: position, max-speed: f32);
-
         // Visuals & Client Overrides
 
         /// Sends a temporary fake block change to the player's client without modifying the server world.
@@ -920,9 +861,6 @@ interface player {
 
         /// Sends a fake equipment change packet to this player for the specified entity.
         send-equipment-change: async func(entity-id: u32, slot: equipment-slot, item: option<item-stack>);
-
-        /// Forces the player's camera to look at the specified target position.
-        look-at: func(target: position);
 
         /// Opens a written book interface for the player from the specified hand.
         open-book: func(hand: hand);
@@ -1176,9 +1114,6 @@ interface player {
         /// or detailed device information.
         as-bedrock: func() -> option<bedrock-player>;
 
-        /// Clears and resets any title displayed on the player's screen.
-        reset-title: func();
-
         /// Puts the player to sleep at the specified bed block position.
         sleep: func(pos: block-pos);
 
@@ -1190,15 +1125,6 @@ interface player {
 
         /// Returns the player's respawn point as `(dimension-name, block-pos, yaw, pitch)`, if set.
         get-respawn-location-full: func() -> option<tuple<string, block-pos, f32, f32>>;
-
-        /// Plays a sound effect with an explicit seed at a position for this player.
-        play-sound-at-with-seed: func(pos: position, sound: sound, category: sound-category, volume: f32, pitch: f32, seed: s64);
-
-        /// Plays an entity-attached sound effect with an explicit seed for this player (Java Edition only).
-        play-entity-sound: func(entity-id: s32, sound: sound, category: sound-category, volume: f32, pitch: f32, seed: s64);
-
-        /// Spawns particles with Java `CParticle` extra data bytes and force flag visible only to this player (Java Edition only).
-        spawn-particle-raw: func(particle: particle, force: bool, pos: position, offset: position, max-speed: f32, count: s32, data: list<u8>);
 
         /// Sends a low-level bossbar update packet keyed by UUID (0=add, 1=remove, 2=health, 3=title, 4=style, 5=flags).
         send-bossbar-raw: func(id: uuid, action: u8, title: option<text-component>, health: f32, color: u8, division: u8, bossbar-flags: u8);

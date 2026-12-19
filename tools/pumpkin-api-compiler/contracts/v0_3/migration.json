@@ -162,7 +162,27 @@
       "pumpkin:plugin/player/[method]player.set-experience-progress": "player_set_experience_progress",
       "pumpkin:plugin/player/[method]player.set-experience-points": "player_set_experience_points",
       "pumpkin:plugin/player/[method]player.set-flying": "player_set_flying",
-      "pumpkin:plugin/player/[method]player.clear-display-name": "player_clear_display_name"
+      "pumpkin:plugin/player/[method]player.clear-display-name": "player_clear_display_name",
+      "pumpkin:plugin/player/[method]player.send-system-message": "player_send_system_message",
+      "pumpkin:plugin/player/[method]player.set-tab-list-header-footer": "player_set_tab_list_header_footer",
+      "pumpkin:plugin/player/[method]player.show-title": "player_show_title",
+      "pumpkin:plugin/player/[method]player.show-subtitle": "player_show_subtitle",
+      "pumpkin:plugin/player/[method]player.show-actionbar": "player_show_actionbar",
+      "pumpkin:plugin/player/[method]player.set-camera": "player_set_camera",
+      "pumpkin:plugin/player/[method]player.set-camera-entity-id": "player_set_camera_entity_id",
+      "pumpkin:plugin/player/[method]player.get-camera-entity-id": "player_get_camera_entity_id",
+      "pumpkin:plugin/player/[method]player.reset-camera": "player_reset_camera",
+      "pumpkin:plugin/player/[method]player.add-custom-chat-completions": "player_add_custom_chat_completions",
+      "pumpkin:plugin/player/[method]player.remove-custom-chat-completions": "player_remove_custom_chat_completions",
+      "pumpkin:plugin/player/[method]player.set-custom-chat-completions": "player_set_custom_chat_completions",
+      "pumpkin:plugin/player/[method]player.play-sound": "player_play_sound",
+      "pumpkin:plugin/player/[method]player.play-sound-at": "player_play_sound_at",
+      "pumpkin:plugin/player/[method]player.play-sound-at-with-seed": "player_play_sound_at_with_seed",
+      "pumpkin:plugin/player/[method]player.play-custom-sound": "player_play_custom_sound",
+      "pumpkin:plugin/player/[method]player.play-custom-sound-at": "player_play_custom_sound_at",
+      "pumpkin:plugin/player/[method]player.stop-custom-sound": "player_stop_custom_sound",
+      "pumpkin:plugin/player/[method]player.stop-all-sounds": "player_stop_all_sounds",
+      "pumpkin:plugin/player/[method]player.spawn-particles": "player_spawn_particles"
     },
     "renames": {
       "pumpkin:plugin/world/[method]chunk-buffer.get-x": "pumpkin:plugin/world/[method]chunk-buffer.x",
@@ -496,7 +516,13 @@
       "pumpkin:plugin/player/[method]player.send-health": "pumpkin:plugin/players/sync-health",
       "pumpkin:plugin/player/[method]player.wake-up": "pumpkin:plugin/players/wake-up",
       "pumpkin:plugin/player/[method]player.respawn": "pumpkin:plugin/players/respawn",
-      "pumpkin:plugin/player/[method]player.send-hurt-animation": "pumpkin:plugin/players/send-hurt-animation"
+      "pumpkin:plugin/player/[method]player.send-hurt-animation": "pumpkin:plugin/players/send-hurt-animation",
+      "pumpkin:plugin/player/[method]player.send-title-animation": "pumpkin:plugin/player-effects/set-title-times",
+      "pumpkin:plugin/player/[method]player.reset-title": "pumpkin:plugin/player-effects/reset-title",
+      "pumpkin:plugin/player/[method]player.play-entity-sound": "pumpkin:plugin/player-effects/play-entity-sound",
+      "pumpkin:plugin/player/[method]player.stop-sound": "pumpkin:plugin/player-effects/stop-sound",
+      "pumpkin:plugin/player/[method]player.spawn-particle-raw": "pumpkin:plugin/player-effects/spawn-particle-raw",
+      "pumpkin:plugin/player/[method]player.look-at": "pumpkin:plugin/player-effects/look-at"
     }
   }
 }
