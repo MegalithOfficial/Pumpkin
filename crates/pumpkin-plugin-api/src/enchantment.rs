@@ -39,9 +39,7 @@
 //! }
 //! ```
 
-pub use crate::wit::pumpkin::plugin::enchantments::{
-    AttributeModifierSlot, CustomEnchantment, Enchantment,
-};
+sdk_exports!(types enchantments);
 pub use crate::wit::pumpkin::plugin::item_stack::CustomEnchantmentValue;
 use crate::{Context, TextComponent};
 use std::fmt;

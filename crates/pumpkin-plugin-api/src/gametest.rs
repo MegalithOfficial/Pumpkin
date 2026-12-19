@@ -9,10 +9,7 @@
 
 use std::sync::Arc;
 
-pub use crate::host::gametest::{
-    AsyncTestCallbackId, BlockPermutation, BlockPredicateCallbackId, EntityPredicateCallbackId,
-    Test, TestCallbackId, VoidCallbackId,
-};
+sdk_exports!(types gametest);
 use crate::{
     host::world::Entity,
     registry::{LocalBoxFuture, Registry},

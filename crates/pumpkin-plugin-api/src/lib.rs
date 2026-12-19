@@ -103,24 +103,28 @@ pub use wit::pumpkin::plugin::{
 // Convenience re-exports of commonly-used plugin types so plugin authors can
 // name them directly (e.g. build an `ItemStack` for a GUI or `/give`).
 pub use block::{BlockStateTypeExt, BlockTypeExt, IntoBlockKey};
-pub use damage_types_wit::DamageType;
-pub use datapack::{DatapackInfo, EnablePosition};
+sdk_exports!(types attributes);
+sdk_exports!(types damage_types);
+sdk_exports!(types datapack);
+sdk_exports!(types display);
+sdk_exports!(types enchantments);
+sdk_exports!(types entity_statuses);
+sdk_exports!(types game_events);
+sdk_exports!(types game_rules);
+sdk_exports!(types inventory);
+sdk_exports!(types ipc);
+sdk_exports!(types potions);
+sdk_exports!(types screens);
+sdk_exports!(types statistics);
 pub use display::{
-    BillboardMode, BlockDisplayEntity, DisplayEntity, DisplayEntityExt, DisplayTransformation,
-    EntityDisplayExt, InteractionEntity, ItemDisplayEntity, ItemDisplayMode, Quaternionf,
-    TextAlignment, TextDisplayEntity, TextDisplayEntityExt, TransformationBuilder, Vector3f,
+    DisplayEntityExt, EntityDisplayExt, TextDisplayEntityExt, TransformationBuilder,
 };
 pub use enchantment::{
-    AttributeModifierSlot, CustomEnchantment, CustomEnchantmentValue, Enchantment,
-    EnchantmentBuilder, EnchantmentError, RegistrableEnchantment,
+    CustomEnchantmentValue, EnchantmentBuilder, EnchantmentError, RegistrableEnchantment,
 };
-pub use entity_statuses_wit::EntityStatus;
 pub use events::{EventAccessError, EventHandler, EventKind, EventRef};
 pub use ext::player::{PlayerCooldownExt, PlayerEnderChestExt};
-pub use game_events_wit::GameEvent;
-pub use host::game_rules::{GameRule, GameRuleValue};
 pub use host::world::{ChunkBuffer, GenerationPhase};
-pub use inventory::{Inventory, PlayerInventory};
 pub use item::{IntoItemKey, ItemStackExt};
 pub use mobs::{
     Ageable, AgeableData, Cat, CatData, Creeper, CreeperData, DyeColor, Enderman, EndermanData,
@@ -129,15 +133,11 @@ pub use mobs::{
     WolfData, Zombie, ZombieData,
 };
 pub use persistent_data::PersistentDataHolder;
-pub use potions_wit::PotionType;
 pub use recipe::{
     CookingRecipeBuilder, Ingredient, RecipeCategory, RecipeError, RegistrableRecipe,
     ShapedRecipeBuilder, ShapelessRecipeBuilder,
 };
-pub use screens_wit::Screen;
-pub use statistics_wit::{CustomStatistic, StatisticCategory};
 pub use team::{PlayerTeamExt, ScoreboardTeamExt, Team, TeamSettingsBuilder};
-pub use wit::pumpkin::plugin::attributes::{Attribute, AttributeModifier, ModifierOperation};
 pub use wit::pumpkin::plugin::item_stack::{ItemAttributeModifier, ItemStack};
 pub use wit::pumpkin::plugin::player::{
     BedrockMinecraftVersion, BedrockPlayer, JavaMinecraftVersion, JavaPlayer, Player,
@@ -164,7 +164,6 @@ pub mod java_dialog {
 pub use host::{
     context::Context,
     event::{Event, EventPriority, EventType},
-    ipc::{IpcMessage, PluginId},
     text::{self, TextComponent},
     world::Entity,
 };
@@ -318,53 +317,19 @@ pub mod runtime {
 
     pub struct Component<P>(std::marker::PhantomData<P>);
 
-    // Only initialization needs the concrete plugin type. The remaining exports
-    // delegate to the SDK runtime using the name and signature from the world.
+    // The SDK initializes the concrete plugin and borrows GameTest callback IDs.
+    // Resource arguments retain the ownership declared in WIT.
     macro_rules! dispatch {
         (init_plugin()) => { init_plugin::<P>() };
+        (metadata get_metadata()) => { metadata() };
+        (gametest_callbacks $method:ident($id:expr $(, $arg:expr)*)) => {
+            $method(&$id $(, $arg)*)
+        };
+        ($module:ident $method:ident($($arg:expr),*)) => { $module::$method($($arg),*) };
         ($method:ident($($arg:expr),*)) => { $method($($arg),*) };
     }
 
-    impl<P: Plugin> crate::wit::Guest for Component<P> {
-        sdk_guest_methods!();
-    }
-
-    impl<P: Plugin> crate::wit::exports::pumpkin::plugin::metadata::Guest for Component<P> {
-        fn get_metadata() -> crate::wit::exports::pumpkin::plugin::metadata::PluginMetadata {
-            crate::runtime::metadata()
-        }
-    }
-
-    impl<P: Plugin> crate::wit::exports::pumpkin::plugin::gametest_callbacks::Guest for Component<P> {
-        fn invoke_void(callback: crate::gametest::VoidCallbackId) {
-            crate::runtime::invoke_void(&callback);
-        }
-
-        fn invoke_test(callback: crate::gametest::TestCallbackId, test: crate::gametest::Test) {
-            crate::runtime::invoke_test(&callback, test);
-        }
-
-        async fn invoke_async_test(
-            callback: crate::gametest::AsyncTestCallbackId,
-            test: crate::gametest::Test,
-        ) {
-            crate::runtime::invoke_async_test(&callback, test).await;
-        }
-
-        fn invoke_block_predicate(
-            callback: crate::gametest::BlockPredicateCallbackId,
-            permutation: crate::gametest::BlockPermutation,
-        ) -> bool {
-            crate::runtime::invoke_block_predicate(&callback, permutation)
-        }
-
-        fn invoke_entity_predicate(
-            callback: crate::gametest::EntityPredicateCallbackId,
-            entity: &crate::host::world::Entity,
-        ) -> bool {
-            crate::runtime::invoke_entity_predicate(&callback, entity)
-        }
-    }
+    sdk_guest_bindings!();
 
     pub fn init_plugin<P: Plugin>() {
         let _ = tracing::subscriber::set_global_default(crate::logging::WitSubscriber::new());
