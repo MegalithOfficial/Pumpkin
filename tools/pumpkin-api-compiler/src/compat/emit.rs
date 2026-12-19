@@ -1,14 +1,16 @@
 use super::{Argument, Route};
+use heck::{ToSnakeCase, ToUpperCamelCase};
 use proc_macro2::{Literal, TokenStream};
+use quote::format_ident;
 use quote::quote;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
 /// Rust paths supplied by the binding generator. Migration files can only
 /// select existing paths, never inject Rust expressions.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct RustBindings {
-    pub operations: BTreeMap<String, syn::Path>,
+    pub operations: BTreeMap<String, syn::ExprPath>,
     pub adapters: BTreeMap<String, syn::Path>,
     /// Indexed by target operation, parameter name and WIT enum case.
     pub cases: BTreeMap<(String, String, String), syn::Path>,
@@ -32,7 +34,64 @@ pub(super) fn literal(value: &Value) -> Result<TokenStream, String> {
 }
 
 impl RustBindings {
-    fn operation(&self, target: &str) -> Result<&syn::Path, String> {
+    pub(crate) fn resolve(
+        &self,
+        package: &wit_parser::Resolve,
+        routes: &[Route],
+    ) -> Result<Self, String> {
+        let mut bindings = self.clone();
+        for route in routes {
+            let target = route.args.last() == Some(&Argument::Target);
+            if !target && route.enum_params.is_empty() {
+                continue;
+            }
+            let (owner, name) = route
+                .target
+                .rsplit_once('/')
+                .ok_or("missing operation owner")?;
+            let function = super::services::interface_fn(package, owner, name)?;
+            if target {
+                let module = format_ident!("{}", owner.rsplit('/').next().unwrap().to_snake_case());
+                let method = format_ident!("{}", function.item_name().to_snake_case());
+                let path = if function.kind.is_async() {
+                    syn::parse_quote!(<wasmtime::component::HasSelf<PluginHostState> as crate::pumpkin::plugin::#module::HostWithStore<PluginHostState>>::#method)
+                } else {
+                    syn::parse_quote!(<PluginHostState as crate::pumpkin::plugin::#module::Host>::#method)
+                };
+                bindings.operations.insert(route.target.clone(), path);
+            }
+            for (&index, param) in &route.enum_params {
+                let Some(Argument::Default(Value::String(case))) = route.args.get(index) else {
+                    return Err(format!("{}: invalid default for {param}", route.source));
+                };
+                let ty = function
+                    .params
+                    .get(index)
+                    .ok_or_else(|| format!("{}: missing {param}", route.target))?
+                    .ty;
+                let wit_parser::Type::Id(id) = ty else {
+                    return Err(format!("{}: expected enum {param}", route.target));
+                };
+                let id = super::services::canonical(package, id);
+                if !matches!(&package.types[id].kind, wit_parser::TypeDefKind::Enum(e) if e.cases.iter().any(|c| c.name == *case))
+                {
+                    return Err(format!(
+                        "{}: invalid enum default {param}.{case}",
+                        route.target
+                    ));
+                }
+                let ty = super::legacy::wire_type(package, wit_parser::Type::Id(id))?;
+                let variant = format_ident!("{}", case.to_upper_camel_case());
+                bindings.cases.insert(
+                    (route.target.clone(), param.clone(), case.clone()),
+                    syn::parse_quote!(#ty::#variant),
+                );
+            }
+        }
+        Ok(bindings)
+    }
+
+    fn operation(&self, target: &str) -> Result<&syn::ExprPath, String> {
         self.operations
             .get(target)
             .ok_or_else(|| format!("missing Rust binding for {target}"))
@@ -83,7 +142,7 @@ impl RustBindings {
         if route.receiver.is_some() {
             return Err("resource migration requires a validated host receiver".into());
         }
-        let callable = match &route.adapter {
+        let callable: &dyn quote::ToTokens = match &route.adapter {
             Some(name) => self.adapter(&route.source, name)?,
             None => self.operation(&route.target)?,
         };
@@ -97,16 +156,17 @@ impl RustBindings {
         inputs: &[TokenStream],
     ) -> Result<Vec<TokenStream>, String> {
         let mut args = Vec::with_capacity(route.args.len());
-        let mut consumed = 0;
+        let offset = usize::from(route.receiver.is_some());
+        let mut consumed = offset;
         for (index, argument) in route.args.iter().enumerate() {
             let expr = match argument {
                 Argument::Target if route.adapter.is_some() => {
                     let target = self.operation(&route.target)?;
                     quote!(#target)
                 }
-                Argument::Input(i) if *i == consumed && consumed < inputs.len() => {
+                Argument::Input(i) if *i == consumed && *i - offset < inputs.len() => {
                     consumed += 1;
-                    inputs[*i].clone()
+                    inputs[*i - offset].clone()
                 }
                 Argument::Default(Value::String(value))
                     if route.enum_params.contains_key(&index) =>
@@ -119,7 +179,7 @@ impl RustBindings {
             };
             args.push(expr);
         }
-        if consumed != inputs.len() {
+        if consumed != inputs.len() + offset {
             return Err(format!("{}: unused input arguments", route.source));
         }
         Ok(args)
@@ -190,6 +250,9 @@ mod tests {
         bindings
             .operations
             .insert(travel.target.clone(), syn::parse_quote!(travel));
+        RustBindings::default()
+            .resolve(&new, &routes)?
+            .check_migration(travel)?;
         let inputs = [quote!(&mut flags), quote!(true)];
         assert!(bindings.call(flight, &inputs).is_err());
         assert!(bindings.check_migration(travel).is_err());
@@ -260,6 +323,8 @@ mod tests {
             .iter()
             .find(|r| r.source == method)
             .ok_or("missing route")?;
+        let resolved = RustBindings::default().resolve(&retained, &routes)?;
+        resolved.operation(function)?;
         let mut bindings = RustBindings::default();
         assert!(
             bindings

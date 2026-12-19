@@ -64,14 +64,15 @@ pub(crate) fn imports(
         let owner = format!("pumpkin:plugin/{short}");
         let module = format_ident!("{}", short.to_snake_case());
         let iface = &old.interfaces[*id];
-        let next = super::services::interface(current, &owner)?;
+        let next = super::services::interface(current, &owner).ok();
         let prefix = format!("{owner}/");
         let members = routes
             .iter()
             .filter(|route| route.source.starts_with(&prefix));
         // Reuse bindgen only when it cannot expose a newer member or bypass
         // a migration. Otherwise register exactly the historical surface.
-        if iface.functions.keys().eq(next.functions.keys())
+        if let Some(next) = next
+            && iface.functions.keys().eq(next.functions.keys())
             && iface.types.keys().eq(next.types.keys())
             && members.clone().all(unchanged)
             && members.clone().count() == iface.functions.len()
@@ -117,8 +118,7 @@ pub(crate) fn imports(
                 continue;
             }
             if !next
-                .types
-                .get(resource)
+                .and_then(|next| next.types.get(resource))
                 .is_some_and(|id| matches!(current.types[*id].kind, TypeDefKind::Resource))
             {
                 if let Some(stub) = members.clone().find(|r| r.retired_stub) {

@@ -83,7 +83,7 @@ pub(crate) fn emit(
             modules,
             route,
             &handle,
-            receiver.asynchronous,
+            bindings,
             definitions,
         )?);
     }
@@ -97,10 +97,14 @@ fn method(
     modules: &[Interface],
     route: &Route,
     handle: &syn::Ident,
-    asynchronous: bool,
+    bindings: &super::RustBindings,
     definitions: &mut Definitions,
 ) -> Result<TokenStream, String> {
     let (owner, legacy) = route.source.rsplit_once('/').ok_or("missing source")?;
+    let source = interface_fn(old, owner, legacy)?;
+    let typed = |call, definitions: &mut Definitions| {
+        typed_method(old, source, handle, call, route, bindings, definitions)
+    };
     if route.adapter.is_some() || !route.resources.is_empty() {
         let call = if let Some(adapter) = &route.adapter {
             let adapter = syn::parse_str::<syn::Ident>(adapter).map_err(|e| e.to_string())?;
@@ -109,26 +113,19 @@ fn method(
             let method = super::tracks::resource_method(old, route)?;
             quote!(PluginHostState::#method)
         };
-        return typed_method(
-            old,
-            interface_fn(old, owner, legacy)?,
-            handle,
-            call,
-            legacy,
-            Some((&route.layout, definitions)),
-        );
+        return typed(call, definitions);
     }
     let (target, name) = route.target.rsplit_once('/').ok_or("missing target")?;
     let module_name = target.rsplit('/').next().unwrap();
     let module = format_ident!("{}", module_name.to_snake_case());
     let method = format_ident!("{}", name.to_snake_case());
-    if asynchronous {
+    if source.kind.is_async() {
         let f = interface_fn(current, target, name)?;
         if !f.kind.is_async() {
             return Err(format!("{legacy}: expected an async service target"));
         }
         let call = quote!(<HasSelf<PluginHostState> as crate::pumpkin::plugin::#module::HostWithStore<PluginHostState>>::#method);
-        return typed_method(current, f, handle, call, legacy, None);
+        return typed(call, definitions);
     }
     let Some(op) = modules
         .iter()
@@ -145,28 +142,39 @@ fn method(
         ));
     };
     if op.execution == Execution::Sync {
-        let f = interface_fn(current, target, name)?;
         let call = quote!(crate::pumpkin::plugin::#module::Host::#method);
-        return typed_method(current, f, handle, call, legacy, None);
+        return typed(call, definitions);
     }
-    let mut args = Vec::new();
-    let mut types = Vec::new();
+    let f = interface_fn(current, target, name)?;
+    let mut types = wit_bindgen_core::Types::default();
+    if f.params.iter().map(|p| p.ty).chain(f.result).any(|ty| {
+        let info = types.type_info(current, &ty);
+        info.has_own_handle || info.has_borrow_handle
+    }) {
+        return Err(format!(
+            "{legacy}: blocking service handles require an explicit adapter"
+        ));
+    }
+    let args = (1..source.params.len())
+        .map(|i| format_ident!("arg_{i}"))
+        .collect::<Vec<_>>();
+    let types = source
+        .params
+        .iter()
+        .skip(1)
+        .map(|p| types::wire(old, p.ty, &route.layout, definitions))
+        .collect::<Result<Vec<_>, _>>()?;
+    let values = args.iter().map(|a| quote!(#a)).collect::<Vec<_>>();
+    let mut mapped = bindings.arguments(route, &values)?.into_iter();
     let mut inputs = Vec::new();
-    for (index, param) in op.params.iter().enumerate() {
-        match param {
-            Parameter::Context { .. } => inputs.push(quote!(&snapshot.context())),
-            Parameter::Guest(_, Value::Resource { .. }) => {
-                return Err(format!(
-                    "{legacy}: resource arguments require explicit ownership handling"
-                ));
-            }
-            Parameter::Guest(_, ty) => {
-                let arg = format_ident!("arg_{index}");
-                types.push(ty.rust(&module));
-                inputs.push(ty.convert(quote!(#arg)));
-                args.push(arg);
-            }
-        }
+    for param in &op.params {
+        inputs.push(match param {
+            Parameter::Context { .. } => quote!(&snapshot.context()),
+            Parameter::Guest(_, ty) => ty.convert(mapped.next().ok_or("missing service argument")?),
+        });
+    }
+    if mapped.next().is_some() {
+        return Err(format!("{legacy}: unexpected service argument"));
     }
     let params = quote!((handle,#(#args,)*):(Resource<#handle>,#(#types,)*));
     let registration = if op.execution == Execution::Blocking {
@@ -380,17 +388,16 @@ fn typed_method(
     f: &wit_parser::Function,
     handle: &syn::Ident,
     target: TokenStream,
-    legacy: &str,
-    custom: Option<(&Layout, &mut Definitions)>,
+    route: &Route,
+    bindings: &super::RustBindings,
+    defs: &mut Definitions,
 ) -> Result<TokenStream, String> {
     let mut args = Vec::new();
     let mut types = Vec::new();
     let mut cleanup = TokenStream::new();
-    let skip = usize::from(custom.is_some());
-    let current = Layout::default();
-    let mut empty = Definitions::new();
-    let (layout, defs) = custom.unwrap_or((&current, &mut empty));
-    for (index, param) in f.params.iter().skip(skip).enumerate() {
+    let (_, legacy) = route.source.rsplit_once('/').ok_or("missing source")?;
+    let layout = &route.layout;
+    for (index, param) in f.params.iter().skip(1).enumerate() {
         let arg = format_ident!("arg_{index}");
         types.push(types::wire(resolve, param.ty, layout, defs)?);
         cleanup.extend(discard(resolve, param.ty, quote!(#arg), layout, defs)?);
@@ -417,6 +424,12 @@ fn typed_method(
         quote!(())
     };
     let params = quote!((handle,#(#args,)*):(Resource<#handle>,#(#types,)*));
+    let inputs = args.iter().map(|arg| quote!(#arg)).collect::<Vec<_>>();
+    let args = if route.adapter.is_some() || !route.resources.is_empty() {
+        inputs
+    } else {
+        bindings.arguments(route, &inputs)?
+    };
     let map = f.result.is_some().then(|| quote!(.map(single)));
     Ok(if f.kind.is_async() {
         quote! {

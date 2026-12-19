@@ -1276,3 +1276,109 @@ fn direct_adapter_keeps_the_original_service_receiver_on_ownership_change() -> R
     assert!(routes[0].resources.is_empty());
     Ok(())
 }
+
+#[test]
+fn service_keeps_defaults_from_an_earlier_method() -> Result<(), String> {
+    let old = contract(
+        2,
+        "interface hub { resource meter { read: func() -> u32; } resource root { acquire: func() -> meter; } } world plugin { import hub; }",
+    )?;
+    let mid = contract(
+        3,
+        "interface hub { resource meter { read: func(verbose: bool) -> u32; } resource root { acquire: func() -> meter; } } world plugin { import hub; }",
+    )?;
+    let current = contract(
+        4,
+        "interface hub { resource root; } interface metrics { read: func(verbose: bool) -> u32; } world plugin { import hub; import metrics; }",
+    )?;
+    let mut first = Rules::default();
+    first.defaults.insert(
+        "fixture:api/hub/[method]meter.read/verbose".into(),
+        json!(false),
+    );
+    let mut second = Rules::default();
+    second.services.insert(
+        "fixture:api/hub/type:meter".into(),
+        Service {
+            to: "fixture:api/metrics".into(),
+            getter: Some("fixture:api/hub/[method]root.acquire".into()),
+            legacy_marker: None,
+            suspend: false,
+        },
+    );
+    let routes = plan(&[&old, &mid, &current], &[first, second])?;
+    assert_eq!(routes[0].args, [Argument::Default(json!(false))]);
+    let module = crate::api::discover("metrics", "#[api] pub fn read(verbose:bool)->u32 {0}")?;
+    let code = legacy::emit(
+        &old,
+        &current,
+        &[module],
+        &routes,
+        &RustBindings::default(),
+        &mut Default::default(),
+    )?
+    .to_string();
+    assert!(code.contains("read (state , false"), "{code}");
+    Ok(())
+}
+
+#[test]
+fn removed_import_registers_its_historical_operations() -> Result<(), String> {
+    let mut old = Resolve::default();
+    let mut current = Resolve::default();
+    old.push_str("old.wit","package pumpkin:plugin@0.2.0; interface probe { read: func() -> u32; } world plugin { import probe; }").map_err(|e|e.to_string())?;
+    current.push_str("new.wit","package pumpkin:plugin@0.3.0; interface metrics { read: func() -> u32; } world plugin { import metrics; }").map_err(|e|e.to_string())?;
+    let mut rules = Rules::default();
+    rules.renames.insert(
+        "pumpkin:plugin/probe/read".into(),
+        "pumpkin:plugin/metrics/read".into(),
+    );
+    let routes = plan(&[&old, &current], &[rules])?;
+    let output = tracks::imports(
+        &old,
+        &current,
+        &routes,
+        &RustBindings::default(),
+        &mut Default::default(),
+    )?;
+    assert!(output.to_string().contains("pumpkin:plugin/probe@0.2.0"));
+    Ok(())
+}
+
+#[test]
+fn blocking_service_rejects_nested_handle_transfers() -> Result<(), String> {
+    let old = contract(
+        2,
+        "interface hub { resource item; resource meter { read: func() -> list<item>; } resource root { acquire: func() -> meter; } } world plugin { import hub; }",
+    )?;
+    let current = contract(
+        3,
+        "interface hub { resource item; resource root; } interface metrics { use hub.{item}; read: async func() -> list<item>; } world plugin { import hub; import metrics; }",
+    )?;
+    let mut rules = Rules::default();
+    rules.services.insert(
+        "fixture:api/hub/type:meter".into(),
+        Service {
+            to: "fixture:api/metrics".into(),
+            getter: Some("fixture:api/hub/[method]root.acquire".into()),
+            legacy_marker: None,
+            suspend: true,
+        },
+    );
+    let routes = plan(&[&old, &current], &[rules])?;
+    let module = crate::api::discover(
+        "metrics",
+        r#"#[api(resource="hub")] pub type Item = crate::Item; #[api(blocking)] pub fn read()->Vec<Item> {vec![]}"#,
+    )?;
+    let error = legacy::emit(
+        &old,
+        &current,
+        &[module],
+        &routes,
+        &RustBindings::default(),
+        &mut Default::default(),
+    )
+    .unwrap_err();
+    assert!(error.contains("explicit adapter"), "{error}");
+    Ok(())
+}

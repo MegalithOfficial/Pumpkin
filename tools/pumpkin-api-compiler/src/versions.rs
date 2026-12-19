@@ -131,7 +131,6 @@ fn generate(
     modules: &[crate::api::Interface],
 ) -> Result<(proc_macro2::TokenStream, proc_macro2::TokenStream)> {
     use quote::quote;
-    let bindings = &layout.bindings;
     let (active, previous) = tracks.split_last().ok_or("missing active world")?;
     let history = previous
         .iter()
@@ -167,6 +166,7 @@ fn generate(
                 .retain(|v, _| !tracks[..i].iter().any(|t| &t.label == v));
         }
         let mut routes = compat::plan(&worlds[i..], &rules)?;
+        let bindings = &layout.bindings.resolve(current, &routes)?;
         let adapted = routes
             .iter()
             .filter_map(|route| {
@@ -472,8 +472,11 @@ impl Layout {
             match compat::plan_checked(&refs[start..], &rules[start..], audit) {
                 Ok(routes) => {
                     if check_bindings {
+                        let bindings = self
+                            .bindings
+                            .resolve(refs.last().ok_or("missing active contract")?, &routes)?;
                         for route in &routes {
-                            if let Err(error) = self.bindings.check_migration(route) {
+                            if let Err(error) = bindings.check_migration(route) {
                                 issues.insert(error);
                             }
                         }

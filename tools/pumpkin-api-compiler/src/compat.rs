@@ -476,15 +476,27 @@ fn compose(
         || hop.discard_status
         || !hop.inputs.is_empty()
         || hop.output.is_some();
-    if incoming && hop.receiver.is_some()
-        || outgoing && route.receiver.is_some() && !direct.contains_key(&route.source)
+    let changing_receiver = hop.receiver.is_some()
+        && (incoming
+            || route.adapter.is_some()
+            || (hop.adapter.is_some()
+                && route
+                    .args
+                    .iter()
+                    .any(|arg| !matches!(arg, Argument::Input(_)))));
+    if (changing_receiver || outgoing && route.receiver.is_some())
+        && !direct.contains_key(&route.source)
     {
         return Err(format!(
             "{}: cannot compose a resource receiver migration with changed value types. An existing service receiver requires rules.direct",
             route.source
         ));
     }
-    if (incoming || outgoing) && direct.contains_key(&route.source) {
+    if (incoming || outgoing || changing_receiver) && direct.contains_key(&route.source) {
+        if let Some(receiver) = &hop.receiver {
+            route.receiver = Some(receiver.clone());
+            route.args.remove(0);
+        }
         route.adapter = direct.remove(&route.source).cloned();
         route.inputs.clear();
         route.resources.clear();
@@ -546,18 +558,22 @@ fn compose(
         .position(|a| !matches!(a, Argument::Input(_)))
         .unwrap_or(hop.args.len());
     if let Some(receiver) = &hop.receiver {
-        if route.source != hop.source
-            || route.receiver.is_some()
-            || route.adapter.is_some()
-            || !route.enum_params.is_empty()
+        if route.receiver.is_some()
+            || route.args.first() != Some(&Argument::Input(0))
             || route.args.len() != hop.args.len() + 1
+            || route.adapter.is_some()
+            || (hop.adapter.is_some() && route.args[1..] != hop.args)
         {
             return Err(format!(
-                "{}: cannot compose a change to resource identity",
-                hop.source
+                "{}: cannot compose service receiver through {}. Supply rules.direct for the original version and operation",
+                route.source, hop.source
             ));
         }
-        route.args.clone_from(&hop.args);
+        route.args.remove(0);
+        route.enum_params = std::mem::take(&mut route.enum_params)
+            .into_iter()
+            .map(|(i, name)| (i - 1, name))
+            .collect();
         route.receiver = Some(receiver.clone());
         route.adapter.clone_from(&hop.adapter);
     } else if (route.adapter.is_some() || route.receiver.is_some())
@@ -593,9 +609,15 @@ fn adjacent(
             && new.declarations.get(path) != Some(binding)
             && !(path.contains("/import/")
                 && !new.declarations.contains_key(path)
-                && rules.services.iter().any(|(key, service)| {
+                && (rules.services.iter().any(|(key, service)| {
                     service.legacy_marker.is_some() && old.declarations.get(key) == Some(binding)
-                }))
+                }) || binding.split_once(' ').is_some_and(|(owner, _)| {
+                    !new.declarations.contains_key(owner)
+                        && old.operations.keys().any(|key| {
+                            key.rsplit_once('/')
+                                .is_some_and(|(module, _)| module == owner)
+                        })
+                })))
         {
             issues.insert(format!(
                 "{path} requires an explicit world or package adapter"
