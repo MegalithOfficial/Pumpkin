@@ -82,6 +82,7 @@ RUST_CI_IGNORED_FILES = {
 WIT_ROOT = Path("crates/pumpkin-plugin-wit")
 # Crates that generate Rust bindings from the WIT files; their dependents follow from the closure.
 WIT_CONSUMER_PACKAGES = {
+    "pumpkin-api-compiler",
     "pumpkin-plugin-api",
     "pumpkin-wasm-host",
 }
@@ -132,6 +133,11 @@ def package_graph(
             dependency_name = package_by_root.get(Path(dependency_path).resolve())
             if dependency_name is not None:
                 reverse_dependencies[dependency_name].add(dependent)
+
+    # The compiler parses host declarations, core events and external types
+    # reached through the host's workspace dependencies. The SDK ships its output.
+    reverse_dependencies["pumpkin-plugin-host"].add("pumpkin-api-compiler")
+    reverse_dependencies["pumpkin-api-compiler"].add("pumpkin-plugin-api")
 
     relative_roots = {
         root.relative_to(workspace_root): name for root, name in package_by_root.items()
@@ -244,7 +250,7 @@ def plan(args: argparse.Namespace) -> None:
         selected, run_full, reason = select_packages(
             changed, package_roots, reverse_dependencies
         )
-        should_check_wit = has_wit_changes(changed)
+        should_check_wit = has_wit_changes(changed) or "pumpkin-api-compiler" in selected
     else:
         selected = all_packages
         run_full = True
