@@ -1587,6 +1587,63 @@ pub(super) fn player_set_tab_list_latency(
     Ok(())
 }
 
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_clear_display_name(
+    state: &PluginHostState,
+    player: Resource<Player>,
+) -> wasmtime::Result<()> {
+    pumpkin_plugin_host::players::set_display_name(state.get(&player)?, None);
+    Ok(())
+}
+
+// 0.2 changed only the ability flag and preserved accumulated fall distance.
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_set_flying(
+    state: &PluginHostState,
+    player: Resource<Player>,
+    flying: bool,
+) -> wasmtime::Result<()> {
+    let player = state.get(&player)?;
+    player.abilities.lock_ignore_poison().flying = flying;
+    player.send_abilities_update();
+    Ok(())
+}
+
+// The released setters changed the bar and point count independently.
+pub(super) async fn player_set_experience_progress(
+    accessor: Store<'_>,
+    player: Resource<Player>,
+    progress: f32,
+) -> wasmtime::Result<()> {
+    use pumpkin_plugin_host::players::{experience_level, experience_points};
+    let player = accessor.get_res(&player)?;
+    run_blocking(accessor, move || {
+        player.set_experience(
+            experience_level(&player),
+            progress,
+            experience_points(&player),
+        );
+    })
+    .await
+}
+
+pub(super) async fn player_set_experience_points(
+    accessor: Store<'_>,
+    player: Resource<Player>,
+    points: i32,
+) -> wasmtime::Result<()> {
+    use pumpkin_plugin_host::players::{experience_level, experience_progress};
+    let player = accessor.get_res(&player)?;
+    run_blocking(accessor, move || {
+        player.set_experience(
+            experience_level(&player),
+            experience_progress(&player),
+            points,
+        );
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -156,4 +156,71 @@ interface players {
 
     /// Locks or unlocks player movement.
     set-movement-locked: func(player: borrow<player>, locked: bool);
+
+    /// Returns the current food level in hunger points.
+    food-level: func(player: borrow<player>) -> u8;
+
+    /// Requests a food level change. Event handlers can cancel or adjust the request.
+    set-food-level: async func(player: borrow<player>, food-level: u8);
+
+    /// Returns the saturation available before food starts decreasing.
+    saturation: func(player: borrow<player>) -> f32;
+
+    /// Sets saturation and synchronizes the hunger display.
+    set-saturation: func(player: borrow<player>, saturation: f32);
+
+    /// Returns the exhaustion accumulated since the last hunger adjustment.
+    exhaustion: func(player: borrow<player>) -> f32;
+
+    /// Sets accumulated exhaustion.
+    set-exhaustion: func(player: borrow<player>, exhaustion: f32);
+
+    /// Resends health, food level and saturation to the client.
+    sync-health: func(player: borrow<player>);
+
+    /// Plays a damage animation without applying damage.
+    send-hurt-animation: func(player: borrow<player>, yaw: f32);
+
+    /// Returns the player's experience level.
+    experience-level: func(player: borrow<player>) -> s32;
+
+    /// Returns the filled fraction of the current level's experience bar.
+    experience-progress: func(player: borrow<player>) -> f32;
+
+    /// Returns points earned within the current level.
+    experience-points: func(player: borrow<player>) -> s32;
+
+    /// Returns the full cost of the current level, including points already earned.
+    points-per-level: func(player: borrow<player>) -> s32;
+
+    /// Changes the level while retaining fractional progress.
+    set-experience-level: async func(player: borrow<player>, level: s32);
+
+    /// Changes points within the current level and updates the bar.
+    /// An unchanged point count succeeds without adjusting the bar. Other out-of-range values fail.
+    set-experience-points: async func(player: borrow<player>, points: s32) -> bool;
+
+    /// Adds or subtracts levels, resetting progress if the result would be negative.
+    add-experience-levels: async func(player: borrow<player>, levels: s32);
+
+    /// Adds or subtracts points across level boundaries and fires the experience change event.
+    add-experience-points: async func(player: borrow<player>, points: s32);
+
+    /// Returns whether the player is currently flying.
+    is-flying: func(player: borrow<player>) -> bool;
+
+    /// Changes flight state and clears accumulated fall distance when starting flight.
+    set-flying: func(player: borrow<player>, flying: bool);
+
+    /// Returns the client's socket address, including its port.
+    socket-address: func(player: borrow<player>) -> string;
+
+    /// Returns the client port of the connection.
+    port: func(player: borrow<player>) -> u16;
+
+    /// Wakes the player and ends the current sleep session.
+    wake-up: async func(player: borrow<player>);
+
+    /// Respawns the player using the server's normal respawn path.
+    respawn: async func(player: borrow<player>);
 }

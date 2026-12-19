@@ -14,7 +14,6 @@ interface player {
     use uuid.{uuid};
     use status-effect.{status-effect-type, status-effect-instance};
     use scoreboard.{scoreboard, bedrock-scoreboard};
-    use advancement.{advancement-progress};
     use damage-types.{damage-type};
     use statistics.{statistic-category, custom-statistic};
     use inventory.{inventory, player-inventory};
@@ -915,9 +914,6 @@ interface player {
         /// Resets a temporary fake block change by resending the actual world block at that position.
         reset-block-change: func(pos: block-pos);
 
-        /// Sends a hurt / damage-tilt animation to the player's client (causes screen shake in the given yaw direction).
-        send-hurt-animation: func(yaw: f32);
-
         /// Sends a visual block break stage (0.0 to 1.0) to this player's client.
         /// Values outside 0.0..1.0 clear the block break overlay.
         send-block-damage: func(pos: block-pos, progress: f32);
@@ -971,9 +967,6 @@ interface player {
         teleport: async func (position: position, yaw: option<f32>, pitch: option<f32>, %world: %world);
         /// Teleports the player to another world at a specific position.
         teleport-world: async func (world-ref: %world, position: position, yaw: option<f32>, pitch: option<f32>);
-        /// Forces the player to respawn.
-        respawn: async func ();
-
         /// Opens a GUI for the player.
         open-gui: async func (gui-ref: gui);
         /// Closes the player's currently open container or GUI screen.
@@ -1112,54 +1105,15 @@ interface player {
         get-max-health: func () -> f32;
         /// Sets the player's maximum health.
         set-max-health: func (max-health: f32);
-        /// Returns the player's food level (0-20).
-        get-food-level: func () -> u8;
-        /// Sets the player's food level.
-        set-food-level: async func (food-level: u8);
-        /// Returns the player's food saturation level.
-        get-saturation: func () -> f32;
-        /// Sets the player's food saturation level.
-        set-saturation: func (saturation: f32);
-        /// Returns the player's food exhaustion level.
-        get-exhaustion: func () -> f32;
-        /// Sets the player's food exhaustion level.
-        set-exhaustion: func (exhaustion: f32);
         /// Returns the player's current absorption amount.
         get-absorption: func () -> f32;
         /// Sets the player's current absorption amount.
         set-absorption: func (absorption: f32);
 
-        /// Returns the player's total experience level.
-        get-experience-level:    func() -> s32;
-        /// Returns the player's progress toward the next level (0.0 to 1.0).
-        get-experience-progress: func() -> f32;
-        /// Returns the total experience points the player has.
-        get-experience-points:   func() -> s32;
-        /// Sets the player's total experience level.
-        set-experience-level:    async func(level: s32);
-        /// Sets the player's progress toward the next level.
-        set-experience-progress: async func(progress: f32);
-        /// Sets the player's total experience points.
-        set-experience-points:   async func(points: s32);
-        /// Adds experience levels to the player.
-        add-experience-levels:   async func(levels: s32);
-        /// Adds experience points to the player.
-        add-experience-points:   async func(points: s32);
-        /// Returns the total experience points required to advance from the player's current level to the next level.
-        get-exp-to-level:        func() -> s32;
-
-        /// Returns whether the player is currently flying.
-        is-flying:    func() -> bool;
-        /// Sets whether the player should be flying.
-        set-flying:   func(flying: bool);
-
         /// Returns the player's current abilities.
         get-abilities: func() -> player-abilities;
         /// Updates the player's abilities.
         set-abilities: func(abilities: player-abilities);
-
-        /// Returns the player's IP address.
-        get-ip: func() -> string;
 
         /// Returns the player's current skin textures.
         get-skin: func() -> option<player-skin>;
@@ -1210,39 +1164,6 @@ interface player {
         /// Launches a projectile from the player's eyes in their line of sight.
         launch-projectile: func(%type: projectile-type) -> option<entity>;
 
-        // Advancements
-
-        /// Returns the progress of the specified advancement for this player, if the advancement exists.
-        get-advancement-progress: func(advancement-id: string) -> option<advancement-progress>;
-
-        /// Awards a specific criterion of an advancement to the player.
-        /// Returns true if the criterion was successfully awarded (was not already completed).
-        award-advancement-criterion: async func(advancement-id: string, criterion: string) -> bool;
-
-        /// Revokes a specific criterion of an advancement from the player.
-        /// Returns true if the criterion was successfully revoked (was previously completed).
-        revoke-advancement-criterion: func(advancement-id: string, criterion: string) -> bool;
-
-        /// Awards all criteria of the specified advancement to the player.
-        /// Returns true if any criterion was newly awarded.
-        award-advancement: async func(advancement-id: string) -> bool;
-
-        /// Revokes all criteria of the specified advancement from the player.
-        /// Returns true if any criterion was newly revoked.
-        revoke-advancement: func(advancement-id: string) -> bool;
-
-        /// Checks whether the player has completed the specified advancement.
-        has-advancement: func(advancement-id: string) -> bool;
-
-        /// Returns a list of all advancement IDs completed by this player.
-        get-completed-advancements: func() -> list<string>;
-
-        /// Returns the ID of the currently selected advancement tab for this player, if any.
-        get-selected-advancement-tab: func() -> option<string>;
-
-        /// Sets the selected advancement tab for this player (must be a root advancement ID).
-        set-selected-advancement-tab: func(tab-id: option<string>);
-
         /// Returns a Java-specific player handle, if the player is connected via Java Edition.
         ///
         /// This allows access to Java-exclusive features like sending specific packets
@@ -1255,23 +1176,11 @@ interface player {
         /// or detailed device information.
         as-bedrock: func() -> option<bedrock-player>;
 
-        /// Returns the remote TCP/UDP port of the player's connection.
-        get-port: func() -> u16;
-
-        /// Clears the player's custom display name override.
-        clear-display-name: func();
-
-        /// Sends the current health, food, and saturation state to the player's client.
-        send-health: func();
-
         /// Clears and resets any title displayed on the player's screen.
         reset-title: func();
 
         /// Puts the player to sleep at the specified bed block position.
         sleep: func(pos: block-pos);
-
-        /// Wakes the player up from sleeping.
-        wake-up: async func();
 
         /// Clears the player's custom respawn point.
         clear-respawn-location: func();

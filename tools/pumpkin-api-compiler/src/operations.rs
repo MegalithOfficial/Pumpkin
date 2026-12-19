@@ -429,6 +429,8 @@ fn with_state(execution: Execution, body: TokenStream) -> TokenStream {
     }
 }
 
+// An interface can itself expose `get` or `add`. Qualify state access so Rust
+// cannot resolve a table operation to the generated host trait method.
 fn method(
     op: &Operation,
     module: &syn::Ident,
@@ -450,9 +452,9 @@ fn method(
         params.push(quote!(receiver:Resource<#module::#res>));
         args.push(if mapped.is_some() && op.execution == Execution::Sync {
             if mutable {
-                quote!(self.get_mut(&receiver)?.into())
+                quote!(Self::get_mut(self, &receiver)?.into())
             } else {
-                quote!(self.get(&receiver)?.into())
+                quote!(Self::get(self, &receiver)?.into())
             }
         } else if let Some(owner) = mapped {
             // Clone the shared provider before the future can suspend.
@@ -462,17 +464,17 @@ fn method(
             });
             quote!(&receiver)
         } else if mutable {
-            quote!(self.get_mut(&receiver)?)
+            quote!(Self::get_mut(self, &receiver)?)
         } else {
-            quote!(self.get(&receiver)?)
+            quote!(Self::get(self, &receiver)?)
         });
     }
     for (index, param) in op.params.iter().enumerate() {
         match param {
-            Parameter::Context { snapshot: false } => args.push(quote!(&self.api_context())),
+            Parameter::Context { snapshot: false } => args.push(quote!(&Self::api_context(self))),
             Parameter::Context { snapshot: true } => {
                 let snapshot = if op.execution == Execution::Sync {
-                    quote!(self.api_snapshot())
+                    quote!(Self::api_snapshot(self))
                 } else {
                     quote!(accessor.with(|mut host| host.get().api_snapshot()))
                 };
@@ -537,7 +539,7 @@ fn method(
                     }
                     Value::Option(inner) if matches!(**inner, Value::BorrowedField { .. }) => {
                         if op.execution == Execution::Sync {
-                            quote!(#id.as_ref().map(|handle| self.get(handle)).transpose()?)
+                            quote!(#id.as_ref().map(|handle| Self::get(self, handle)).transpose()?)
                         } else {
                             borrow.extend(quote!(let #id = #id.as_ref().map(|handle| accessor.get_res(handle)).transpose()?;));
                             quote!(#id.as_ref())
@@ -549,13 +551,13 @@ fn method(
                         quote!(&#id)
                     }
                     Value::BorrowedField { .. } | Value::Resource { borrowed: true, .. } => {
-                        quote!(self.get(&#id)?)
+                        quote!(Self::get(self, &#id)?)
                     }
                     Value::Resource {
                         borrowed: false, ..
                     } => {
                         prepare.extend(quote! {
-                            let #id=self.take(#id)?;
+                            let #id=Self::take(self, #id)?;
                         });
                         quote!(#id)
                     }
@@ -586,7 +588,7 @@ fn method(
     let result = match &op.result {
         Value::Result(ok, err) if matches!(**ok, Value::OwnedField { .. }) => {
             let add = if op.execution == Execution::Sync {
-                quote!(self.add(item))
+                quote!(Self::add(self, item))
             } else {
                 quote!(accessor.add_res(item))
             };
@@ -619,11 +621,11 @@ fn method(
             quote!(let value=#value;accessor.add_res(value.0))
         }
         Value::Resource { name, .. } if mapped_resources.contains_key(name) => {
-            quote!(let value=#value;self.add(value.0))
+            quote!(let value=#value;Self::add(self, value.0))
         }
         Value::Option(inner) if matches!(inner.as_ref(), Value::Resource { name, .. } if mapped_resources.contains_key(name)) =>
         {
-            quote!(let value=#value;value.map(|item|self.add(item.0)).transpose())
+            quote!(let value=#value;value.map(|item|Self::add(self, item.0)).transpose())
         }
         Value::List(inner) if matches!(**inner, Value::Mapped { .. }) => {
             // The mapper owns rollback if a later element fails to allocate.
@@ -639,14 +641,14 @@ fn method(
         Value::Option(inner) if matches!(**inner, Value::Mapped { .. } | Value::OwnedRecord(_)) => {
             let ty = inner.rust(module);
             if op.execution == Execution::Sync {
-                quote! {let value=#value; self.map_optional(value, #ty::from_host)}
+                quote! {let value=#value; Self::map_optional(self, value, #ty::from_host)}
             } else {
                 quote! {let value=#value; value.map(|item|accessor.with(|mut host| #ty::from_host(host.get(),item))).transpose()}
             }
         }
-        Value::Resource { .. } => quote! {let value=#value; self.add(value)},
+        Value::Resource { .. } => quote! {let value=#value; Self::add(self, value)},
         Value::Option(inner) if matches!(**inner, Value::Resource { .. }) => {
-            quote! {let value=#value; value.map(|item|self.add(item)).transpose()}
+            quote! {let value=#value; value.map(|item|Self::add(self, item)).transpose()}
         }
         other => match other.transformed(value) {
             Some(output) => quote!(Ok(#output)),
@@ -700,7 +702,7 @@ pub fn host(api: &Interface) -> Result<TokenStream, String> {
             if mapped.is_none() {
                 code.extend(quote!(impl FromResource for #module::#id {type Internal=#owner;}));
             }
-            direct.extend(quote!(fn drop(&mut self,rep:Resource<#module::#id>)->wasmtime::Result<()>{self.drop(rep)}));
+            direct.extend(quote!(fn drop(&mut self,rep:Resource<#module::#id>)->wasmtime::Result<()>{Self::drop(self, rep)}));
         }
         code.extend(quote! {impl #module::#sync for PluginHostState {#direct}});
         if !deferred.is_empty() {

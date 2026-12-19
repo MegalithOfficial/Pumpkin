@@ -158,7 +158,11 @@
       "pumpkin:plugin/player/[method]player.can-see-player": "player_can_see",
       "pumpkin:plugin/player/[method]player.set-item-cooldown": "player_set_item_cooldown",
       "pumpkin:plugin/player/[method]player.has-item-cooldown": "player_has_item_cooldown",
-      "pumpkin:plugin/player/[method]player.set-tab-list-latency": "player_set_tab_list_latency"
+      "pumpkin:plugin/player/[method]player.set-tab-list-latency": "player_set_tab_list_latency",
+      "pumpkin:plugin/player/[method]player.set-experience-progress": "player_set_experience_progress",
+      "pumpkin:plugin/player/[method]player.set-experience-points": "player_set_experience_points",
+      "pumpkin:plugin/player/[method]player.set-flying": "player_set_flying",
+      "pumpkin:plugin/player/[method]player.clear-display-name": "player_clear_display_name"
     },
     "renames": {
       "pumpkin:plugin/world/[method]chunk-buffer.get-x": "pumpkin:plugin/world/[method]chunk-buffer.x",
@@ -463,7 +467,36 @@
       "pumpkin:plugin/player/[method]player.is-sleeping-ignored": "pumpkin:plugin/players/is-sleeping-ignored",
       "pumpkin:plugin/player/[method]player.set-sleeping-ignored": "pumpkin:plugin/players/set-sleeping-ignored",
       "pumpkin:plugin/player/[method]player.is-movement-locked": "pumpkin:plugin/players/is-movement-locked",
-      "pumpkin:plugin/player/[method]player.set-movement-locked": "pumpkin:plugin/players/set-movement-locked"
+      "pumpkin:plugin/player/[method]player.set-movement-locked": "pumpkin:plugin/players/set-movement-locked",
+      "pumpkin:plugin/player/[method]player.get-advancement-progress": "pumpkin:plugin/advancement/progress",
+      "pumpkin:plugin/player/[method]player.award-advancement-criterion": "pumpkin:plugin/advancement/award-criterion",
+      "pumpkin:plugin/player/[method]player.revoke-advancement-criterion": "pumpkin:plugin/advancement/revoke-criterion",
+      "pumpkin:plugin/player/[method]player.award-advancement": "pumpkin:plugin/advancement/award",
+      "pumpkin:plugin/player/[method]player.revoke-advancement": "pumpkin:plugin/advancement/revoke",
+      "pumpkin:plugin/player/[method]player.has-advancement": "pumpkin:plugin/advancement/is-complete",
+      "pumpkin:plugin/player/[method]player.get-completed-advancements": "pumpkin:plugin/advancement/completed-ids",
+      "pumpkin:plugin/player/[method]player.get-selected-advancement-tab": "pumpkin:plugin/advancement/selected-tab",
+      "pumpkin:plugin/player/[method]player.set-selected-advancement-tab": "pumpkin:plugin/advancement/set-selected-tab",
+      "pumpkin:plugin/player/[method]player.get-food-level": "pumpkin:plugin/players/food-level",
+      "pumpkin:plugin/player/[method]player.set-food-level": "pumpkin:plugin/players/set-food-level",
+      "pumpkin:plugin/player/[method]player.get-saturation": "pumpkin:plugin/players/saturation",
+      "pumpkin:plugin/player/[method]player.set-saturation": "pumpkin:plugin/players/set-saturation",
+      "pumpkin:plugin/player/[method]player.get-exhaustion": "pumpkin:plugin/players/exhaustion",
+      "pumpkin:plugin/player/[method]player.set-exhaustion": "pumpkin:plugin/players/set-exhaustion",
+      "pumpkin:plugin/player/[method]player.get-experience-level": "pumpkin:plugin/players/experience-level",
+      "pumpkin:plugin/player/[method]player.get-experience-progress": "pumpkin:plugin/players/experience-progress",
+      "pumpkin:plugin/player/[method]player.get-experience-points": "pumpkin:plugin/players/experience-points",
+      "pumpkin:plugin/player/[method]player.get-exp-to-level": "pumpkin:plugin/players/points-per-level",
+      "pumpkin:plugin/player/[method]player.set-experience-level": "pumpkin:plugin/players/set-experience-level",
+      "pumpkin:plugin/player/[method]player.add-experience-points": "pumpkin:plugin/players/add-experience-points",
+      "pumpkin:plugin/player/[method]player.add-experience-levels": "pumpkin:plugin/players/add-experience-levels",
+      "pumpkin:plugin/player/[method]player.is-flying": "pumpkin:plugin/players/is-flying",
+      "pumpkin:plugin/player/[method]player.get-ip": "pumpkin:plugin/players/socket-address",
+      "pumpkin:plugin/player/[method]player.get-port": "pumpkin:plugin/players/port",
+      "pumpkin:plugin/player/[method]player.send-health": "pumpkin:plugin/players/sync-health",
+      "pumpkin:plugin/player/[method]player.wake-up": "pumpkin:plugin/players/wake-up",
+      "pumpkin:plugin/player/[method]player.respawn": "pumpkin:plugin/players/respawn",
+      "pumpkin:plugin/player/[method]player.send-hurt-animation": "pumpkin:plugin/players/send-hurt-animation"
     }
   }
 }

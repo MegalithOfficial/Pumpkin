@@ -30,13 +30,7 @@ use crate::{
 };
 use pumpkin_core::plugin::api::gui::PluginScreenHandler;
 use pumpkin_core::{
-    entity::{
-        EntityBase,
-        player::{
-            TitleMode,
-            advancement::{AdvancementAward, PlayerAdvancement},
-        },
-    },
+    entity::{EntityBase, player::TitleMode},
     net::DisconnectReason,
 };
 use pumpkin_inventory::player::player_inventory::PlayerInventory;
@@ -1380,12 +1374,6 @@ impl pumpkin::plugin::player::HostPlayer for PluginHostState {
         Ok(())
     }
 
-    fn send_hurt_animation(&mut self, player: Resource<Player>, yaw: f32) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        player.send_hurt_animation(yaw);
-        Ok(())
-    }
-
     fn send_block_damage(
         &mut self,
         player: Resource<Player>,
@@ -2051,41 +2039,6 @@ impl pumpkin::plugin::player::HostPlayer for PluginHostState {
         Ok(())
     }
 
-    fn get_food_level(&mut self, player: Resource<Player>) -> wasmtime::Result<u8> {
-        let player = self.get(&player)?;
-        Ok(player.hunger_manager.level.load())
-    }
-
-    fn get_saturation(&mut self, player: Resource<Player>) -> wasmtime::Result<f32> {
-        let player = self.get(&player)?;
-        Ok(player.hunger_manager.saturation.load())
-    }
-
-    fn set_saturation(
-        &mut self,
-        player: Resource<Player>,
-        saturation: f32,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        player.set_saturation(saturation);
-        Ok(())
-    }
-
-    fn get_exhaustion(&mut self, player: Resource<Player>) -> wasmtime::Result<f32> {
-        let player = self.get(&player)?;
-        Ok(player.get_exhaustion())
-    }
-
-    fn set_exhaustion(
-        &mut self,
-        player: Resource<Player>,
-        exhaustion: f32,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        player.set_exhaustion(exhaustion);
-        Ok(())
-    }
-
     fn get_absorption(&mut self, player: Resource<Player>) -> wasmtime::Result<f32> {
         let player = self.get(&player)?;
         Ok(player.get_absorption())
@@ -2098,42 +2051,6 @@ impl pumpkin::plugin::player::HostPlayer for PluginHostState {
     ) -> wasmtime::Result<()> {
         let player = self.get(&player)?;
         player.set_absorption(absorption);
-        Ok(())
-    }
-
-    fn get_experience_level(&mut self, player: Resource<Player>) -> wasmtime::Result<i32> {
-        let player = self.get(&player)?;
-        Ok(player.experience_level.load(Ordering::Relaxed))
-    }
-
-    fn get_experience_progress(&mut self, player: Resource<Player>) -> wasmtime::Result<f32> {
-        let player = self.get(&player)?;
-        Ok(player.experience_progress.load())
-    }
-
-    fn get_experience_points(&mut self, player: Resource<Player>) -> wasmtime::Result<i32> {
-        let player = self.get(&player)?;
-        Ok(player.experience_points.load(Ordering::Relaxed))
-    }
-
-    fn get_exp_to_level(&mut self, player: Resource<Player>) -> wasmtime::Result<i32> {
-        let player = self.get(&player)?;
-        let level = player.experience_level.load(Ordering::Relaxed);
-        Ok(pumpkin_util::math::experience::points_in_level(level))
-    }
-
-    fn is_flying(&mut self, player: Resource<Player>) -> wasmtime::Result<bool> {
-        let player = self.get(&player)?;
-        Ok(player.is_flying())
-    }
-
-    fn set_flying(&mut self, player: Resource<Player>, flying: bool) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        {
-            let mut abilities = player.abilities.lock_ignore_poison();
-            abilities.flying = flying;
-        };
-        player.send_abilities_update();
         Ok(())
     }
 
@@ -2172,11 +2089,6 @@ impl pumpkin::plugin::player::HostPlayer for PluginHostState {
         };
         player.send_abilities_update();
         Ok(())
-    }
-
-    fn get_ip(&mut self, player: Resource<Player>) -> wasmtime::Result<String> {
-        let player = self.get(&player)?;
-        Ok(player.get_ip())
     }
 
     fn get_skin(&mut self, player: Resource<Player>) -> wasmtime::Result<Option<PlayerSkin>> {
@@ -2275,144 +2187,6 @@ impl pumpkin::plugin::player::HostPlayer for PluginHostState {
         Ok(())
     }
 
-    fn get_advancement_progress(
-        &mut self,
-        player: Resource<Player>,
-        advancement_id: String,
-    ) -> wasmtime::Result<Option<pumpkin::plugin::advancement::AdvancementProgress>> {
-        let player = self.get(&player)?;
-        let Some(advancement) = pumpkin_plugin_host::advancement::get(&advancement_id) else {
-            return Ok(None);
-        };
-        let guard = player.advancements.lock_ignore_poison();
-        let progress = guard.progress.map.get(advancement).map_or_else(
-            || pumpkin::plugin::advancement::AdvancementProgress {
-                advancement_id: advancement.id.to_string(),
-                done: false,
-                awarded_criteria: Vec::new(),
-                remaining_criteria: advancement
-                    .criteria
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect(),
-            },
-            |progress| pumpkin::plugin::advancement::AdvancementProgress {
-                advancement_id: advancement.id.to_string(),
-                done: progress.is_done(),
-                awarded_criteria: progress
-                    .get_completed_criteria()
-                    .map(|s| s.to_string())
-                    .collect(),
-                remaining_criteria: progress
-                    .get_remaining_criteria()
-                    .map(|s| s.to_string())
-                    .collect(),
-            },
-        );
-        Ok(Some(progress))
-    }
-
-    fn revoke_advancement_criterion(
-        &mut self,
-        player: Resource<Player>,
-        advancement_id: String,
-        criterion: String,
-    ) -> wasmtime::Result<bool> {
-        let player = self.get(&player)?;
-        let Some(advancement) = pumpkin_plugin_host::advancement::get(&advancement_id) else {
-            return Ok(false);
-        };
-        let mut guard = player.advancements.lock_ignore_poison();
-        let revoked = guard.revoke(advancement, &criterion);
-        if revoked {
-            guard.flush_dirty(player, true);
-        }
-        Ok(revoked)
-    }
-
-    fn revoke_advancement(
-        &mut self,
-        player: Resource<Player>,
-        advancement_id: String,
-    ) -> wasmtime::Result<bool> {
-        let player = self.get(&player)?;
-        let Some(advancement) = pumpkin_plugin_host::advancement::get(&advancement_id) else {
-            return Ok(false);
-        };
-        let mut guard = player.advancements.lock_ignore_poison();
-        let progress = guard.progress.get_mut_or_start_progress(advancement);
-        if !progress.has_progress() {
-            return Ok(false);
-        }
-        let completed: Vec<Arc<str>> = progress.get_completed_criteria().collect();
-        let mut any_revoked = false;
-        for criterion in completed {
-            if guard.revoke(advancement, &criterion) {
-                any_revoked = true;
-            }
-        }
-        if any_revoked {
-            guard.flush_dirty(player, true);
-        }
-        Ok(any_revoked)
-    }
-
-    fn has_advancement(
-        &mut self,
-        player: Resource<Player>,
-        advancement_id: String,
-    ) -> wasmtime::Result<bool> {
-        let player = self.get(&player)?;
-        let Some(advancement) = pumpkin_plugin_host::advancement::get(&advancement_id) else {
-            return Ok(false);
-        };
-        let guard = player.advancements.lock_ignore_poison();
-        let done =
-            guard.progress.map.get(advancement).is_some_and(
-                pumpkin_core::entity::player::advancement::AdvancementProgress::is_done,
-            );
-        Ok(done)
-    }
-
-    fn get_completed_advancements(
-        &mut self,
-        player: Resource<Player>,
-    ) -> wasmtime::Result<Vec<String>> {
-        let player = self.get(&player)?;
-        let guard = player.advancements.lock_ignore_poison();
-        let list = guard
-            .progress
-            .map
-            .iter()
-            .filter(|(_, p)| p.is_done())
-            .map(|(adv, _)| adv.id.to_string())
-            .collect();
-        Ok(list)
-    }
-
-    fn get_selected_advancement_tab(
-        &mut self,
-        player: Resource<Player>,
-    ) -> wasmtime::Result<Option<String>> {
-        let player = self.get(&player)?;
-        let guard = player.advancements.lock_ignore_poison();
-        Ok(guard.last_selected_tab.map(|adv| adv.id.to_string()))
-    }
-
-    fn set_selected_advancement_tab(
-        &mut self,
-        player: Resource<Player>,
-        tab_id: Option<String>,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        let target_adv = tab_id
-            .as_deref()
-            .and_then(pumpkin_plugin_host::advancement::get);
-        let mut guard = player.advancements.lock_ignore_poison();
-        guard.set_selected_tab(target_adv);
-        Ok(())
-    }
-
     fn as_java(
         &mut self,
         player: Resource<Player>,
@@ -2457,23 +2231,6 @@ impl pumpkin::plugin::player::HostPlayer for PluginHostState {
         let internal_pos = pumpkin_util::math::position::BlockPos::new(pos.x, pos.y, pos.z);
         let block = player.world().get_block(&internal_pos);
         Ok(player.get_mining_speed(block))
-    }
-
-    fn get_port(&mut self, player: Resource<Player>) -> wasmtime::Result<u16> {
-        let player = self.get(&player)?;
-        Ok(player.client.address().port())
-    }
-
-    fn clear_display_name(&mut self, player: Resource<Player>) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        player.set_display_name(None);
-        Ok(())
-    }
-
-    fn send_health(&mut self, player: Resource<Player>) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        player.send_health();
-        Ok(())
     }
 
     fn reset_title(&mut self, player: Resource<Player>) -> wasmtime::Result<()> {
@@ -2682,14 +2439,6 @@ impl pumpkin::plugin::player::HostPlayer for PluginHostState {
 }
 
 impl pumpkin::plugin::player::HostPlayerWithStore<PluginHostState> for HasSelf<PluginHostState> {
-    async fn wake_up(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<Player>,
-    ) -> wasmtime::Result<()> {
-        let player = accessor.get_res(&player)?;
-        run_blocking(accessor, move || player.wake_up()).await
-    }
-
     async fn set_respawn_location_full(
         accessor: &Accessor<PluginHostState, Self>,
         player: Resource<Player>,
@@ -3186,16 +2935,6 @@ impl pumpkin::plugin::player::HostPlayerWithStore<PluginHostState> for HasSelf<P
         .await
     }
 
-    async fn respawn(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<Player>,
-    ) -> wasmtime::Result<()> {
-        let player = accessor.get_res(&player)?;
-        let runtime = tokio::runtime::Handle::current();
-
-        run_blocking(accessor, move || runtime.block_on(player.respawn())).await
-    }
-
     async fn open_gui(
         accessor: &Accessor<PluginHostState, Self>,
         player: Resource<Player>,
@@ -3354,142 +3093,6 @@ impl pumpkin::plugin::player::HostPlayerWithStore<PluginHostState> for HasSelf<P
                 kick_matching_players,
                 log_to_console,
             );
-        })
-        .await
-    }
-
-    async fn set_food_level(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<Player>,
-        level: u8,
-    ) -> wasmtime::Result<()> {
-        let player = accessor.get_res(&player)?;
-
-        run_blocking(accessor, move || player.set_food_level(level)).await
-    }
-
-    async fn set_experience_level(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<Player>,
-        level: i32,
-    ) -> wasmtime::Result<()> {
-        let player = accessor.get_res(&player)?;
-
-        run_blocking(accessor, move || player.set_experience_level(level, true)).await
-    }
-
-    async fn set_experience_progress(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<Player>,
-        progress: f32,
-    ) -> wasmtime::Result<()> {
-        let player = accessor.get_res(&player)?;
-
-        run_blocking(accessor, move || {
-            player.set_experience(
-                player.experience_level.load(Ordering::Relaxed),
-                progress,
-                player.experience_points.load(Ordering::Relaxed),
-            );
-        })
-        .await
-    }
-
-    async fn set_experience_points(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<Player>,
-        points: i32,
-    ) -> wasmtime::Result<()> {
-        let player = accessor.get_res(&player)?;
-
-        run_blocking(accessor, move || {
-            player.set_experience(
-                player.experience_level.load(Ordering::Relaxed),
-                player.experience_progress.load(),
-                points,
-            );
-        })
-        .await
-    }
-
-    async fn add_experience_levels(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<Player>,
-        levels: i32,
-    ) -> wasmtime::Result<()> {
-        let player = accessor.get_res(&player)?;
-
-        run_blocking(accessor, move || player.add_experience_levels(levels)).await
-    }
-
-    async fn add_experience_points(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<Player>,
-        points: i32,
-    ) -> wasmtime::Result<()> {
-        let player = accessor.get_res(&player)?;
-
-        run_blocking(accessor, move || player.add_experience_points(points)).await
-    }
-
-    async fn award_advancement_criterion(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<Player>,
-        advancement_id: String,
-        criterion: String,
-    ) -> wasmtime::Result<bool> {
-        let player = accessor.get_res(&player)?;
-        let Some(advancement) = pumpkin_plugin_host::advancement::get(&advancement_id) else {
-            return Ok(false);
-        };
-
-        run_blocking(accessor, move || {
-            let result = {
-                let mut guard = player.advancements.lock_ignore_poison();
-                guard.award(advancement, &criterion)
-            };
-
-            PlayerAdvancement::finish_award(&player, advancement, result);
-            if result.awarded() {
-                let mut guard = player.advancements.lock_ignore_poison();
-                guard.flush_dirty(&player, true);
-            }
-            result.awarded()
-        })
-        .await
-    }
-
-    async fn award_advancement(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<Player>,
-        advancement_id: String,
-    ) -> wasmtime::Result<bool> {
-        let player = accessor.get_res(&player)?;
-        let Some(advancement) = pumpkin_plugin_host::advancement::get(&advancement_id) else {
-            return Ok(false);
-        };
-
-        run_blocking(accessor, move || {
-            let result = {
-                let mut guard = player.advancements.lock_ignore_poison();
-                let progress = guard.progress.get_mut_or_start_progress(advancement);
-                if progress.is_done() {
-                    return false;
-                }
-                let remaining: Vec<Arc<str>> = progress.get_remaining_criteria().collect();
-                let mut result = AdvancementAward::default();
-                for criterion in remaining {
-                    result = result.combine(guard.award(advancement, &criterion));
-                }
-                result
-            };
-
-            PlayerAdvancement::finish_award(&player, advancement, result);
-            if result.awarded() {
-                let mut guard = player.advancements.lock_ignore_poison();
-                guard.flush_dirty(&player, true);
-            }
-            result.awarded()
         })
         .await
     }

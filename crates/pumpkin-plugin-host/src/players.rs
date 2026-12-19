@@ -3,7 +3,7 @@ use crate::server_status::GameMode;
 use crate::{HostContext, HostResult, uuid::Uuid};
 use pumpkin_core::entity::EntityBase;
 use pumpkin_macros::api;
-use std::sync::Arc;
+use std::sync::{Arc, atomic::Ordering};
 
 #[api(resource = "player")]
 pub type Player = Arc<pumpkin_core::entity::player::Player>;
@@ -110,7 +110,7 @@ pub fn locale(player: &Player) -> String {
 #[api]
 #[must_use]
 pub fn ping_ms(player: &Player) -> u32 {
-    player.ping.load(std::sync::atomic::Ordering::Relaxed)
+    player.ping.load(Ordering::Relaxed)
 }
 
 /// Returns the player's current command permission level.
@@ -339,17 +339,13 @@ pub fn is_sleeping(player: &Player) -> bool {
 #[api]
 #[must_use]
 pub fn is_sleeping_ignored(player: &Player) -> bool {
-    player
-        .sleeping_ignored
-        .load(std::sync::atomic::Ordering::Relaxed)
+    player.sleeping_ignored.load(Ordering::Relaxed)
 }
 
 /// Controls whether to count this player toward the sleep requirement.
 #[api]
 pub fn set_sleeping_ignored(player: &Player, ignored: bool) {
-    player
-        .sleeping_ignored
-        .store(ignored, std::sync::atomic::Ordering::Relaxed);
+    player.sleeping_ignored.store(ignored, Ordering::Relaxed);
 }
 
 /// Returns whether the player's movement is locked.
@@ -363,4 +359,148 @@ pub fn is_movement_locked(player: &Player) -> bool {
 #[api]
 pub fn set_movement_locked(player: &Player, locked: bool) {
     player.set_movement_locked(locked);
+}
+
+/// Returns the current food level in hunger points.
+#[api]
+#[must_use]
+pub fn food_level(player: &Player) -> u8 {
+    player.get_food_level()
+}
+
+/// Requests a food level change. Event handlers can cancel or adjust the request.
+#[api(blocking)]
+pub fn set_food_level(player: &Player, food_level: u8) {
+    player.set_food_level(food_level);
+}
+
+/// Returns the saturation available before food starts decreasing.
+#[api]
+#[must_use]
+pub fn saturation(player: &Player) -> f32 {
+    player.get_saturation()
+}
+
+/// Sets saturation and synchronizes the hunger display.
+#[api]
+pub fn set_saturation(player: &Player, saturation: f32) {
+    player.set_saturation(saturation);
+}
+
+/// Returns the exhaustion accumulated since the last hunger adjustment.
+#[api]
+#[must_use]
+pub fn exhaustion(player: &Player) -> f32 {
+    player.get_exhaustion()
+}
+
+/// Sets accumulated exhaustion.
+#[api]
+pub fn set_exhaustion(player: &Player, exhaustion: f32) {
+    player.set_exhaustion(exhaustion);
+}
+
+/// Resends health, food level and saturation to the client.
+#[api]
+pub fn sync_health(player: &Player) {
+    player.send_health();
+}
+
+/// Plays a damage animation without applying damage.
+#[api]
+pub fn send_hurt_animation(player: &Player, yaw: f32) {
+    player.send_hurt_animation(yaw);
+}
+
+/// Returns the player's experience level.
+#[api]
+#[must_use]
+pub fn experience_level(player: &Player) -> i32 {
+    player.experience_level.load(Ordering::Relaxed)
+}
+
+/// Returns the filled fraction of the current level's experience bar.
+#[api]
+#[must_use]
+pub fn experience_progress(player: &Player) -> f32 {
+    player.experience_progress.load()
+}
+
+/// Returns points earned within the current level.
+#[api]
+#[must_use]
+pub fn experience_points(player: &Player) -> i32 {
+    player.experience_points.load(Ordering::Relaxed)
+}
+
+/// Returns the full cost of the current level, including points already earned.
+#[api]
+#[must_use]
+pub fn points_per_level(player: &Player) -> i32 {
+    pumpkin_util::math::experience::points_in_level(experience_level(player))
+}
+
+/// Changes the level while retaining fractional progress.
+#[api(blocking)]
+pub fn set_experience_level(player: &Player, level: i32) {
+    player.set_experience_level(level, true);
+}
+
+/// Changes points within the current level and updates the bar.
+/// An unchanged point count succeeds without adjusting the bar. Other out-of-range values fail.
+#[api(blocking)]
+#[must_use]
+pub fn set_experience_points(player: &Player, points: i32) -> bool {
+    player.set_experience_points(points)
+}
+
+/// Adds or subtracts levels, resetting progress if the result would be negative.
+#[api(blocking)]
+pub fn add_experience_levels(player: &Player, levels: i32) {
+    player.add_experience_levels(levels);
+}
+
+/// Adds or subtracts points across level boundaries and fires the experience change event.
+#[api(blocking)]
+pub fn add_experience_points(player: &Player, points: i32) {
+    player.add_experience_points(points);
+}
+
+/// Returns whether the player is currently flying.
+#[api]
+#[must_use]
+pub fn is_flying(player: &Player) -> bool {
+    player.is_flying()
+}
+
+/// Changes flight state and clears accumulated fall distance when starting flight.
+#[api]
+pub fn set_flying(player: &Player, flying: bool) {
+    player.set_flying(flying);
+}
+
+/// Returns the client's socket address, including its port.
+#[api]
+#[must_use]
+pub fn socket_address(player: &Player) -> String {
+    player.get_ip()
+}
+
+/// Returns the client port of the connection.
+#[api]
+#[must_use]
+pub fn port(player: &Player) -> u16 {
+    player.client.address().port()
+}
+
+/// Wakes the player and ends the current sleep session.
+#[api(blocking)]
+pub fn wake_up(player: &Player) {
+    player.wake_up();
+}
+
+/// Respawns the player using the server's normal respawn path.
+#[api]
+pub async fn respawn(player: &Player) {
+    Box::pin(player.respawn()).await;
 }

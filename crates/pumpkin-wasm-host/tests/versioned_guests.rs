@@ -1047,3 +1047,54 @@ async fn player_visibility_and_clock_are_per_viewer() -> wasmtime::Result<()> {
     assert!(state.resource_table.is_empty());
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn player_progress_survives_across_generated_views() -> wasmtime::Result<()> {
+    use pumpkin_data::dimension::Dimension;
+    use pumpkin_plugin_host::{advancement, players};
+    use pumpkin_util::{GameMode, math::vector3::Vector3};
+    use pumpkin_wasm_host::pumpkin::plugin::{
+        advancement::Host as _, player::Player, players::Host as _,
+    };
+
+    let (_dir, server) = test_server().await?;
+    let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
+    let simulated = server
+        .spawn_simulated_player(
+            &world,
+            "Progress",
+            Vector3::new(0., 64., 0.),
+            GameMode::Survival,
+        )
+        .await
+        .map_err(wasmtime::Error::msg)?;
+    let player = simulated.player();
+    let mut state = PluginHostState::new();
+    let handle = state.add::<Player>(player.clone())?;
+    let borrow = || Resource::new_borrow(handle.rep());
+    let cost = state.points_per_level(borrow())?;
+    assert!(players::set_experience_points(player, cost - 1));
+    assert!(!players::set_experience_points(player, cost + 1));
+    assert_eq!(state.experience_points(borrow())?, cost - 1);
+    assert!(
+        (state.experience_progress(borrow())? - (cost - 1) as f32 / cost as f32).abs()
+            < f32::EPSILON
+    );
+    let id = "story/mine_stone";
+    assert!(
+        state
+            .progress(borrow(), "unknown:missing".into())?
+            .is_none()
+    );
+    assert!(advancement::award(player, id));
+    assert!(!advancement::award(player, id));
+    let info = state
+        .progress(borrow(), id.into())?
+        .ok_or_else(|| wasmtime::Error::msg("missing advancement"))?;
+    assert!(info.done && !info.awarded_criteria.is_empty());
+    assert!(state.revoke(borrow(), id.into())?);
+    assert!(!state.is_complete(borrow(), id.into())?);
+    state.drop(handle)?;
+    assert!(state.resource_table.is_empty());
+    Ok(())
+}
