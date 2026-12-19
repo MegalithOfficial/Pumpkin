@@ -75,7 +75,7 @@ impl events::Contract {
             outputs.insert(self.wit_dir().join(&name), contents.clone());
             files.insert(name, contents);
         }
-        resolve_package(&files)?;
+        host_glue(&modules, &resolve_package(&files)?)?;
         let mut changes = Vec::new();
         for (path, contents) in outputs {
             if check {
@@ -213,6 +213,20 @@ fn resolve_package(files: &BTreeMap<PathBuf, String>) -> Result<wit_parser::Reso
     Ok(resolve)
 }
 
+// WIT can resolve even when a Rust import expects a different kind of type.
+// Check the same mappings before syncing the contract and when building the host.
+fn host_glue(
+    modules: &[api::Interface],
+    package: &wit_parser::Resolve,
+) -> Result<proc_macro2::TokenStream> {
+    let mut glue = proc_macro2::TokenStream::new();
+    for module in modules {
+        glue.extend(operations::imported_enums(module, package)?);
+        glue.extend(operations::host(module)?);
+    }
+    Ok(glue)
+}
+
 pub enum BindingTarget {
     Host,
     Sdk,
@@ -296,13 +310,7 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
     files.insert("event.wit".into(), wit);
     files.extend(api_files(&modules, &files)?);
     let package = resolve_package(&files)?;
-    let mut glue = proc_macro2::TokenStream::new();
-    if host {
-        for module in &modules {
-            glue.extend(operations::imported_enums(module, &package)?);
-            glue.extend(operations::host(module)?);
-        }
-    }
+    let glue = host.then(|| host_glue(&modules, &package)).transpose()?;
     let registrations = events::bindings::generate(target, &resolved, &package)?;
     fs::create_dir_all(&dir)?;
     for (name, contents) in &files {
@@ -329,10 +337,8 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
     );
     write_changed(&out.join("event_bindings.rs"), registrations.as_bytes())?;
     write_changed(&out.join("wit_path.rs"), bindings.as_bytes())?;
-    if host {
+    if let Some(glue) = glue {
         write_changed(&out.join("api_host.rs"), glue.to_string().as_bytes())?;
-    }
-    if host {
         let (runtime, adapters) = crate::versions::runtime_bindings(&tracks, &package, &modules)?;
         write_changed(
             &out.join("runtime_tracks.rs"),
@@ -401,4 +407,32 @@ fn templates_resolve_before_and_after_generation() -> Result<()> {
     );
     resolve_package(&files)?;
     CURRENT.sync_events(true)
+}
+
+#[test]
+fn record_cannot_use_automatic_enum_mapping() -> Result<()> {
+    let module = api::discover(
+        "locations",
+        r#"
+        #[api(import = "common")]
+        pub type Position = Coordinates;
+        #[api]
+        pub fn spawn() -> Position {}
+    "#,
+    )?;
+    let mut package = wit_parser::Resolve::default();
+    package.push_str(
+        "locations.wit",
+        &format!(
+            "package test:locations; interface common {{ record position {{ x: f64 }} }} {}",
+            operations::wit(&module)
+        ),
+    )?;
+    let error = host_glue(&[module], &package).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("common.Position must be an enum")
+    );
+    Ok(())
 }
