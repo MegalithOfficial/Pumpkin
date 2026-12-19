@@ -82,6 +82,7 @@ impl Inventory {
             }
             InventoryProvider::PlayerEnderChest(player) => {
                 player.ender_chest_inventory().set_stack(slot, stack);
+                player.sync_inventory_to_client();
             }
         }
     }
@@ -149,7 +150,10 @@ impl Inventory {
     fn clear_storage(&self) {
         match &self.0 {
             InventoryProvider::Generic(inv) => inv.clear(),
-            InventoryProvider::PlayerEnderChest(player) => player.ender_chest_inventory().clear(),
+            InventoryProvider::PlayerEnderChest(player) => {
+                player.ender_chest_inventory().clear();
+                player.sync_inventory_to_client();
+            }
             InventoryProvider::PlayerMain(player) => {
                 let inv = player.inventory();
                 let empty = ItemStackSerializer::from(Stack::EMPTY.clone());
@@ -215,7 +219,9 @@ impl Inventory {
                 stack
             }
             InventoryProvider::PlayerEnderChest(player) => {
-                player.ender_chest_inventory().remove_stack(slot)
+                let stack = player.ender_chest_inventory().remove_stack(slot);
+                player.sync_inventory_to_client();
+                stack
             }
         };
         snapshot(stack)

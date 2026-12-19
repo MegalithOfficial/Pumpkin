@@ -1,9 +1,9 @@
 /// Represents a player connected to the Minecraft server.
 @since(version = 0.1.0)
 interface player {
-    use common.{hand, position, game-mode, block-pos};
+    use common.{hand, game-mode};
     use item-stack.{item-stack};
-    use %world.{%world, entity, ray-trace-block-result, ray-trace-entity-result, equipment-slot};
+    use %world.{%world, entity, equipment-slot};
     use permission.{permission-level};
     use text.{text-component};
     use gui.{gui};
@@ -12,11 +12,7 @@ interface player {
     use java-packets.{clientbound-packet as java-packet};
     use bedrock-packets.{clientbound-packet as bedrock-packet};
     use uuid.{uuid};
-    use status-effect.{status-effect-type, status-effect-instance};
     use scoreboard.{scoreboard, bedrock-scoreboard};
-    use damage-types.{damage-type};
-    use statistics.{statistic-category, custom-statistic};
-    use inventory.{inventory, player-inventory};
     use entity-statuses.{entity-status};
 
     /// Represents per-player weather condition overrides.
@@ -859,14 +855,6 @@ interface player {
 
         /// Opens a GUI for the player.
         open-gui: async func (gui-ref: gui);
-        /// Closes the player's currently open container or GUI screen.
-        close-inventory: async func ();
-        /// Drops the item currently held in the player's main hand into the world.
-        /// If `drop-all` is true, drops the entire stack; otherwise drops a single item.
-        drop-held-item: async func (drop-all: bool);
-        /// Drops the specified item stack from the player's eye position into the world.
-        drop-item: async func (item: item-stack);
-
         /// Bans the player with the specified options.
         ban: async func (options: ban-player-options);
         /// Bans the player's IP address with the specified options.
@@ -875,126 +863,6 @@ interface player {
         /// Requests a server transfer and returns whether the transfer packet was queued.
         /// The result does not indicate whether the client reached its destination.
         transfer: async func (host: string, port: u16) -> bool;
-
-        // Status Effects
-
-        /// Gives a status effect to the player.
-        add-effect: async func(effect: status-effect-instance);
-        /// Removes a status effect from the player.
-        remove-effect: func(effect: status-effect-type);
-        /// Clears all active status effects from the player.
-        clear-effects: func();
-        /// Checks if a status effect is currently applied to the player.
-        has-effect: func(effect: status-effect-type) -> bool;
-        /// Returns the status effect instance applied to the player, if any.
-        get-effect: func(effect: status-effect-type) -> option<status-effect-instance>;
-        /// Returns all status effects currently applied to the player.
-        get-active-effects: func() -> list<status-effect-instance>;
-
-        // Post Effects (Shaders)
-
-        /// Returns all active post-processing shader effects on this player.
-        get-post-effects: func () -> list<string>;
-        /// Checks if this player currently has the specified post-processing shader effect.
-        has-post-effect: func (effect: string) -> bool;
-        /// Adds a post-processing shader effect to this player and syncs it to the client. Returns true if added.
-        add-post-effect: async func (effect: string) -> bool;
-        /// Removes a post-processing shader effect from this player and syncs it to the client. Returns true if removed.
-        remove-post-effect: async func (effect: string) -> bool;
-        /// Clears all post-processing shader effects from this player. Returns the number of cleared effects.
-        clear-post-effects: async func () -> u32;
-        /// Resends the current post-processing shader effects to the client.
-        send-post-effects: async func ();
-
-        // Health & Damage
-
-        /// Heals the player by a specified amount.
-        heal: async func(amount: f32);
-        /// Deals damage to the player by a specified amount with a damage type.
-        damage: async func(amount: f32, damage-type: damage-type);
-        /// Kills the player instantly.
-        kill: async func();
-
-        // Statistics
-
-        /// Gets the value of a statistic for this player in the given category and ID.
-        get-statistic: func(category: statistic-category, stat-id: s32) -> s32;
-        /// Sets the value of a statistic for this player in the given category and ID.
-        set-statistic: func(category: statistic-category, stat-id: s32, value: s32);
-        /// Increments the value of a statistic for this player in the given category and ID.
-        increment-statistic: func(category: statistic-category, stat-id: s32, amount: s32);
-
-        /// Gets the value of a custom statistic for this player.
-        get-custom-statistic: func(stat: custom-statistic) -> s32;
-        /// Sets the value of a custom statistic for this player.
-        set-custom-statistic: func(stat: custom-statistic, value: s32);
-        /// Increments the value of a custom statistic for this player.
-        increment-custom-statistic: func(stat: custom-statistic, amount: s32);
-
-        /// Sends the player's updated statistics packet to the client.
-        send-stats: func();
-
-        // Inventory
-
-        /// Returns the player's inventory handle for managing main storage, armor, and equipment.
-        get-inventory: func () -> player-inventory;
-        /// Returns the player's ender chest inventory handle.
-        get-ender-chest: func () -> inventory;
-
-        /// Returns the item currently in the specified hand.
-        get-item-in-hand: func (hand: hand) -> option<item-stack>;
-        /// Returns the item in the specified inventory slot.
-        get-inventory-item: func (slot: u8) -> option<item-stack>;
-
-        /// Sets the item in the specified hand.
-        set-item-in-hand: async func (hand: hand, stack: option<item-stack>);
-        /// Sets the item in the specified inventory slot.
-        set-inventory-item: async func (slot: u8, stack: option<item-stack>);
-
-        /// Applies `amount` durability damage to the item in the specified equipment slot, respecting Unbreaking,
-        /// firing item damage/break events, and syncing the player's inventory. Returns `true` if the item broke.
-        damage-item-in-slot: async func (slot: equipment-slot, amount: s32) -> bool;
-        /// Applies `amount` durability damage to the item in the player's main hand, respecting Unbreaking,
-        /// firing item damage/break events, and syncing the player's inventory. Returns `true` if the item broke.
-        damage-held-item: async func (amount: s32) -> bool;
-        /// Applies `amount` durability damage to the given item stack as this player (respecting Unbreaking and firing
-        /// `PlayerItemDamageEvent` / `PlayerItemBreakEvent`). Returns `true` if the item broke.
-        damage-item-stack: async func (item: item-stack, amount: s32) -> bool;
-
-        /// Breaks the block at `pos` in the player's world as this player (matching Bukkit's `Player#breakBlock`),
-        /// checking game mode and tool restrictions, firing `BlockBreakEvent`, dropping loot with the held tool's
-        /// enchantments (Fortune / Silk Touch), damaging the held tool, adding exhaustion, and updating statistics.
-        break-block: async func (pos: block-pos) -> bool;
-        /// Returns whether the player can harvest drops from the block at `pos` with their currently held item.
-        can-harvest-block: func (pos: block-pos) -> bool;
-        /// Returns the player's current mining speed against the block at `pos` (accounting for held tool, Efficiency, effects, and water/air state).
-        get-mining-speed: func (pos: block-pos) -> f32;
-
-        // Ender Chest Inventory
-
-        /// Returns the item in the specified ender chest slot (0-26).
-        get-ender-chest-item: func (slot: u8) -> option<item-stack>;
-        /// Sets the item in the specified ender chest slot (0-26).
-        set-ender-chest-item: async func (slot: u8, stack: option<item-stack>);
-        /// Clears all items from the player's ender chest.
-        clear-ender-chest: async func ();
-        /// Opens the player's ender chest inventory screen for them.
-        open-ender-chest: async func ();
-
-        // Status
-
-        /// Returns the player's current health.
-        get-health: func () -> f32;
-        /// Sets the player's current health.
-        set-health: func (health: f32);
-        /// Returns the player's maximum health.
-        get-max-health: func () -> f32;
-        /// Sets the player's maximum health.
-        set-max-health: func (max-health: f32);
-        /// Returns the player's current absorption amount.
-        get-absorption: func () -> f32;
-        /// Sets the player's current absorption amount.
-        set-absorption: func (absorption: f32);
 
         /// Returns the player's current abilities.
         get-abilities: func() -> player-abilities;
@@ -1015,20 +883,6 @@ interface player {
 
         // Targeting
 
-        /// Performs a ray-trace from the player's eye position in looking direction to find the targeted block.
-        ray-trace-block: func(max-distance: f64, include-fluids: bool) -> option<ray-trace-block-result>;
-
-        /// Performs a ray-trace from the player's eye position in looking direction to find the targeted entity.
-        ray-trace-entity: func(max-distance: f64) -> option<ray-trace-entity-result>;
-
-        /// Returns the entity currently targeted in the looking direction within the specified distance.
-        get-target-entity: func(max-distance: f64) -> option<entity>;
-
-        /// Raycasts from the player's eyes to find the block being targeted.
-        get-target-block: func(max-distance: u32) -> option<position>;
-
-        /// Performs a raycast from the player's eyes to find the exact block and face being targeted.
-        get-target-block-exact: func(max-distance: f64, include-fluids: bool) -> option<ray-trace-block-result>;
         /// Launches a projectile from the player's eyes in their line of sight.
         launch-projectile: func(%type: projectile-type) -> option<entity>;
 

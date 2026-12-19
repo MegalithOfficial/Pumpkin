@@ -218,12 +218,3 @@ pub const fn to_wasm_status_effect_type(
         }
     }
 }
-
-#[must_use]
-pub fn to_wasm_status_effect_instance(
-    effect: &pumpkin_data::potion::Effect,
-) -> Option<status_effect::StatusEffectInstance> {
-    let mut view = pumpkin_plugin_host::living::EffectView::from_effect(effect)?;
-    view.duration = u32::try_from(effect.duration).unwrap_or_default();
-    Some(view.into())
-}

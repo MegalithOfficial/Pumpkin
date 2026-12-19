@@ -712,3 +712,267 @@ pub async fn change_world(
 ) {
     Box::pin(player.teleport_world(world.clone(), position, yaw, pitch)).await;
 }
+
+#[api(import = "statistics")]
+pub type StatisticCategory = pumpkin_data::statistic::StatisticCategory;
+#[api(import = "statistics")]
+pub type CustomStatistic = pumpkin_data::statistic::CustomStatistic;
+
+/// Reads a statistic by its category and registry ID. Missing entries return zero.
+#[api]
+#[must_use]
+pub fn statistic(player: &Player, category: StatisticCategory, stat_id: i32) -> i32 {
+    player.get_stat(category, stat_id)
+}
+
+/// Replaces the counter directly without firing an increment event.
+#[api]
+pub fn set_statistic(player: &Player, category: StatisticCategory, stat_id: i32, value: i32) {
+    player.set_stat(category, stat_id, value);
+}
+
+/// Adds a signed amount. A statistic increment event can adjust or cancel the change.
+#[api(blocking)]
+pub fn increment_statistic(
+    player: &Player,
+    category: StatisticCategory,
+    stat_id: i32,
+    amount: i32,
+) {
+    player.increment_stat(category, stat_id, amount);
+}
+
+/// Reads a named statistic such as deaths or play time.
+#[api]
+#[must_use]
+pub fn custom_statistic_value(player: &Player, stat: CustomStatistic) -> i32 {
+    player.get_custom_stat(stat)
+}
+
+/// Replaces a named counter without firing an increment event.
+#[api]
+pub fn set_custom_statistic(player: &Player, stat: CustomStatistic, value: i32) {
+    player.set_custom_stat(stat, value);
+}
+
+/// Adds to a named counter through the same increment event as a registry statistic.
+#[api(blocking)]
+pub fn increment_custom_statistic(player: &Player, stat: CustomStatistic, amount: i32) {
+    player.increment_custom_stat(stat, amount);
+}
+
+/// Sends the current statistics to the Java client.
+#[api]
+pub fn send_stats(player: &Player) {
+    player.send_stats();
+}
+
+#[api(import = "world", name = "ray-trace-block-result")]
+pub type BlockHit = crate::world_queries::BlockHit;
+#[api(import = "world", mapped)]
+pub type RayTraceEntityResult = crate::world_queries::RayTraceEntityResult;
+
+/// Lists the player's active post-processing shaders in application order.
+#[api]
+#[must_use]
+pub fn post_effects(player: &Player) -> Vec<String> {
+    player.get_post_effects()
+}
+
+/// Checks for an exact shader identifier.
+#[api]
+#[must_use]
+pub fn has_post_effect(player: &Player, effect: &str) -> bool {
+    player.has_post_effect(effect)
+}
+
+/// Appends a shader and synchronizes the list. Returns false for duplicates.
+#[api(blocking)]
+pub fn add_post_effect(player: &Player, effect: String) -> bool {
+    player.add_post_effect(effect)
+}
+
+/// Removes a shader and synchronizes the list if it was present.
+#[api(blocking)]
+pub fn remove_post_effect(player: &Player, effect: &str) -> bool {
+    player.remove_post_effect(effect)
+}
+
+/// Clears the shader list and returns the number removed.
+#[api(blocking)]
+pub fn clear_post_effects(player: &Player) -> u32 {
+    player.clear_post_effects() as u32
+}
+
+/// Resends the current shaders without changing them.
+#[api(blocking)]
+pub fn send_post_effects(player: &Player) {
+    player.send_post_effects();
+}
+
+/// Attempts an immediate block break with events. Reach and mining progress are not checked.
+#[api(blocking)]
+pub fn break_block(player: &Player, pos: BlockPos) -> bool {
+    player.break_block(&player.world(), &pos)
+}
+
+/// Checks whether the current tool can harvest the block at this position.
+#[api]
+#[must_use]
+pub fn can_harvest_block(player: &Player, pos: BlockPos) -> bool {
+    let (block, state) = player.world().get_block_and_state(&pos);
+    player.can_harvest(state, block)
+}
+
+/// Computes the player's mining speed for the block at this position.
+#[api]
+#[must_use]
+pub fn mining_speed(player: &Player, pos: BlockPos) -> f32 {
+    player.get_mining_speed(player.world().get_block(&pos))
+}
+
+fn sight_line(player: &Player, distance: f64) -> (Position, Position) {
+    let entity = &player.living_entity.entity;
+    let start = entity.get_eye_pos();
+    (start, start + entity.get_looking_vector() * distance)
+}
+
+/// Traces from eye level up to the given distance in blocks, optionally including fluids.
+#[api]
+#[must_use]
+pub fn trace_block(player: &Player, max_distance: f64, include_fluids: bool) -> Option<BlockHit> {
+    let (start, end) = sight_line(player, max_distance);
+    crate::world_queries::trace_block(&player.world(), start, end, include_fluids)
+}
+
+/// Returns the nearest other entity along the sight line, ignoring block occlusion.
+/// The caller owns the entity handle in the result.
+#[api]
+#[must_use]
+pub fn trace_entity(player: &Player, max_distance: f64) -> Option<RayTraceEntityResult> {
+    let (start, end) = sight_line(player, max_distance);
+    crate::world_queries::trace_entities(&player.world(), start, end)
+        .into_iter()
+        .find(|(other, _, _)| other.get_entity().entity_id != player.living_entity.entity.entity_id)
+}
+
+#[api(resource = "inventory")]
+pub type PlayerInventory = Player;
+#[api(resource = "inventory")]
+pub type Inventory = crate::inventory::InventoryProvider;
+#[api(resource = "item-stack")]
+pub type ItemStack = crate::item_stack::SharedStack;
+#[api(import = "world", name = "equipment-slot")]
+pub type EquipmentSlot = crate::living::EquipmentSlot;
+
+/// Opens a live inventory handle covering the hotbar, storage, equipment and cursor.
+/// Dropping the handle leaves the player's items intact.
+#[api]
+#[must_use]
+pub fn storage(player: &Player) -> PlayerInventory {
+    player.clone()
+}
+
+/// Returns the player's persistent ender chest without opening a screen.
+#[api]
+#[must_use]
+pub fn ender_chest(player: &Player) -> Inventory {
+    Inventory::PlayerEnderChest(player.clone())
+}
+
+/// Opens the player's own ender chest screen.
+#[api(blocking)]
+pub fn open_ender_chest(player: &Player) {
+    player.open_ender_chest();
+}
+
+/// Closes the active container or plugin screen.
+#[api(blocking)]
+pub fn close_inventory(player: &Player) {
+    player.close_handled_screen();
+}
+
+/// Drops one item from the selected slot, or the entire stack when requested.
+#[api(blocking)]
+pub fn drop_held_item(player: &Player, drop_all: bool) {
+    player.drop_held_item(drop_all);
+}
+
+/// Drops a copy of the borrowed stack just below the player's eyes.
+#[api(blocking)]
+pub fn drop_item(player: &Player, item: &ItemStack) {
+    let stack = item.blocking_lock().clone();
+    if !stack.is_empty() {
+        player.drop_item(stack);
+    }
+}
+
+/// Applies durability damage through player events and returns whether the slot became empty.
+#[api(blocking)]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "The generated binding passes a converted equipment slot by value"
+)]
+pub fn damage_equipment(player: &Player, slot: EquipmentSlot, amount: i32) -> bool {
+    let Some(index) = player.inventory().equipment_slot_index(&slot) else {
+        return false;
+    };
+    if player.inventory().get_slot(index).is_empty() {
+        return false;
+    }
+    player.damage_item_in_slot(&slot, amount);
+    player.inventory().get_slot(index).is_empty()
+}
+
+/// Applies player durability rules to a borrowed stack. Returns true if it broke.
+///
+/// Changes are visible through the same handle and do not modify an inventory slot.
+/// Returns an error if the stack changed while damage events ran.
+#[api(blocking)]
+pub fn damage_stack(player: &Player, item: &ItemStack, amount: i32) -> Result<bool, String> {
+    use pumpkin_data::item_stack::DamageResult;
+    let original = item.blocking_lock().clone();
+    let mut stack = original.clone();
+    let result = player.damage_item_stack(&mut stack, amount);
+    if result != DamageResult::Untouched {
+        let mut current = item.blocking_lock();
+        if !current.are_equal(&original) {
+            return Err("Stack changed during damage events".into());
+        }
+        *current = stack;
+    }
+    Ok(result == DamageResult::Broken)
+}
+
+#[api(resource = "world")]
+pub type LivingEntity = crate::living::LivingEntity;
+#[api(import = "status-effect", name = "status-effect-type")]
+pub type EffectType = crate::living::EffectType;
+
+/// Returns an independent handle for health, damage, healing and status effects.
+/// Dropping either handle leaves the other valid.
+#[api]
+#[must_use]
+pub fn as_living(player: &Player) -> LivingEntity {
+    player.clone()
+}
+
+/// Resets mining progress and applies out-of-world damage through the normal damage pipeline.
+#[api(blocking)]
+pub fn kill(player: &Player) {
+    player.kill();
+}
+
+/// Sends a removal to the player even if the effect is only visible on the client.
+#[api]
+pub fn remove_effect(player: &Player, effect: EffectType) {
+    if let Some(kind) = pumpkin_data::effect::StatusEffect::from_name(effect.to_name()) {
+        player.remove_effect(kind);
+    }
+}
+
+/// Notifies the player of each active effect before removing them.
+#[api]
+pub fn clear_effects(player: &Player) {
+    player.remove_all_effects();
+}

@@ -7,10 +7,10 @@
 //!
 //! ## Inspecting and Modifying a Player's Inventory
 //! ```rust,ignore
-//! use pumpkin_plugin_api::{Player, ItemStack};
+//! use pumpkin_plugin_api::{ItemStack, Player, players};
 //!
 //! async fn equip_player(player: &Player) {
-//!     let inv = player.get_inventory();
+//!     let inv = players::storage(player);
 //!     inv.set_helmet(Some(ItemStack::new("minecraft:diamond_helmet", 1))).await;
 //!     inv.set_boots(Some(ItemStack::new("minecraft:diamond_boots", 1))).await;
 //!

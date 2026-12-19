@@ -18,16 +18,15 @@ pub trait PlayerEnderChestExt {
 
 impl PlayerEnderChestExt for Player {
     fn get_all_ender_chest_items(&self) -> Vec<Option<ItemStack>> {
-        (0..27)
-            .map(|slot| self.get_ender_chest_item(slot))
-            .collect()
+        crate::players::ender_chest(self).get_storage_contents()
     }
 
     async fn set_all_ender_chest_items(&self, items: impl IntoIterator<Item = Option<ItemStack>>) {
+        let chest = crate::players::ender_chest(self);
         let padded = items.into_iter().chain(std::iter::repeat_with(|| None));
-        for (slot, item) in padded.take(27).enumerate() {
-            self.set_ender_chest_item(slot as u8, item).await;
-        }
+        chest
+            .set_storage_contents(padded.take(chest.get_size() as usize).collect())
+            .await;
     }
 }
 

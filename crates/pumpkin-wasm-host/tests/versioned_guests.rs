@@ -520,6 +520,7 @@ async fn player_storage_excludes_equipment_and_cursor() -> wasmtime::Result<()> 
     use pumpkin_data::{dimension::Dimension, item::Item, item_stack::ItemStack};
     use pumpkin_plugin_host::inventory::PlayerInventory;
     use pumpkin_util::{GameMode, math::vector3::Vector3};
+    use pumpkin_wasm_host::pumpkin::plugin::{player::Player, players::Host as _};
 
     let (_dir, server) = test_server().await?;
     let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
@@ -532,13 +533,22 @@ async fn player_storage_excludes_equipment_and_cursor() -> wasmtime::Result<()> 
         )
         .await
         .map_err(wasmtime::Error::msg)?;
-    let inv = PlayerInventory(player.player().clone());
+    let mut state = PluginHostState::new();
+    let handle = state.add::<Player>(player.player().clone())?;
+    let borrow = || Resource::new_borrow(handle.rep());
+    let storage = state.storage(borrow())?;
+    let chest = state.ender_chest(borrow())?;
+    state.drop(handle)?;
+    let inv = PlayerInventory(state.take(storage)?);
+    let chest = pumpkin_plugin_host::inventory::Inventory(state.take(chest)?);
+    assert!(state.resource_table.is_empty());
     let stone = || {
         Some(Arc::new(tokio::sync::Mutex::new(ItemStack::new(
             1,
             &Item::STONE,
         ))))
     };
+    chest.set_item(0, stone()).await;
     inv.set_selected_slot(3);
     inv.set_selected_slot(9);
     inv.set_main_hand(stone()).await;
@@ -555,6 +565,9 @@ async fn player_storage_excludes_equipment_and_cursor() -> wasmtime::Result<()> 
     inv.clear_all().await;
     assert!(inv.get_armor_contents().iter().all(Option::is_none));
     assert!(inv.get_off_hand().is_none() && inv.get_cursor_item().is_some());
+    assert!(chest.get_item(0).is_some());
+    chest.clear();
+    assert!(chest.is_empty());
     Ok(())
 }
 
@@ -1094,7 +1107,19 @@ async fn player_progress_survives_across_generated_views() -> wasmtime::Result<(
     assert!(info.done && !info.awarded_criteria.is_empty());
     assert!(state.revoke(borrow(), id.into())?);
     assert!(!state.is_complete(borrow(), id.into())?);
+    let living = state.as_living(borrow())?;
+    pumpkin_wasm_host::pumpkin::plugin::living::Host::set_absorption(
+        &mut state,
+        Resource::new_borrow(living.rep()),
+        -2.0,
+    )?;
     state.drop(handle)?;
+    let points = pumpkin_wasm_host::pumpkin::plugin::living::Host::absorption(
+        &mut state,
+        Resource::new_borrow(living.rep()),
+    )?;
+    assert!(points.abs() < f32::EPSILON);
+    state.drop(living)?;
     assert!(state.resource_table.is_empty());
     Ok(())
 }
@@ -1202,6 +1227,46 @@ async fn compass_and_respawn_keep_separate_positions() -> wasmtime::Result<()> {
         .compass_target(borrow())?
         .ok_or_else(|| wasmtime::Error::msg("missing compass target"))?;
     assert_eq!((target.x, target.y, target.z), (0, 0, 0));
+    state.drop(handle)?;
+    assert!(state.resource_table.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn player_statistics_share_named_and_registry_counters() -> wasmtime::Result<()> {
+    use pumpkin_data::{dimension::Dimension, statistic::CustomStatistic as Counter};
+    use pumpkin_plugin_host::players;
+    use pumpkin_util::{GameMode, math::vector3::Vector3};
+    use pumpkin_wasm_host::pumpkin::plugin::{
+        player::Player,
+        players::Host as _,
+        statistics::{CustomStatistic, StatisticCategory},
+    };
+    let (_dir, server) = test_server().await?;
+    let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
+    let simulated = server
+        .spawn_simulated_player(
+            &world,
+            "Counters",
+            Vector3::new(0., 64., 0.),
+            GameMode::Survival,
+        )
+        .await
+        .map_err(wasmtime::Error::msg)?;
+    let player = simulated.player();
+    let mut state = PluginHostState::new();
+    let handle = state.add::<Player>(player.clone())?;
+    let borrow = || Resource::new_borrow(handle.rep());
+    state.set_custom_statistic(borrow(), CustomStatistic::Jump, 7)?;
+    let id = Counter::Jump as i32;
+    assert_eq!(state.statistic(borrow(), StatisticCategory::Custom, id)?, 7);
+    state.set_statistic(borrow(), StatisticCategory::Mined, id, 5)?;
+    players::increment_custom_statistic(player, Counter::Jump, 2);
+    assert_eq!(
+        state.custom_statistic_value(borrow(), CustomStatistic::Jump)?,
+        9
+    );
+    assert_eq!(state.statistic(borrow(), StatisticCategory::Mined, id)?, 5);
     state.drop(handle)?;
     assert!(state.resource_table.is_empty());
     Ok(())

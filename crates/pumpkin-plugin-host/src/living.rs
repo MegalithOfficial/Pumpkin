@@ -133,10 +133,10 @@ pub fn absorption(entity: &LivingEntity) -> HostResult<f32> {
     Ok(living(entity)?.absorption.load())
 }
 
-/// Sets the additional points available to absorb damage.
+/// Clamps absorption to zero or higher and updates the extra hearts shown to players.
 #[api]
 pub fn set_absorption(entity: &LivingEntity, amount: f32) -> HostResult<()> {
-    living(entity)?.absorption.store(amount);
+    living(entity)?.set_absorption(amount);
     Ok(())
 }
 

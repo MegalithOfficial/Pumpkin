@@ -54,7 +54,7 @@ interface living {
     /// Returns the remaining absorption points.
     absorption: func(entity: borrow<living-entity>) -> f32;
 
-    /// Sets the additional points available to absorb damage.
+    /// Clamps absorption to zero or higher and updates the extra hearts shown to players.
     set-absorption: func(entity: borrow<living-entity>, amount: f32);
 
     /// Reads the attribute after applying modifiers.

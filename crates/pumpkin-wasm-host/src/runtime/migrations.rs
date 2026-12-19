@@ -2141,6 +2141,341 @@ pub(super) async fn player_teleport_world(
     .await
 }
 
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_increment_statistic(
+    state: &PluginHostState,
+    player: Resource<Player>,
+    category: crate::pumpkin::plugin::statistics::StatisticCategory,
+    stat_id: i32,
+    amount: i32,
+) -> wasmtime::Result<()> {
+    players::increment_statistic(state.get(&player)?, category.into(), stat_id, amount);
+    Ok(())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_increment_custom_statistic(
+    state: &PluginHostState,
+    player: Resource<Player>,
+    stat: crate::pumpkin::plugin::statistics::CustomStatistic,
+    amount: i32,
+) -> wasmtime::Result<()> {
+    players::increment_custom_statistic(state.get(&player)?, stat.into(), amount);
+    Ok(())
+}
+
+pub(super) fn player_get_target_entity(
+    state: &mut PluginHostState,
+    player: Resource<Player>,
+    max_distance: f64,
+) -> wasmtime::Result<Option<Resource<Entity>>> {
+    Ok(
+        crate::pumpkin::plugin::players::Host::trace_entity(state, player, max_distance)?
+            .map(|hit| hit.entity),
+    )
+}
+
+// Preserve the original integer range and eye-angle calculation for the coarse query.
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_get_target_block(
+    state: &PluginHostState,
+    player: Resource<Player>,
+    max_distance: u32,
+) -> wasmtime::Result<Option<Position>> {
+    let player = state.get(&player)?;
+    Ok(player
+        .get_target_block(&player.world(), f64::from(max_distance))
+        .map(legacy_position))
+}
+
+pub(super) fn player_get_target_block_exact(
+    state: &mut PluginHostState,
+    player: Resource<Player>,
+    max_distance: f64,
+    include_fluids: bool,
+) -> wasmtime::Result<Option<crate::pumpkin::plugin::world::RayTraceBlockResult>> {
+    crate::pumpkin::plugin::players::Host::trace_block(state, player, max_distance, include_fluids)
+}
+
+use crate::pumpkin::plugin::common::Hand;
+use pumpkin_inventory::Inventory as _;
+use pumpkin_plugin_host::inventory::{Inventory, PlayerInventory};
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_get_item_in_hand(
+    state: &mut PluginHostState,
+    player: Resource<Player>,
+    hand: Hand,
+) -> wasmtime::Result<Option<Resource<ItemStack>>> {
+    let inventory = PlayerInventory(players::storage(state.get(&player)?));
+    inventory
+        .get_item_in_hand(hand.into())
+        .map(|stack| state.add(stack))
+        .transpose()
+}
+
+pub(super) async fn player_set_item_in_hand(
+    accessor: Store<'_>,
+    player: Resource<Player>,
+    hand: Hand,
+    stack: Option<Resource<ItemStack>>,
+) -> wasmtime::Result<()> {
+    let item = stack.map(|item| accessor.take_res(item)).transpose()?;
+    PlayerInventory(accessor.get_res(&player)?)
+        .set_item_in_hand(hand.into(), item)
+        .await;
+    Ok(())
+}
+
+// The old flat indices also addressed equipment, outside the storage view.
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_get_inventory_item(
+    state: &mut PluginHostState,
+    player: Resource<Player>,
+    slot: u8,
+) -> wasmtime::Result<Option<Resource<ItemStack>>> {
+    let stack = state.get(&player)?.inventory().get_stack(usize::from(slot));
+    (!stack.is_empty())
+        .then(|| state.add(std::sync::Arc::new(tokio::sync::Mutex::new(stack))))
+        .transpose()
+}
+
+pub(super) async fn player_set_inventory_item(
+    accessor: Store<'_>,
+    player: Resource<Player>,
+    slot: u8,
+    stack: Option<Resource<ItemStack>>,
+) -> wasmtime::Result<()> {
+    let stack = match stack {
+        Some(item) => accessor.take_res(item)?.lock().await.clone(),
+        None => pumpkin_data::item_stack::ItemStack::EMPTY.clone(),
+    };
+    let player = accessor.get_res(&player)?;
+    let index = usize::from(slot);
+    player.inventory().set_stack(index, stack.clone());
+    player.sync_hand_slot(index, stack);
+    Ok(())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_get_ender_chest_item(
+    state: &mut PluginHostState,
+    player: Resource<Player>,
+    slot: u8,
+) -> wasmtime::Result<Option<Resource<ItemStack>>> {
+    let chest = Inventory(players::ender_chest(state.get(&player)?));
+    chest
+        .get_item(u32::from(slot))
+        .map(|stack| state.add(stack))
+        .transpose()
+}
+
+pub(super) async fn player_set_ender_chest_item(
+    accessor: Store<'_>,
+    player: Resource<Player>,
+    slot: u8,
+    stack: Option<Resource<ItemStack>>,
+) -> wasmtime::Result<()> {
+    let item = stack.map(|item| accessor.take_res(item)).transpose()?;
+    let player = accessor.get_res(&player)?;
+    let chest = Inventory(players::ender_chest(&player));
+    chest.set_item(u32::from(slot), item).await;
+    Ok(())
+}
+
+pub(super) async fn player_clear_ender_chest(
+    accessor: Store<'_>,
+    player: Resource<Player>,
+) -> wasmtime::Result<()> {
+    let player = accessor.get_res(&player)?;
+    run_blocking(accessor, move || {
+        Inventory(players::ender_chest(&player)).clear();
+    })
+    .await
+}
+
+pub(super) async fn player_damage_held_item(
+    accessor: Store<'_>,
+    player: Resource<Player>,
+    amount: i32,
+) -> wasmtime::Result<bool> {
+    let player = accessor.get_res(&player)?;
+    run_blocking(accessor, move || {
+        players::damage_equipment(&player, players::EquipmentSlot::MAIN_HAND, amount)
+    })
+    .await
+}
+
+pub(super) async fn player_damage_item_stack(
+    accessor: Store<'_>,
+    player: Resource<Player>,
+    item: Resource<ItemStack>,
+    amount: i32,
+) -> wasmtime::Result<bool> {
+    let item = accessor.take_res(item)?;
+    let player = accessor.get_res(&player)?;
+    run_blocking(accessor, move || {
+        players::damage_stack(&player, &item, amount)
+    })
+    .await?
+    .map_err(wasmtime::Error::msg)
+}
+
+pub(super) async fn player_drop_item(
+    accessor: Store<'_>,
+    player: Resource<Player>,
+    item: Resource<ItemStack>,
+) -> wasmtime::Result<()> {
+    let item = accessor.take_res(item)?;
+    let player = accessor.get_res(&player)?;
+    run_blocking(accessor, move || players::drop_item(&player, &item)).await
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_get_health(
+    state: &PluginHostState,
+    player: Resource<Player>,
+) -> wasmtime::Result<f32> {
+    living::health(&players::as_living(state.get(&player)?)).map_err(wasmtime::Error::msg)
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_set_health(
+    state: &PluginHostState,
+    player: Resource<Player>,
+    value: f32,
+) -> wasmtime::Result<()> {
+    living::set_health(&players::as_living(state.get(&player)?), value)
+        .map_err(wasmtime::Error::msg)
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_get_max_health(
+    state: &PluginHostState,
+    player: Resource<Player>,
+) -> wasmtime::Result<f32> {
+    living::max_health(&players::as_living(state.get(&player)?)).map_err(wasmtime::Error::msg)
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_set_max_health(
+    state: &PluginHostState,
+    player: Resource<Player>,
+    value: f32,
+) -> wasmtime::Result<()> {
+    living::set_max_health(&players::as_living(state.get(&player)?), value)
+        .map_err(wasmtime::Error::msg)
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_get_absorption(
+    state: &PluginHostState,
+    player: Resource<Player>,
+) -> wasmtime::Result<f32> {
+    living::absorption(&players::as_living(state.get(&player)?)).map_err(wasmtime::Error::msg)
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_has_effect(
+    state: &PluginHostState,
+    player: Resource<Player>,
+    effect: StatusEffectType,
+) -> wasmtime::Result<bool> {
+    living::has_effect(&players::as_living(state.get(&player)?), effect.into())
+        .map_err(wasmtime::Error::msg)
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_get_effect(
+    state: &PluginHostState,
+    player: Resource<Player>,
+    effect: StatusEffectType,
+) -> wasmtime::Result<Option<StatusEffectInstance>> {
+    living::effect(&players::as_living(state.get(&player)?), effect.into())
+        .map(|value| value.map(|v| legacy_duration(v.into())))
+        .map_err(wasmtime::Error::msg)
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_get_active_effects(
+    state: &PluginHostState,
+    player: Resource<Player>,
+) -> wasmtime::Result<Vec<StatusEffectInstance>> {
+    living::active_effects(&players::as_living(state.get(&player)?))
+        .map(|values| {
+            values
+                .into_iter()
+                .map(|v| legacy_duration(v.into()))
+                .collect()
+        })
+        .map_err(wasmtime::Error::msg)
+}
+
+pub(super) async fn player_heal(
+    accessor: Store<'_>,
+    player: Resource<Player>,
+    amount: f32,
+) -> wasmtime::Result<()> {
+    let player = accessor.get_res(&player)?;
+    run_blocking(accessor, move || {
+        living::heal(&players::as_living(&player), amount)
+    })
+    .await?
+    .map_err(wasmtime::Error::msg)
+}
+
+pub(super) async fn player_damage(
+    accessor: Store<'_>,
+    player: Resource<Player>,
+    amount: f32,
+    kind: crate::pumpkin::plugin::damage_types::DamageType,
+) -> wasmtime::Result<()> {
+    let player = accessor.get_res(&player)?;
+    run_blocking(accessor, move || {
+        living::damage(&players::as_living(&player), amount, kind.into());
+    })
+    .await
+}
+
+pub(super) async fn player_add_effect(
+    accessor: Store<'_>,
+    player: Resource<Player>,
+    effect: StatusEffectInstance,
+) -> wasmtime::Result<()> {
+    let player = accessor.get_res(&player)?;
+    run_blocking(accessor, move || {
+        living::apply_effect(&players::as_living(&player), effect.into())
+    })
+    .await?
+    .map(|_| ())
+    .map_err(wasmtime::Error::msg)
+}
+
+// The 0.2 living-entity setter bypassed clamping and synchronization, unlike player.
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn write_living_absorption(
+    state: &PluginHostState,
+    entity: Resource<LivingEntity>,
+    amount: f32,
+) -> wasmtime::Result<()> {
+    let target = state
+        .get(&entity)?
+        .get_living_entity()
+        .ok_or_else(|| wasmtime::Error::msg("Expected a living entity"))?;
+    target.absorption.store(amount);
+    Ok(())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_set_absorption(
+    state: &PluginHostState,
+    player: Resource<Player>,
+    amount: f32,
+) -> wasmtime::Result<()> {
+    living::set_absorption(&players::as_living(state.get(&player)?), amount)
+        .map_err(wasmtime::Error::msg)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
