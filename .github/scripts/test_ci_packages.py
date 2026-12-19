@@ -1,7 +1,7 @@
 import unittest
 from pathlib import Path
 
-from ci_packages import cargo_metadata, package_graph, select_packages
+from ci_packages import cargo_metadata, has_wit_changes, package_graph, select_packages
 
 
 class PluginInputs(unittest.TestCase):
@@ -19,6 +19,18 @@ class PluginInputs(unittest.TestCase):
                 self.assertFalse(full)
                 for name in ("pumpkin-api-compiler", "pumpkin-plugin-api", "pumpkin-wasm-host"):
                     self.assertIn(name, selected)
+
+    def test_sdk_generated_changes_trigger_wit_check(self):
+        for source in (
+            "crates/pumpkin-plugin-api/wit/plugin.wit",
+            "crates/pumpkin-plugin-api/src/generated/sdk.rs",
+            "crates/pumpkin-plugin-api/src/generated/bindings.rs",
+            "crates/pumpkin-plugin-api/bindings.rs.in",
+            "crates/pumpkin-wasm-host/src/runtime/migrations.rs",
+        ):
+            with self.subTest(source=source):
+                self.assertTrue(has_wit_changes([Path(source)]))
+        self.assertFalse(has_wit_changes([Path("crates/pumpkin-plugin-api/src/team.rs")]))
 
 
 if __name__ == "__main__":

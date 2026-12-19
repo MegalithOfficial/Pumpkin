@@ -80,6 +80,14 @@ RUST_CI_IGNORED_FILES = {
 }
 
 WIT_ROOT = Path("crates/pumpkin-plugin-wit")
+SDK_GENERATED_ROOTS = (
+    Path("crates/pumpkin-plugin-api/wit"),
+    Path("crates/pumpkin-plugin-api/src/generated"),
+)
+SDK_GENERATED_FILES = {
+    Path("crates/pumpkin-plugin-api/bindings.rs.in"),
+    Path("crates/pumpkin-wasm-host/src/runtime/migrations.rs"),
+}
 # Crates that generate Rust bindings from the WIT files; their dependents follow from the closure.
 WIT_CONSUMER_PACKAGES = {
     "pumpkin-api-compiler",
@@ -174,7 +182,13 @@ def changed_paths(base: str, head: str) -> list[Path]:
 
 
 def has_wit_changes(changed: list[Path]) -> bool:
-    return any(path == WIT_ROOT or WIT_ROOT in path.parents for path in changed)
+    return any(
+        path == WIT_ROOT
+        or WIT_ROOT in path.parents
+        or path in SDK_GENERATED_FILES
+        or any(path == root or root in path.parents for root in SDK_GENERATED_ROOTS)
+        for path in changed
+    )
 
 
 def reverse_dependency_closure(
