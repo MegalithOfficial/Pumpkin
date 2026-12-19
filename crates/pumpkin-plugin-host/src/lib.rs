@@ -14,6 +14,8 @@ pub mod context;
 pub mod datapack;
 pub mod display;
 pub mod enchantments;
+pub mod entity_movement;
+pub mod entity_queries;
 pub mod entity_state;
 pub mod gui;
 pub mod i18n;

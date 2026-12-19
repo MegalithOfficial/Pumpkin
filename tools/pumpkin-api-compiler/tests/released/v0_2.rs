@@ -132,6 +132,15 @@ impl Plugin for Probe {
         {
             return Err("legacy block or item transfer failed".into());
         }
+        if item.is_living()
+            || item.is_mob()
+            || item.get_remaining_air() != 0
+            || item.get_item_stack().is_none()
+            || !item.set_pickup_delay(42)
+            || item.get_pickup_delay() != Some(42)
+        {
+            return Err("legacy dropped item query failed".into());
+        }
         item.set_on_fire(true);
         if !item.has_visual_fire() || item.is_dead() {
             return Err("legacy entity state failed".into());

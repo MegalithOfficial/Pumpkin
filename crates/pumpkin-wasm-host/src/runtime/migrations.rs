@@ -26,7 +26,7 @@ use crate::{
     run_blocking,
     state::PluginHostState,
 };
-use pumpkin_plugin_host::world_spawns;
+use pumpkin_plugin_host::{entity_movement, entity_queries, world_spawns};
 use wasmtime::component::{Accessor, HasSelf, Resource};
 
 // The old getter exposed the signed server ID as an unsigned bit pattern.
@@ -51,6 +51,207 @@ pub(super) fn entity_is_dead(
     entity: Resource<Entity>,
 ) -> wasmtime::Result<bool> {
     crate::pumpkin::plugin::entity_state::Host::is_alive(state, entity).map(|alive| !alive)
+}
+
+// The old API exposed global thresholds as instance methods.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "The legacy adapter receives a borrowed handle by value"
+)]
+pub(super) fn entity_max_air(
+    state: &PluginHostState,
+    entity: Resource<Entity>,
+) -> wasmtime::Result<i32> {
+    state.get(&entity)?;
+    Ok(entity_queries::max_air())
+}
+
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "The legacy adapter receives a borrowed handle by value"
+)]
+pub(super) fn entity_max_freeze_ticks(
+    state: &PluginHostState,
+    entity: Resource<Entity>,
+) -> wasmtime::Result<i32> {
+    state.get(&entity)?;
+    Ok(entity_queries::max_freeze_ticks())
+}
+
+pub(super) fn entity_air(
+    state: &mut PluginHostState,
+    entity: Resource<Entity>,
+) -> wasmtime::Result<i32> {
+    crate::pumpkin::plugin::entity_queries::Host::remaining_air(state, entity)
+        .map(Option::unwrap_or_default)
+}
+
+pub(super) fn entity_set_air(
+    state: &mut PluginHostState,
+    entity: Resource<Entity>,
+    air: i32,
+) -> wasmtime::Result<()> {
+    crate::pumpkin::plugin::entity_queries::Host::set_remaining_air(state, entity, air).map(|_| ())
+}
+
+pub(super) fn entity_pickup_delay(
+    state: &mut PluginHostState,
+    entity: Resource<Entity>,
+) -> wasmtime::Result<Option<u32>> {
+    Ok(crate::pumpkin::plugin::entity_queries::Host::pickup_delay(state, entity)?.map(u32::from))
+}
+
+pub(super) async fn entity_set_stack(
+    accessor: Store<'_>,
+    entity: Resource<Entity>,
+    item: Resource<ItemStack>,
+) -> wasmtime::Result<bool> {
+    let stack = accessor.take_res(item)?;
+    let entity = accessor.get_res(&entity)?;
+    Ok(entity_queries::set_item_stack(&entity, &stack).await)
+}
+
+pub(super) async fn entity_teleport(
+    accessor: Store<'_>,
+    entity: Resource<Entity>,
+    pos: Position,
+    world: Resource<World>,
+) -> wasmtime::Result<()> {
+    teleport(accessor, entity, pos, None, None, world).await
+}
+
+pub(super) async fn entity_teleport_rotated(
+    accessor: Store<'_>,
+    entity: Resource<Entity>,
+    pos: Position,
+    yaw: f32,
+    pitch: f32,
+    world: Resource<World>,
+) -> wasmtime::Result<()> {
+    teleport(accessor, entity, pos, Some(yaw), Some(pitch), world).await
+}
+
+async fn teleport(
+    accessor: Store<'_>,
+    entity: Resource<Entity>,
+    pos: Position,
+    yaw: Option<f32>,
+    pitch: Option<f32>,
+    world: Resource<World>,
+) -> wasmtime::Result<()> {
+    let world = accessor.take_res(world)?;
+    let entity = accessor.get_res(&entity)?;
+    run_blocking(accessor, move || {
+        entity_movement::teleport(&entity, &world, pos.into(), yaw, pitch)
+    })
+    .await?
+    .map_err(wasmtime::Error::msg)
+}
+
+// The old setter always attempted dismount before mounting a replacement.
+pub(super) async fn entity_set_vehicle(
+    accessor: Store<'_>,
+    entity: Resource<Entity>,
+    vehicle: Option<Resource<Entity>>,
+) -> wasmtime::Result<()> {
+    let vehicle = vehicle.map(|v| accessor.take_res(v)).transpose()?;
+    let entity = accessor.get_res(&entity)?;
+    run_blocking(accessor, move || {
+        if let Some(current) = entity_movement::vehicle(&entity) {
+            let _ = entity_movement::dismount(&current, &entity);
+        }
+        if let Some(next) = vehicle {
+            let _ = entity_movement::mount(&next, &entity);
+        }
+    })
+    .await
+}
+
+pub(super) async fn entity_add_passenger(
+    accessor: Store<'_>,
+    entity: Resource<Entity>,
+    passenger: Resource<Entity>,
+) -> wasmtime::Result<()> {
+    let passenger = accessor.take_res(passenger)?;
+    let vehicle = accessor.get_res(&entity)?;
+    run_blocking(accessor, move || {
+        let _ = entity_movement::mount(&vehicle, &passenger);
+    })
+    .await
+}
+
+pub(super) async fn entity_remove_passenger(
+    accessor: Store<'_>,
+    entity: Resource<Entity>,
+    passenger: Resource<Entity>,
+) -> wasmtime::Result<()> {
+    let passenger = accessor.take_res(passenger)?;
+    let vehicle = accessor.get_res(&entity)?;
+    run_blocking(accessor, move || {
+        let _ = entity_movement::dismount(&vehicle, &passenger);
+    })
+    .await
+}
+
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "The legacy adapter receives a borrowed handle by value"
+)]
+pub(super) fn entity_name(
+    state: &mut PluginHostState,
+    entity: Resource<Entity>,
+    name: Resource<TextComponent>,
+) -> wasmtime::Result<()> {
+    let text = state.take(name)?;
+    let target = state.get(&entity)?;
+    pumpkin_plugin_host::entity_queries::set_custom_name(target, &text);
+    Ok(())
+}
+
+pub(super) fn entity_raycast(
+    state: &mut PluginHostState,
+    entity: Resource<Entity>,
+    distance: f64,
+    fluids: bool,
+) -> wasmtime::Result<Option<super::v0_2_world::RaycastResult>> {
+    use super::v0_2_world::RaycastResult;
+    use crate::pumpkin::plugin::entity_queries::Host;
+    Ok(state
+        .trace_block(entity, distance, fluids)?
+        .map(|hit| RaycastResult {
+            pos: hit.pos,
+            face: hit.face,
+        }))
+}
+
+pub(super) fn entity_target(
+    state: &mut PluginHostState,
+    entity: Resource<Entity>,
+    distance: f64,
+) -> wasmtime::Result<Option<Resource<Entity>>> {
+    use crate::pumpkin::plugin::entity_queries::Host;
+    Ok(state.trace_entity(entity, distance)?.map(|hit| hit.entity))
+}
+
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "The legacy adapter receives a borrowed WIT handle by value"
+)]
+pub(super) fn entity_is_living(
+    state: &PluginHostState,
+    entity: Resource<Entity>,
+) -> wasmtime::Result<bool> {
+    Ok(state.get(&entity)?.get_living_entity().is_some())
+}
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "The legacy adapter receives a borrowed WIT handle by value"
+)]
+pub(super) fn entity_is_mob(
+    state: &PluginHostState,
+    entity: Resource<Entity>,
+) -> wasmtime::Result<bool> {
+    Ok(state.get(&entity)?.get_mob().is_some())
 }
 
 // The original constructor named the screen parameter `type`.

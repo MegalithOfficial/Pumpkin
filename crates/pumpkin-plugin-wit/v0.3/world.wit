@@ -400,78 +400,7 @@ interface %world {
         id: u16,
     }
 
-    resource entity {
-        get-type: func() -> entity-type;
-
-        teleport: async func(pos: position, world-ref: %world);
-        teleport-with-rotation: async func(pos: position, yaw: f32, pitch: f32, world-ref: %world);
-        get-pose: func() -> entity-pose;
-        set-pose: async func(pose: entity-pose);
-        get-name: func() -> text-component;
-        set-custom-name: func(name: text-component);
-        clear-custom-name: func();
-        get-custom-name: func() -> option<text-component>;
-        set-swimming: async func(swimming: bool);
-        get-remaining-air: func() -> s32;
-        set-remaining-air: func(air: s32);
-        get-max-air: func() -> s32;
-
-        get-nearby-entities: func(x: f64, y: f64, z: f64) -> list<entity>;
-
-        get-vehicle: func() -> option<entity>;
-        set-vehicle: async func(vehicle: option<entity>);
-        get-passengers: func() -> list<entity>;
-        add-passenger: async func(passenger: entity);
-        remove-passenger: async func(passenger: entity);
-        eject-passengers: async func();
-
-        get-bounding-box: func() -> bounding-box;
-
-
-        /// Returns the maximum number of freeze ticks before this entity is fully frozen (140).
-        get-max-freeze-ticks: func() -> s32;
-        /// Performs a raycast from the entity's eye position in its looking direction.
-        raycast: func(max-distance: f64, fluid-handling: bool) -> option<raycast-result>;
-
-        /// Performs a ray-trace from the entity's eye position in its looking direction to find the targeted block.
-        ray-trace-block: func(max-distance: f64, include-fluids: bool) -> option<ray-trace-block-result>;
-
-        /// Performs a ray-trace from the entity's eye position in its looking direction to find the targeted entity.
-        ray-trace-entity: func(max-distance: f64) -> option<ray-trace-entity-result>;
-
-        /// Returns the entity currently targeted in the looking direction within the specified distance.
-        get-target-entity: func(max-distance: f64) -> option<entity>;
-
-        /// Sets a namespaced custom data value on this entity.
-        set-custom-data: func(namespace: string, key: string, value: nbt-tree);
-        /// Returns a namespaced custom data value from this entity, if set.
-        get-custom-data: func(namespace: string, key: string) -> option<nbt-tree>;
-        /// Removes a namespaced custom data value from this entity.
-        remove-custom-data: func(namespace: string, key: string);
-        /// Returns whether this entity has a namespaced custom data value.
-        has-custom-data: func(namespace: string, key: string) -> bool;
-
-        /// Returns this entity as a living-entity if it has health and attributes, or none otherwise.
-        as-living: func() -> option<living-entity>;
-
-        /// Returns this entity as a mob if it is an AI-driven mob entity, or none otherwise.
-        as-mob: func() -> option<mob>;
-
-        /// Returns whether this entity is a living entity.
-        is-living: func() -> bool;
-
-        /// Returns whether this entity is an AI-driven mob.
-        is-mob: func() -> bool;
-
-        /// If this entity is a dropped item entity, returns a copy of its item stack.
-        get-item-stack: func() -> option<item-stack>;
-        /// If this entity is a dropped item entity, updates its item stack and syncs it to clients.
-        set-item-stack: async func(item: item-stack) -> bool;
-        /// If this entity is a dropped item entity, returns its remaining pickup delay in ticks.
-        get-pickup-delay: func() -> option<u32>;
-        /// If this entity is a dropped item entity, sets its pickup delay in ticks.
-        set-pickup-delay: func(ticks: u8) -> bool;
-    }
+    resource entity {}
 
     /// Represents a living entity with health, combat stats, attributes, and equipment (mobs, players, armor stands).
     resource living-entity {
@@ -593,14 +522,6 @@ interface %world {
         set-freeze-ticks: func(ticks: s32);
         /// Returns the number of freeze ticks currently on this entity.
         get-freeze-ticks: func() -> s32;
-    }
-
-    /// Result of a raycast operation.
-    record raycast-result {
-        /// The block position that was hit.
-        pos: block-pos,
-        /// The face of the block that was hit.
-        face: block-direction,
     }
 
     /// Detailed result of a block ray-trace operation.

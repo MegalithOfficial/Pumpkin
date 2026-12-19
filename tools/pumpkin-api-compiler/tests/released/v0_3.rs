@@ -4,7 +4,7 @@ use pumpkin_plugin_api::{
         biomes::Biome,
         chunks,
         common::{BlockPos, NbtTag, NbtTree},
-        datapack, entity_state,
+        datapack, entity_movement, entity_queries, entity_state,
         item_stack::ItemStack,
         logging, server_status,
         sounds::{Sound, SoundCategory},
@@ -205,6 +205,25 @@ impl Plugin for Probe {
         if !hits.iter().any(|hit| entity_state::id(&hit.entity) == id) {
             return Err("missing owned ray hit".into());
         }
+        item.set_int(ns, key, 23).await;
+        let copied = entity_queries::item_stack_copy(&item).ok_or("missing dropped stack")?;
+        if item.get_int(ns, key).await != Some(23)
+            || entity_queries::as_mob(&item).is_some()
+            || entity_queries::as_living(&item).is_some()
+            || entity_queries::remaining_air(&item).is_some()
+            || !entity_queries::set_pickup_delay(&item, 31)
+            || entity_queries::pickup_delay(&item) != Some(31)
+            || !entity_queries::set_item_stack(&item, &copied).await
+            || copied.get_count().await != 2
+            || entity_movement::mount(&item, &item).await
+            || entity_movement::vehicle(&item).is_some()
+            || entity_queries::nearby(&item, 1., 1., 1.)
+                .iter()
+                .any(|other| entity_state::id(other) == id)
+        {
+            return Err("entity queries or borrowed stack failed".into());
+        }
+        item.remove_custom_data(ns, key).await;
         entity_state::set_visual_fire(&item, true);
         if !entity_state::has_visual_fire(&item)
             || !entity_state::add_scoreboard_tag(&item, "probe")

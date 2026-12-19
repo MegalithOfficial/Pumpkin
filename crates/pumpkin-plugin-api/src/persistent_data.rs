@@ -325,19 +325,19 @@ impl PersistentDataHolder for ItemStack {
 
 impl PersistentDataHolder for Entity {
     async fn set_custom_data(&self, namespace: &str, key: &str, value: &NbtTree) {
-        self.set_custom_data(namespace, key, value);
+        crate::host::entity_queries::set_custom_data(self, namespace, key, value);
     }
 
     async fn get_custom_data(&self, namespace: &str, key: &str) -> Option<NbtTree> {
-        self.get_custom_data(namespace, key)
+        crate::host::entity_queries::custom_data(self, namespace, key)
     }
 
     async fn remove_custom_data(&self, namespace: &str, key: &str) {
-        self.remove_custom_data(namespace, key);
+        crate::host::entity_queries::remove_custom_data(self, namespace, key);
     }
 
     async fn has_custom_data(&self, namespace: &str, key: &str) -> bool {
-        self.has_custom_data(namespace, key)
+        crate::host::entity_queries::has_custom_data(self, namespace, key)
     }
 }
 
@@ -399,19 +399,21 @@ impl PersistentDataHolder for World {
 
 impl PersistentDataHolder for Player {
     async fn set_custom_data(&self, namespace: &str, key: &str, value: &NbtTree) {
-        self.as_entity().set_custom_data(namespace, key, value);
+        self.as_entity()
+            .set_custom_data(namespace, key, value)
+            .await;
     }
 
     async fn get_custom_data(&self, namespace: &str, key: &str) -> Option<NbtTree> {
-        self.as_entity().get_custom_data(namespace, key)
+        self.as_entity().get_custom_data(namespace, key).await
     }
 
     async fn remove_custom_data(&self, namespace: &str, key: &str) {
-        self.as_entity().remove_custom_data(namespace, key);
+        self.as_entity().remove_custom_data(namespace, key).await;
     }
 
     async fn has_custom_data(&self, namespace: &str, key: &str) -> bool {
-        self.as_entity().has_custom_data(namespace, key)
+        self.as_entity().has_custom_data(namespace, key).await
     }
 }
 

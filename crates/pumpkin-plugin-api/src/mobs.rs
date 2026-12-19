@@ -19,7 +19,7 @@ pub trait MobCast<'a>: Sized {
 
     /// Attempts to wrap an [`Entity`] reference if it is an AI mob matching this type.
     fn from_entity(entity: &'a Entity) -> Option<Self> {
-        let mob = entity.as_mob()?;
+        let mob = crate::host::entity_queries::as_mob(entity)?;
         // Note: as_mob() returns a new Resource handle, so we extract via MobData check.
         Self::from_mob_owned(mob)
     }
@@ -74,7 +74,7 @@ macro_rules! define_mob_wrapper {
             /// Wraps a borrowed [`Entity`] reference if it is an AI mob of the matching type.
             #[must_use]
             pub fn from_entity(entity: &'a Entity) -> Option<Self> {
-                let mob = entity.as_mob()?;
+                let mob = crate::host::entity_queries::as_mob(entity)?;
                 Self::from_mob_owned(mob)
             }
 

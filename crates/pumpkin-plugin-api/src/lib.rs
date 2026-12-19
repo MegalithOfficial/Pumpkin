@@ -86,8 +86,8 @@ pub use wit::pumpkin::plugin::{
     boss_bar, chunks, command as command_wit, common,
     context::{self, MarketplaceMetadata},
     damage_types as damage_types_wit, data_components, datapack as datapack_wit,
-    display as display_wit, enchantments as enchantments_wit, entity, entity_state,
-    entity_statuses as entity_statuses_wit,
+    display as display_wit, enchantments as enchantments_wit, entity, entity_movement,
+    entity_queries, entity_state, entity_statuses as entity_statuses_wit,
     entity_types::EntityType,
     event as events_wit, game_events as game_events_wit, gui, i18n, inventory as inventory_wit,
     ipc, item_stack, java_dialogs, java_packets, messages, operators, particles, permission,
@@ -143,7 +143,7 @@ pub use wit::pumpkin::plugin::scoreboard::{CollisionRule, NametagVisibility, Tea
 pub use wit::pumpkin::plugin::server::Dimension;
 pub use wit::pumpkin::plugin::world::{
     Block, BlockDirection, BlockState, BlockStateInfo, Flammable, LivingEntity, Mob, PathNodeType,
-    RayTraceBlockResult, RayTraceEntityResult, RaycastResult, World, WorldBorder,
+    RayTraceBlockResult, RayTraceEntityResult, World, WorldBorder,
 };
 pub use worldgen::{ChunkGenerator, GeneratorManager, register_chunk_generator};
 

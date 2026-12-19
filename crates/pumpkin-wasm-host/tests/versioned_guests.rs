@@ -920,3 +920,45 @@ fn block_entity_views_share_state_and_drop_independently() -> wasmtime::Result<(
     assert_eq!(Arc::strong_count(&shulker), 1);
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ray_hits_release_earlier_entities_when_the_table_fills() -> wasmtime::Result<()> {
+    use pumpkin_data::{dimension::Dimension, item::Item, item_stack::ItemStack};
+    use pumpkin_plugin_host::world_spawns;
+    use pumpkin_util::math::vector3::Vector3;
+    use pumpkin_wasm_host::pumpkin::plugin::{
+        world::{HostWorld, World},
+        world_queries::Host,
+    };
+
+    let (_dir, server) = test_server().await?;
+    let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
+    tokio::task::block_in_place(|| {
+        let stack = Arc::new(tokio::sync::Mutex::new(ItemStack::new(1, &Item::STONE)));
+        for y in [195., 200.] {
+            let pos = Vector3::new(0.5, y, 0.5);
+            assert!(world_spawns::drop_item(&world, pos, &stack, false).is_some());
+        }
+    });
+    let mut state = PluginHostState::new();
+    state.resource_table.set_max_capacity(2);
+    let handle = state.add::<World>(world)?;
+    let trace = |state: &mut PluginHostState| {
+        Host::trace_entities(
+            state,
+            Resource::new_borrow(handle.rep()),
+            (0.5, 210., 0.5),
+            (0.5, 185., 0.5),
+        )
+    };
+    assert!(trace(&mut state).is_err());
+    state.resource_table.set_max_capacity(3);
+    let hits = trace(&mut state)?;
+    assert_eq!(hits.len(), 2);
+    for hit in hits {
+        state.drop(hit.entity)?;
+    }
+    HostWorld::drop(&mut state, handle)?;
+    assert!(state.resource_table.is_empty());
+    Ok(())
+}

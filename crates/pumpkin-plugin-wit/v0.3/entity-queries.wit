@@ -1,0 +1,94 @@
+// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+interface entity-queries {
+    use common.{entity-pose};
+    use common.{nbt-tree};
+    use entity-types.{entity-type};
+    use %world.{bounding-box};
+    use %world.{ray-trace-block-result};
+    use %world.{ray-trace-entity-result};
+    use item-stack.{item-stack};
+    use text.{text-component};
+    use %world.{entity};
+    use %world.{living-entity};
+    use %world.{mob};
+
+    /// Returns the current animation pose.
+    pose: func(entity: borrow<entity>) -> entity-pose;
+
+    /// Updates the pose and its dimensions.
+    set-pose: async func(entity: borrow<entity>, pose: entity-pose);
+
+    /// Updates swimming state and synchronizes the flag with tracking clients.
+    set-swimming: async func(entity: borrow<entity>, swimming: bool);
+
+    /// Returns the effective name, including the default name when no override exists.
+    name: func(entity: borrow<entity>) -> text-component;
+
+    /// Copies the name. The caller keeps the text handle.
+    set-custom-name: func(entity: borrow<entity>, name: borrow<text-component>);
+
+    /// Restores the default name.
+    clear-custom-name: func(entity: borrow<entity>);
+
+    /// Returns an independent copy of the name override, if set.
+    custom-name: func(entity: borrow<entity>) -> option<text-component>;
+
+    /// Returns the current world-space bounds.
+    bounds: func(entity: borrow<entity>) -> bounding-box;
+
+    /// Queries a box centered on the entity with half extents in blocks.
+    /// Includes players and excludes the calling entity.
+    nearby: func(entity: borrow<entity>, x: f64, y: f64, z: f64) -> list<entity>;
+
+    /// Finds the first block along the entity's line of sight. The distance is measured from the eyes.
+    trace-block: func(entity: borrow<entity>, max-distance: f64, include-fluids: bool) -> option<ray-trace-block-result>;
+
+    /// Finds the nearest other entity along the view ray. Blocks do not stop this query.
+    trace-entity: func(entity: borrow<entity>, max-distance: f64) -> option<ray-trace-entity-result>;
+
+    /// Opens a living view on the same entity if it has health and attributes.
+    as-living: func(entity: borrow<entity>) -> option<living-entity>;
+
+    /// Opens a mob view on the same entity if it is AI controlled.
+    as-mob: func(entity: borrow<entity>) -> option<mob>;
+
+    /// Stores a namespaced NBT value. Malformed trees fail before modifying the entity.
+    set-custom-data: func(entity: borrow<entity>, namespace: string, key: string, value: nbt-tree);
+
+    /// Returns a snapshot of the stored value, if present.
+    custom-data: func(entity: borrow<entity>, namespace: string, key: string) -> option<nbt-tree>;
+
+    /// Removes a namespaced value if present.
+    remove-custom-data: func(entity: borrow<entity>, namespace: string, key: string);
+
+    /// Tests for a key without copying the stored value.
+    has-custom-data: func(entity: borrow<entity>, namespace: string, key: string) -> bool;
+
+    /// Returns the registered type of this entity.
+    kind: func(entity: borrow<entity>) -> entity-type;
+
+    /// Returns the server threshold for full freezing, in ticks.
+    max-freeze-ticks: func() -> s32;
+
+    /// Returns the maximum air supply in ticks.
+    max-air: func() -> s32;
+
+    /// Returns the air supply for players. Other entities have no player breath manager.
+    remaining-air: func(entity: borrow<entity>) -> option<s32>;
+
+    /// Updates the player's air supply and notifies the client. Returns false for non-players.
+    set-remaining-air: func(entity: borrow<entity>, air: s32) -> bool;
+
+    /// Copies a dropped item's nonempty stack into a new handle.
+    item-stack-copy: func(entity: borrow<entity>) -> option<item-stack>;
+
+    /// Copies a stack into a dropped item and synchronizes it with tracking clients.
+    /// Returns false for other entity types. The input stack remains usable.
+    set-item-stack: async func(entity: borrow<entity>, item: borrow<item-stack>) -> bool;
+
+    /// Returns the pickup delay in ticks for dropped items.
+    pickup-delay: func(entity: borrow<entity>) -> option<u8>;
+
+    /// Sets the pickup delay in ticks. Returns false for entities other than dropped items.
+    set-pickup-delay: func(entity: borrow<entity>, ticks: u8) -> bool;
+}
