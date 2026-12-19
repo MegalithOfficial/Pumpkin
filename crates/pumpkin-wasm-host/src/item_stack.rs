@@ -43,11 +43,6 @@ impl From<&'static Enchantment> for WitEnchantment {
     }
 }
 
-impl From<WitAttribute> for &'static Attributes {
-    fn from(value: WitAttribute) -> Self {
-        super::living_entity::from_wit_attribute(value)
-    }
-}
 impl From<&'static Attributes> for WitAttribute {
     fn from(value: &'static Attributes) -> Self {
         to_wit_attribute(value)

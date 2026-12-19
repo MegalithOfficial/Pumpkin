@@ -59,7 +59,6 @@ pub mod scheduler;
 pub mod server;
 pub mod signature;
 pub mod state;
-pub mod text;
 pub mod uuid;
 pub mod world;
 pub mod worldgen_worker;

@@ -1,71 +1,4 @@
-use crate::pumpkin::plugin::{
-    attributes::Attribute, damage_types::DamageType as WitDamageType,
-    world::EquipmentSlot as WitEquipmentSlot,
-};
-
-#[must_use]
-pub const fn from_wit_attribute(attr: Attribute) -> &'static pumpkin_data::attributes::Attributes {
-    use pumpkin_data::attributes::Attributes;
-    match attr {
-        Attribute::AirDragModifier => &Attributes::AIR_DRAG_MODIFIER,
-        Attribute::Armor => &Attributes::ARMOR,
-        Attribute::ArmorToughness => &Attributes::ARMOR_TOUGHNESS,
-        Attribute::AttackDamage => &Attributes::ATTACK_DAMAGE,
-        Attribute::AttackKnockback => &Attributes::ATTACK_KNOCKBACK,
-        Attribute::AttackSpeed => &Attributes::ATTACK_SPEED,
-        Attribute::BelowNameDistance => &Attributes::BELOW_NAME_DISTANCE,
-        Attribute::BlockBreakSpeed => &Attributes::BLOCK_BREAK_SPEED,
-        Attribute::BlockInteractionRange => &Attributes::BLOCK_INTERACTION_RANGE,
-        Attribute::Bounciness => &Attributes::BOUNCINESS,
-        Attribute::BurningTime => &Attributes::BURNING_TIME,
-        Attribute::CameraDistance => &Attributes::CAMERA_DISTANCE,
-        Attribute::ExplosionKnockbackResistance => &Attributes::EXPLOSION_KNOCKBACK_RESISTANCE,
-        Attribute::EntityInteractionRange => &Attributes::ENTITY_INTERACTION_RANGE,
-        Attribute::FallDamageMultiplier => &Attributes::FALL_DAMAGE_MULTIPLIER,
-        Attribute::FlyingSpeed => &Attributes::FLYING_SPEED,
-        Attribute::FollowRange => &Attributes::FOLLOW_RANGE,
-        Attribute::FrictionModifier => &Attributes::FRICTION_MODIFIER,
-        Attribute::Gravity => &Attributes::GRAVITY,
-        Attribute::JumpStrength => &Attributes::JUMP_STRENGTH,
-        Attribute::KnockbackResistance => &Attributes::KNOCKBACK_RESISTANCE,
-        Attribute::Luck => &Attributes::LUCK,
-        Attribute::MaxAbsorption => &Attributes::MAX_ABSORPTION,
-        Attribute::MaxHealth => &Attributes::MAX_HEALTH,
-        Attribute::MiningEfficiency => &Attributes::MINING_EFFICIENCY,
-        Attribute::MovementEfficiency => &Attributes::MOVEMENT_EFFICIENCY,
-        Attribute::MovementSpeed => &Attributes::MOVEMENT_SPEED,
-        Attribute::NameTagDistance => &Attributes::NAME_TAG_DISTANCE,
-        Attribute::OxygenBonus => &Attributes::OXYGEN_BONUS,
-        Attribute::SafeFallDistance => &Attributes::SAFE_FALL_DISTANCE,
-        Attribute::Scale => &Attributes::SCALE,
-        Attribute::SneakingSpeed => &Attributes::SNEAKING_SPEED,
-        Attribute::SpawnReinforcements => &Attributes::SPAWN_REINFORCEMENTS,
-        Attribute::StepHeight => &Attributes::STEP_HEIGHT,
-        Attribute::SubmergedMiningSpeed => &Attributes::SUBMERGED_MINING_SPEED,
-        Attribute::SweepingDamageRatio => &Attributes::SWEEPING_DAMAGE_RATIO,
-        Attribute::TemptRange => &Attributes::TEMPT_RANGE,
-        Attribute::WaterMovementEfficiency => &Attributes::WATER_MOVEMENT_EFFICIENCY,
-        Attribute::WaypointTransmitRange => &Attributes::WAYPOINT_TRANSMIT_RANGE,
-        Attribute::WaypointReceiveRange => &Attributes::WAYPOINT_RECEIVE_RANGE,
-    }
-}
-
-#[must_use]
-pub const fn from_wit_equipment_slot(
-    slot: WitEquipmentSlot,
-) -> pumpkin_data::data_component_impl::EquipmentSlot {
-    use pumpkin_data::data_component_impl::EquipmentSlot;
-    match slot {
-        WitEquipmentSlot::MainHand => EquipmentSlot::MAIN_HAND,
-        WitEquipmentSlot::OffHand => EquipmentSlot::OFF_HAND,
-        WitEquipmentSlot::Feet => EquipmentSlot::FEET,
-        WitEquipmentSlot::Legs => EquipmentSlot::LEGS,
-        WitEquipmentSlot::Chest => EquipmentSlot::CHEST,
-        WitEquipmentSlot::Head => EquipmentSlot::HEAD,
-        WitEquipmentSlot::Body => EquipmentSlot::BODY,
-        WitEquipmentSlot::Saddle => EquipmentSlot::SADDLE,
-    }
-}
+use crate::pumpkin::plugin::damage_types::DamageType as WitDamageType;
 
 #[must_use]
 pub const fn to_wit_damage_type(damage_type: &pumpkin_data::damage::DamageType) -> WitDamageType {
@@ -79,11 +12,6 @@ pub fn from_wit_damage_type(wit: WitDamageType) -> pumpkin_data::damage::DamageT
         .unwrap_or(pumpkin_data::damage::DamageType::GENERIC)
 }
 
-impl From<WitEquipmentSlot> for pumpkin_data::data_component_impl::EquipmentSlot {
-    fn from(slot: WitEquipmentSlot) -> Self {
-        from_wit_equipment_slot(slot)
-    }
-}
 impl From<WitDamageType> for pumpkin_data::damage::DamageType {
     fn from(value: WitDamageType) -> Self {
         from_wit_damage_type(value)

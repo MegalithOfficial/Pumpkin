@@ -10,6 +10,12 @@ fn wire_name(name: &str) -> String {
     Ident::new(name.to_kebab_case()).to_string()
 }
 
+impl Field {
+    fn rust_ident(&self) -> syn::Ident {
+        format_ident!("{}", self.rust_name.as_ref().unwrap_or(&self.name))
+    }
+}
+
 impl Value {
     fn wire(&self) -> String {
         match self {
@@ -172,6 +178,7 @@ fn declaration(wit: &mut String, def: &Definition, layout: Option<&BTreeMap<&str
         name,
         ty,
         docs: field_docs,
+        ..
     } in &def.fields
     {
         let name = wire_name(name);
@@ -357,8 +364,9 @@ fn owned_conversions(
     let mut transferred = Vec::new();
     let mut inputs = Vec::new();
     let mut outputs = Vec::new();
-    for Field { name, ty, .. } in &def.fields {
-        let id = format_ident!("{name}");
+    for field in &def.fields {
+        let Field { name, ty, .. } = field;
+        let id = field.rust_ident();
         let wire = format_ident!("{}", name.to_snake_case());
         let owned = matches!(ty, Value::OwnedField { .. });
         if def.variant {
@@ -448,8 +456,9 @@ fn conversions(
     let mut output = TokenStream::new();
     for (from, to, to_guest) in [(host, &guest, true), (&guest, host, false)] {
         let body = if def.variant {
-            let arms = def.fields.iter().map(|Field { name: case, ty, .. }| {
-                let rust_case = format_ident!("{case}");
+            let arms = def.fields.iter().map(|field| {
+                let Field { name: case, ty, .. } = field;
+                let rust_case = field.rust_ident();
                 let wire_case = format_ident!("{}", case.to_upper_camel_case());
                 let (source_case, target_case) = if to_guest {
                     (rust_case, wire_case)
@@ -465,8 +474,9 @@ fn conversions(
             });
             quote!(match value {#(#arms),*})
         } else {
-            let fields = def.fields.iter().map(|Field { name, ty, .. }| {
-                let rust = format_ident!("{name}");
+            let fields = def.fields.iter().map(|field| {
+                let Field { name, ty, .. } = field;
+                let rust = field.rust_ident();
                 let wire = format_ident!("{}", name.to_snake_case());
                 let (source, target) = if to_guest { (rust, wire) } else { (wire, rust) };
                 let value = ty.convert(quote!(value.#source));
@@ -882,8 +892,8 @@ pub fn host(api: &Interface) -> Result<TokenStream, String> {
     Ok(quote! {const _:()={use crate::pumpkin::plugin::#module; #code};})
 }
 
-/// Bind an existing WIT enum to a shared Rust enum with matching variants.
-/// Exhaustive matches make a newly added or renamed case a compile error.
+/// Bind WIT cases to Rust variants or a declared constant namespace.
+/// Exhaustive matches check each case without relying on numeric discriminants.
 pub(crate) fn imported_enums(
     api: &Interface,
     package: &wit_parser::Resolve,
@@ -893,7 +903,8 @@ pub(crate) fn imported_enums(
     for (owner, def) in &api.structural {
         check_structural(package, owner, def)?;
     }
-    for (name, module) in &api.imported_enums {
+    for (name, import) in &api.imported_enums {
+        let module = &import.owner;
         let iface = package
             .interfaces
             .iter()
@@ -915,6 +926,22 @@ pub(crate) fn imported_enums(
         let ty = format_ident!("{name}");
         let wire = quote!(crate::pumpkin::plugin::#owner::#ty);
         let host = quote!(#source::#ty);
+        if let Some((path, borrowed)) = &import.constants {
+            let namespace = syn::parse_str::<syn::Path>(path).map_err(|e| e.to_string())?;
+            let borrow = borrowed.then(|| quote!(&));
+            let constants = def
+                .cases
+                .iter()
+                .map(|case| format_ident!("{}", case.name.replace('-', "_").to_ascii_uppercase()));
+            code.extend(quote! {
+                impl From<#wire> for #host {
+                    fn from(value: #wire) -> Self {
+                        match value { #(#wire::#cases => #borrow #namespace::#constants,)* }
+                    }
+                }
+            });
+            continue;
+        }
         code.extend(quote! {
             impl From<#wire> for #host{
                 fn from(value:#wire)->Self{match value{#(#wire::#cases=>Self::#cases,)*}}

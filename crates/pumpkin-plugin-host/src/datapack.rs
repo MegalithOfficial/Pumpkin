@@ -33,24 +33,8 @@ impl From<CoreInfo> for DatapackInfo {
 }
 
 /// Position options for enabling a datapack relative to other packs.
-#[api]
-pub enum EnablePosition {
-    First,
-    Last,
-    Before(String),
-    After(String),
-}
-
-impl From<EnablePosition> for DatapackEnablePosition {
-    fn from(position: EnablePosition) -> Self {
-        match position {
-            EnablePosition::First => Self::First,
-            EnablePosition::Last => Self::Last,
-            EnablePosition::Before(name) => Self::Before(name),
-            EnablePosition::After(name) => Self::After(name),
-        }
-    }
-}
+#[api(structural)]
+pub type EnablePosition = DatapackEnablePosition;
 
 fn pack_infos(packs: Vec<CoreInfo>) -> Vec<DatapackInfo> {
     packs.into_iter().map(DatapackInfo::from).collect()
@@ -105,7 +89,7 @@ pub fn enable_pack(
     Ok(DatapackManager::enable_pack(
         ctx.require_server()?,
         name,
-        position.into(),
+        position,
     ))
 }
 

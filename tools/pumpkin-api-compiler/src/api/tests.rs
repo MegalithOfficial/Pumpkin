@@ -265,6 +265,29 @@ fn shared_types_resolve_across_modules_in_any_order() {
     let source = resolve.interfaces[map["samples"]].types["reading"];
     let alias = resolve.interfaces[map["reports"]].types["reading"];
     assert!(matches!(resolve.types[alias].kind, TypeDefKind::Type(Type::Id(id)) if id == source));
+    fs::write(
+        &samples,
+        r#"
+        #[api(import = "sensor")] pub type Reading = native::Reading;
+        #[api(import = "sensor")] pub type Internal = native::Internal;
+        #[api] pub fn refresh() {}
+    "#,
+    )
+    .unwrap();
+    let interfaces = collect(root).unwrap();
+    assert_eq!(
+        interfaces[1].imports,
+        [("sensor".into(), "Reading".into())].into()
+    );
+    fs::write(
+        &samples,
+        r#"
+        #[api(import = "samples")] pub type Reading = native::Reading;
+        #[api] pub fn refresh() {}
+    "#,
+    )
+    .unwrap();
+    assert!(collect(root).unwrap()[1].external_wit);
     fs::write(&samples, "pub struct Reading { pub amount: u32 }").unwrap();
     assert!(
         collect(root)
@@ -518,6 +541,9 @@ fn workspace_values_round_trip_through_a_reexport() -> Result<(), Box<dyn std::e
         api.join("history.rs"),
         r#"
         use example_model::History as Input;
+        /// Public mode.
+        #[api(structural(Brief = "short"))]
+        pub type View = example_model::model::Mode;
         #[api] pub fn echo(value: Input) -> example_model::model::History { value }
     "#,
     )?;
@@ -539,15 +565,19 @@ fn workspace_values_round_trip_through_a_reexport() -> Result<(), Box<dyn std::e
     let wit = operations::wit(history);
     assert!(wit.contains("entries: list<option<entry>>"));
     assert!(!wit.contains("internal"));
+    assert!(wit.contains("/// Public mode.\n    enum view"));
+    assert!(wit.contains("snapshot(view)"));
     let conversions = operations::value_conversions(history)?;
     let program = format!(
         r#"
         extern crate self as example_model;
+        extern crate self as pumpkin_plugin_host;
+        pub mod history {{ pub type View = crate::model::Mode; }}
         pub mod model {{ {values} }}
         pub use model::History;
         mod pumpkin {{ pub mod plugin {{ pub mod history {{
-            pub enum Mode {{ Full, Brief }}
-            pub enum Entry {{ Snapshot(Mode), Message(String), Deleted }}
+            pub enum View {{ Full, Short }}
+            pub enum Entry {{ Snapshot(View), Message(String), Deleted }}
             pub struct History {{ pub entries: Vec<Option<Entry>> }}
         }} }} }}
         {conversions}
@@ -575,7 +605,7 @@ fn workspace_values_round_trip_through_a_reexport() -> Result<(), Box<dyn std::e
     assert!(std::process::Command::new(bin).status()?.success());
     fs::write(
         model.join("model.rs"),
-        "pub struct History { pub nested: Vec<History> }",
+        "pub enum Mode { Brief } pub struct History { pub nested: Vec<History> }",
     )?;
     assert!(collect(&api).unwrap_err().contains("recursive WIT value"));
     fs::write(
@@ -636,6 +666,16 @@ fn structural_imports_check_field_order_before_emitting_glue()
             operations::imported_enums(&interfaces[0], &package).is_ok(),
             valid
         );
+    }
+    for (rename, message) in [
+        ("lower = \"low\"", "unknown"),
+        ("low = \"high\"", "duplicate"),
+    ] {
+        fs::write(
+            api.join("history.rs"),
+            format!("#[api(structural({rename}))] pub type Range = crate::values::Bounds;"),
+        )?;
+        assert!(collect(api).unwrap_err().contains(message));
     }
     Ok(())
 }

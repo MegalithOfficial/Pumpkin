@@ -13,7 +13,7 @@ pub type LivingEntity = crate::display::Entity;
 pub type Mob = crate::display::Entity;
 #[api(resource = "item-stack")]
 pub type ItemStack = crate::item_stack::SharedStack;
-#[api(import = "world", name = "equipment-slot")]
+#[api(import = "world", constants = Self)]
 pub type EquipmentSlot = pumpkin_data::data_component_impl::EquipmentSlot;
 #[api(import = "attributes", name = "attribute")]
 pub type Attribute = crate::item_stack::Attribute;

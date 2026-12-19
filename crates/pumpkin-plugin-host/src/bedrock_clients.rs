@@ -67,7 +67,7 @@ pub fn reset_scoreboard(player: &BedrockPlayer) {
     player.reset_scoreboard();
 }
 
-#[api(import = "player", name = "bedrock-status-flag")]
+#[api(import = "player", constants = pumpkin_protocol::bedrock::client::set_actor_data::entity_data_flag)]
 pub type BedrockStatusFlag = u32;
 
 fn flag_word(
@@ -140,11 +140,18 @@ pub async fn send_resource_packs_info(player: &BedrockPlayer, info: BedrockResou
     }
 }
 
+#[api(
+    import = "player",
+    name = "bedrock-disconnect-reason",
+    structural(NoWiFi = "no-wifi")
+)]
+pub type BedrockDisconnectReason = pumpkin_core::net::DisconnectReason;
+
 #[api(import = "player", name = "bedrock-kick-options")]
 pub type BedrockKickOptions = KickOptions;
 
 pub struct KickOptions {
-    pub reason: pumpkin_core::net::DisconnectReason,
+    pub reason: BedrockDisconnectReason,
     pub message: String,
     pub skip_message: bool,
     pub filtered_message: String,

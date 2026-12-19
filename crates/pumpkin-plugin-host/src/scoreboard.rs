@@ -100,95 +100,20 @@ impl From<DisplaySlot> for pumpkin_data::scoreboard::ScoreboardDisplaySlot {
     }
 }
 /// Which players see team members’ name tags.
-#[api]
-#[derive(Clone, Copy)]
-pub enum NametagVisibility {
-    Always,
-    Never,
-    HideForOtherTeams,
-    HideForOwnTeam,
-}
-impl From<NametagVisibility> for board::NameTagVisibility {
-    fn from(value: NametagVisibility) -> Self {
-        match value {
-            NametagVisibility::Always => Self::Always,
-            NametagVisibility::Never => Self::Never,
-            NametagVisibility::HideForOtherTeams => Self::HideForOtherTeams,
-            NametagVisibility::HideForOwnTeam => Self::HideForOwnTeam,
-        }
-    }
-}
-impl From<board::NameTagVisibility> for NametagVisibility {
-    fn from(value: board::NameTagVisibility) -> Self {
-        match value {
-            board::NameTagVisibility::Always => Self::Always,
-            board::NameTagVisibility::Never => Self::Never,
-            board::NameTagVisibility::HideForOtherTeams => Self::HideForOtherTeams,
-            board::NameTagVisibility::HideForOwnTeam => Self::HideForOwnTeam,
-        }
-    }
-}
+#[api(structural)]
+pub type NametagVisibility = board::NameTagVisibility;
+
 /// Which players team members can push.
-#[api]
-#[derive(Clone, Copy)]
-pub enum CollisionRule {
-    Always,
-    Never,
-    PushOtherTeams,
-    PushOwnTeam,
-}
-impl From<CollisionRule> for board::CollisionRule {
-    fn from(value: CollisionRule) -> Self {
-        match value {
-            CollisionRule::Always => Self::Always,
-            CollisionRule::Never => Self::Never,
-            CollisionRule::PushOtherTeams => Self::PushOtherTeams,
-            CollisionRule::PushOwnTeam => Self::PushOwnTeam,
-        }
-    }
-}
-impl From<board::CollisionRule> for CollisionRule {
-    fn from(value: board::CollisionRule) -> Self {
-        match value {
-            board::CollisionRule::Always => Self::Always,
-            board::CollisionRule::Never => Self::Never,
-            board::CollisionRule::PushOtherTeams => Self::PushOtherTeams,
-            board::CollisionRule::PushOwnTeam => Self::PushOwnTeam,
-        }
-    }
-}
+#[api(structural)]
+pub type CollisionRule = board::CollisionRule;
+
 /// Ordering of scores on a Bedrock objective.
-#[api]
-#[derive(Clone, Copy)]
-pub enum BedrockSortOrder {
-    Ascending,
-    Descending,
-}
-impl From<BedrockSortOrder> for board::BedrockSortOrder {
-    fn from(value: BedrockSortOrder) -> Self {
-        match value {
-            BedrockSortOrder::Ascending => Self::Ascending,
-            BedrockSortOrder::Descending => Self::Descending,
-        }
-    }
-}
+#[api(structural)]
+pub type BedrockSortOrder = board::BedrockSortOrder;
+
 /// Display locations supported by Bedrock.
-#[api]
-#[derive(Clone, Copy)]
-pub enum BedrockDisplaySlot {
-    PlayerList,
-    Sidebar,
-    BelowName,
-}
-impl From<BedrockDisplaySlot> for board::BedrockDisplaySlot {
-    fn from(value: BedrockDisplaySlot) -> Self {
-        match value {
-            BedrockDisplaySlot::PlayerList => Self::PlayerList,
-            BedrockDisplaySlot::Sidebar => Self::Sidebar,
-            BedrockDisplaySlot::BelowName => Self::BelowName,
-        }
-    }
-}
+#[api(structural)]
+pub type BedrockDisplaySlot = board::BedrockDisplaySlot;
 
 /// Team presentation and interaction rules. Membership is managed separately.
 #[api]
@@ -211,8 +136,8 @@ impl TeamSettings {
             display_name: self.display_name,
             options: (i8::from(self.friendly_fire) * Team::ALLOW_FRIENDLY_FIRE)
                 | (i8::from(self.see_friendly_invisibles) * Team::SEE_FRIENDLY_INVISIBLES),
-            nametag_visibility: self.nametag_visibility.into(),
-            collision_rule: self.collision_rule.into(),
+            nametag_visibility: self.nametag_visibility,
+            collision_rule: self.collision_rule,
             color: self.color,
             player_prefix: self.prefix,
             player_suffix: self.suffix,
@@ -226,8 +151,8 @@ impl From<&Team> for TeamSettings {
             display_name: team.display_name.clone(),
             friendly_fire: team.is_allow_friendly_fire(),
             see_friendly_invisibles: team.can_see_friendly_invisibles(),
-            nametag_visibility: team.nametag_visibility.into(),
-            collision_rule: team.collision_rule.into(),
+            nametag_visibility: team.nametag_visibility,
+            collision_rule: team.collision_rule,
             color: team.color,
             prefix: team.player_prefix.clone(),
             suffix: team.player_suffix.clone(),
@@ -540,7 +465,7 @@ impl BedrockScoreboard {
                 board::BedrockObjective {
                     name,
                     display_name,
-                    sort_order: sort_order.into(),
+                    sort_order,
                 },
             );
         })
@@ -558,7 +483,7 @@ impl BedrockScoreboard {
                 board::BedrockObjective {
                     name,
                     display_name,
-                    sort_order: sort_order.into(),
+                    sort_order,
                 },
             );
         })
@@ -573,11 +498,11 @@ impl BedrockScoreboard {
         slot: BedrockDisplaySlot,
         objective_name: &str,
     ) -> HostResult<()> {
-        self.ensure(|sb| sb.set_display_objective(&self.0, slot.into(), Some(objective_name)))
+        self.ensure(|sb| sb.set_display_objective(&self.0, slot, Some(objective_name)))
     }
     /// Hides the objective in this slot without deleting it.
     pub fn clear_display_slot(&self, slot: BedrockDisplaySlot) {
-        self.existing(|sb| sb.clear_display_objective(&self.0, slot.into()));
+        self.existing(|sb| sb.clear_display_objective(&self.0, slot));
     }
     /// Sets an entry's score, activating the private board if needed.
     pub fn update_score(

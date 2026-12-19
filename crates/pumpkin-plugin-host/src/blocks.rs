@@ -1,6 +1,11 @@
 use pumpkin_data::{Block as NativeBlock, BlockId, BlockState as NativeState, BlockStateId};
 use pumpkin_macros::api;
 
+#[api(import = "world")]
+pub type PistonBehavior = pumpkin_data::block_state::PistonBehavior;
+#[api(import = "world")]
+pub type NoteblockInstrument = pumpkin_data::block_properties::NoteblockInstrument;
+
 #[api(import = "world", name = "block")]
 pub type Block = &'static NativeBlock;
 #[api(import = "world", name = "block-state")]

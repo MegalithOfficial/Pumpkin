@@ -1,8 +1,6 @@
 use crate::LockIgnorePoison;
 
 use pumpkin_data::BlockDirection as InternalBlockDirection;
-use pumpkin_data::block_properties::NoteblockInstrument as InternalNoteblockInstrument;
-use pumpkin_data::block_state::PistonBehavior;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_world::world::BlockFlags;
 use std::sync::{Arc, Mutex as StdMutex};
@@ -12,9 +10,8 @@ use crate::pumpkin::plugin::game_rules::{
     GameRule as WitGameRule, GameRuleValue as WitGameRuleValue,
 };
 use crate::pumpkin::plugin::world::{
-    Block as WitBlock, BlockDirection as WitBlockDirection, BlockFlags as WitBlockFlags,
-    BlockPos as WitBlockPos, BlockState as WitBlockState, Flammable as WitFlammable,
-    NoteblockInstrument as WitNoteblockInstrument, PistonBehavior as WitPistonBehavior,
+    Block as WitBlock, BlockFlags as WitBlockFlags, BlockPos as WitBlockPos,
+    BlockState as WitBlockState, Flammable as WitFlammable,
     RayTraceBlockResult as WitRayTraceBlockResult, RayTraceEntityResult as WitRayTraceEntityResult,
 };
 use crate::state::PluginHostState;
@@ -79,51 +76,6 @@ impl From<WitBlockFlags> for BlockFlags {
     }
 }
 
-pub(crate) const fn to_wasm_block_direction(dir: InternalBlockDirection) -> WitBlockDirection {
-    match dir {
-        InternalBlockDirection::Down => WitBlockDirection::Down,
-        InternalBlockDirection::Up => WitBlockDirection::Up,
-        InternalBlockDirection::North => WitBlockDirection::North,
-        InternalBlockDirection::South => WitBlockDirection::South,
-        InternalBlockDirection::West => WitBlockDirection::West,
-        InternalBlockDirection::East => WitBlockDirection::East,
-    }
-}
-
-pub(crate) const fn to_wit_noteblock_instrument(
-    instr: InternalNoteblockInstrument,
-) -> WitNoteblockInstrument {
-    match instr {
-        InternalNoteblockInstrument::Harp => WitNoteblockInstrument::Harp,
-        InternalNoteblockInstrument::Basedrum => WitNoteblockInstrument::Basedrum,
-        InternalNoteblockInstrument::Snare => WitNoteblockInstrument::Snare,
-        InternalNoteblockInstrument::Hat => WitNoteblockInstrument::Hat,
-        InternalNoteblockInstrument::Bass => WitNoteblockInstrument::Bass,
-        InternalNoteblockInstrument::Flute => WitNoteblockInstrument::Flute,
-        InternalNoteblockInstrument::Bell => WitNoteblockInstrument::Bell,
-        InternalNoteblockInstrument::Guitar => WitNoteblockInstrument::Guitar,
-        InternalNoteblockInstrument::Chime => WitNoteblockInstrument::Chime,
-        InternalNoteblockInstrument::Xylophone => WitNoteblockInstrument::Xylophone,
-        InternalNoteblockInstrument::IronXylophone => WitNoteblockInstrument::IronXylophone,
-        InternalNoteblockInstrument::CowBell => WitNoteblockInstrument::CowBell,
-        InternalNoteblockInstrument::Didgeridoo => WitNoteblockInstrument::Didgeridoo,
-        InternalNoteblockInstrument::Bit => WitNoteblockInstrument::Bit,
-        InternalNoteblockInstrument::Banjo => WitNoteblockInstrument::Banjo,
-        InternalNoteblockInstrument::Pling => WitNoteblockInstrument::Pling,
-        InternalNoteblockInstrument::Trumpet => WitNoteblockInstrument::Trumpet,
-        InternalNoteblockInstrument::TrumpetExposed => WitNoteblockInstrument::TrumpetExposed,
-        InternalNoteblockInstrument::TrumpetOxidized => WitNoteblockInstrument::TrumpetOxidized,
-        InternalNoteblockInstrument::TrumpetWeathered => WitNoteblockInstrument::TrumpetWeathered,
-        InternalNoteblockInstrument::Zombie => WitNoteblockInstrument::Zombie,
-        InternalNoteblockInstrument::Skeleton => WitNoteblockInstrument::Skeleton,
-        InternalNoteblockInstrument::Creeper => WitNoteblockInstrument::Creeper,
-        InternalNoteblockInstrument::Dragon => WitNoteblockInstrument::Dragon,
-        InternalNoteblockInstrument::WitherSkeleton => WitNoteblockInstrument::WitherSkeleton,
-        InternalNoteblockInstrument::Piglin => WitNoteblockInstrument::Piglin,
-        InternalNoteblockInstrument::CustomHead => WitNoteblockInstrument::CustomHead,
-    }
-}
-
 pub(crate) fn to_wit_block(block: &pumpkin_data::Block) -> WitBlock {
     WitBlock {
         id: block.id.as_u16(),
@@ -166,20 +118,14 @@ pub(crate) fn to_wit_block_state(
         is_solid: state.is_solid(),
         is_full_cube: state.is_full_cube(),
         has_random_ticks: state.has_random_ticks(),
-        piston_behavior: match block.piston_behavior {
-            PistonBehavior::Normal => WitPistonBehavior::Normal,
-            PistonBehavior::Destroy => WitPistonBehavior::Destroy,
-            PistonBehavior::Block => WitPistonBehavior::Block,
-            PistonBehavior::Ignore => WitPistonBehavior::Ignore,
-            PistonBehavior::PushOnly => WitPistonBehavior::PushOnly,
-        },
+        piston_behavior: block.piston_behavior.into(),
         burnable: state.burnable(),
         tool_required: state.tool_required(),
         sided_transparency: state.sided_transparency(),
         replaceable: state.replaceable(),
         is_solid_block: state.is_solid_block(),
         block_entity_type: block.block_entity_type,
-        instrument: to_wit_noteblock_instrument(block.instrument),
+        instrument: block.instrument.into(),
         collision_shapes: state
             .get_block_collision_shapes_at(internal_pos)
             .map(Into::into)
@@ -279,7 +225,7 @@ impl From<pumpkin_plugin_host::world_queries::BlockHit> for WitRayTraceBlockResu
     fn from((pos, face, hit): pumpkin_plugin_host::world_queries::BlockHit) -> Self {
         Self {
             pos: pos.into(),
-            face: to_wasm_block_direction(face),
+            face: face.into(),
             hit_pos: hit.into(),
         }
     }

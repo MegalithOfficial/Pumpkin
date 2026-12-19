@@ -12,7 +12,7 @@ use tokio::sync::Mutex;
 
 pub const API_SINCE: &str = "0.1.0";
 
-#[api(import = "attributes", name = "attribute")]
+#[api(import = "attributes", constants = pumpkin_data::attributes::Attributes)]
 pub type Attribute = &'static pumpkin_data::attributes::Attributes;
 #[api(import = "attributes", name = "attribute-modifier")]
 pub type AttributeModifier = crate::living::AttributeModifier;

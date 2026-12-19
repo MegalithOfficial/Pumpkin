@@ -21,6 +21,8 @@ fn valid_identifier(name: &str) -> bool {
 #[derive(Default)]
 struct Attr {
     structural: bool,
+    constants: Option<String>,
+    renames: BTreeMap<String, String>,
     mapped: bool,
     import: Option<String>,
     resource: Option<String>,
@@ -69,7 +71,29 @@ fn attr(attrs: &[Attribute], names: &Names) -> Result<Option<Attr>, String> {
                         opts.resource = Some(value)
                     }
                 }
-                "structural" => opts.structural = true,
+                "constants" => {
+                    opts.constants = Some(
+                        names
+                            .path(&meta.value()?.parse::<syn::Path>()?)
+                            .map_err(|e| meta.error(e))?,
+                    )
+                }
+                "structural" => {
+                    opts.structural = true;
+                    if meta.input.peek(syn::token::Paren) {
+                        meta.parse_nested_meta(|field| {
+                            let rust = field.path.require_ident()?.to_string();
+                            let wire = field.value()?.parse::<syn::LitStr>()?.value();
+                            if !valid_identifier(&wire) || wire.to_kebab_case() != wire {
+                                return Err(field.error("expected a kebab-case identifier"));
+                            }
+                            if opts.renames.insert(rust, wire).is_some() {
+                                return Err(field.error("duplicate structural member"));
+                            }
+                            Ok(())
+                        })?;
+                    }
+                }
                 "mapped" => opts.mapped = true,
                 "skip" => opts.skip = true,
                 "guest_allocation_error" => opts.guest_allocation_error = true,
@@ -81,10 +105,17 @@ fn attr(attrs: &[Attribute], names: &Names) -> Result<Option<Attr>, String> {
             Ok(())
         })
         .map_err(|e| e.to_string())?;
-        if opts.structural && (opts.import.is_none() || opts.name.is_none() || seen.len() != 3) {
-            return Err("structural requires a named WIT import".into());
+        if opts.structural
+            && seen.len() != 1
+            && (opts.import.is_none() || opts.name.is_none() || seen.len() != 3)
+        {
+            return Err("structural requires a standalone alias or named WIT import".into());
+        }
+        if opts.constants.is_some() && (seen.len() != 2 || opts.import.is_none()) {
+            return Err("constants requires an enum import".into());
         }
         let mapping = opts.structural
+            || opts.constants.is_some()
             || seen.len() == 2
                 && ((opts.mapped && (opts.resource.is_some() || opts.import.is_some()))
                     || (opts.import.is_some() && opts.name.is_some()));
@@ -169,6 +200,7 @@ pub struct Operation {
 
 #[derive(Debug, Serialize)]
 pub struct Field {
+    pub rust_name: Option<String>,
     pub name: String,
     pub docs: Option<String>,
     pub ty: Value,
@@ -184,6 +216,13 @@ pub struct Definition {
 }
 
 #[derive(Debug, Serialize)]
+pub struct EnumImport {
+    pub owner: String,
+    /// A constant namespace only defines guest-to-host conversion. Values need not be unique.
+    pub constants: Option<(String, bool)>,
+}
+
+#[derive(Debug, Serialize)]
 pub struct Interface {
     pub structural: Vec<(String, Definition)>,
     pub external_wit: bool,
@@ -191,7 +230,7 @@ pub struct Interface {
     pub mapped_imports: BTreeSet<(String, String)>,
     /// WIT resource name to Rust wrapper constructor, resolved through type aliases.
     pub mapped_resources: BTreeMap<String, String>,
-    pub imported_enums: BTreeMap<String, String>,
+    pub imported_enums: BTreeMap<String, EnumImport>,
     pub handle_imports: BTreeSet<(String, String)>,
     pub since: Option<String>,
     pub module: String,
@@ -259,9 +298,22 @@ pub fn collect(root: &Path) -> Result<Vec<Interface>, String> {
         }
         interfaces.push(interface);
     }
+    // A type used only through another interface still needs a WIT re-export.
+    let requested = interfaces
+        .iter()
+        .flat_map(|api| api.imports.iter().cloned())
+        .collect::<BTreeSet<_>>();
+    for (provider, ty) in requested {
+        if let Some(api) = interfaces.iter_mut().find(|api| api.name == provider)
+            && let Some(import) = api.imported_enums.get(&ty)
+        {
+            api.imports.insert((import.owner.clone(), ty));
+        }
+    }
     let mut enum_bindings = BTreeSet::new();
     for interface in &interfaces {
-        for (ty, source) in &interface.imported_enums {
+        for (ty, import) in &interface.imported_enums {
+            let source = &import.owner;
             if !enum_bindings.insert((source, ty)) {
                 return Err(format!(
                     "duplicate enum mapping for {source}.{ty}, reuse the existing alias"
@@ -284,7 +336,7 @@ pub fn collect(root: &Path) -> Result<Vec<Interface>, String> {
                         }))
             });
             if !exported
-                && interface.imported_enums.get(ty) != Some(source)
+                && interface.imported_enums.get(ty).map(|i| &i.owner) != Some(source)
                 && !interface
                     .mapped_imports
                     .contains(&(source.clone(), ty.clone()))
@@ -312,6 +364,7 @@ pub fn discover(name: &str, src: &str) -> Result<Interface, String> {
 struct Resolver<'a> {
     sources: Option<&'a RefCell<Sources>>,
     reached: RefCell<BTreeMap<String, Definition>>,
+    structural_names: BTreeMap<String, String>,
     visiting: RefCell<BTreeSet<String>>,
     names: Names,
     module: &'a str,
@@ -322,7 +375,7 @@ struct Resolver<'a> {
     mapped_resources: BTreeMap<String, String>,
     mapped_imports: BTreeMap<String, (String, String)>,
     concrete_imports: Vec<(Type, String, String)>,
-    imported_enums: BTreeMap<String, String>,
+    imported_enums: BTreeMap<String, EnumImport>,
     owned_records: BTreeSet<String>,
     resources: BTreeMap<String, String>,
 }
@@ -454,6 +507,7 @@ impl Resolver<'_> {
                         return Err(format!("{}.{id}: private API field", s.ident));
                     }
                     fields.push(Field {
+                        rust_name: None,
                         name: id.to_string(),
                         docs: extract_doc_comments(&field.attrs),
                         ty: self.value(&names.lower(&field.ty)?, None)?,
@@ -493,6 +547,7 @@ impl Resolver<'_> {
                         }
                     };
                     fields.push(Field {
+                        rust_name: None,
                         name: case.ident.to_string(),
                         docs: extract_doc_comments(&case.attrs),
                         ty: payload,
@@ -513,6 +568,9 @@ impl Resolver<'_> {
     fn reachable(&self, path: &str) -> Result<Value, String> {
         let sources = self.sources.ok_or("type discovery requires a workspace")?;
         let (canonical, module, item) = sources.borrow_mut().lookup(path)?;
+        if let Some(name) = self.structural_names.get(&canonical) {
+            return Ok(Value::Named(name.clone()));
+        }
         if let Some(def) = self.reached.borrow().get(&canonical) {
             return Ok(Value::Named(def.name.clone()));
         }
@@ -619,9 +677,9 @@ impl Resolver<'_> {
                             });
                         }
                         if let Some(name) = self.values.get(path) {
-                            if let Some(module) = self.imported_enums.get(name) {
+                            if let Some(import) = self.imported_enums.get(name) {
                                 return Ok(Value::Imported {
-                                    module: module.clone(),
+                                    module: import.owner.clone(),
                                     name: name.clone(),
                                 });
                             }
@@ -708,6 +766,9 @@ impl Resolver<'_> {
             _ => Execution::Sync,
         };
         let resource = owner.and_then(|o| self.resources.get(o)).cloned();
+        if opts.structural {
+            return Err("structural requires a type alias".into());
+        }
         if opts.import.is_some() {
             return Err("import requires a type alias".into());
         }
@@ -1004,9 +1065,11 @@ fn analyze(
     let names = Names::new(&module, items);
     let mut external_wit = false;
     let mut structural = Vec::new();
+    let mut local_types = BTreeMap::new();
     let mut resolver = Resolver {
         sources,
         reached: RefCell::default(),
+        structural_names: BTreeMap::new(),
         visiting: RefCell::default(),
         names,
         module: &module,
@@ -1061,18 +1124,37 @@ fn analyze(
                     return Err("expected public non-generic API type alias".into());
                 }
                 let id = alias.ident.to_string();
-                if let (true, Some(source), Some(wire)) =
-                    (opts.structural, &opts.import, &opts.name)
-                {
+                if opts.structural {
                     let Type::Named { path, args } = resolver.names.lower(&alias.ty)? else {
                         return Err(format!("{id}: expected a concrete Rust type"));
                     };
                     if !args.is_empty() {
                         return Err(format!("{id}: generic structural import"));
                     }
+                    let (Some(source), Some(wire)) = (&opts.import, &opts.name) else {
+                        if !seen.insert(id.to_kebab_case()) {
+                            return Err(format!("duplicate type {id}"));
+                        }
+                        resolver
+                            .values
+                            .insert(format!("{module}::{id}"), id.clone());
+                        let (canonical, _, _) = sources
+                            .ok_or("structural alias requires a workspace")?
+                            .borrow_mut()
+                            .lookup(&path)?;
+                        if let Some(other) = resolver.structural_names.insert(canonical, id.clone())
+                        {
+                            return Err(format!(
+                                "{path}: conflicting structural aliases {other} and {id}"
+                            ));
+                        }
+                        local_types.insert(id, (path, opts.renames));
+                        continue;
+                    };
                     structural.push((
                         source.clone(),
                         wire.to_upper_camel_case(),
+                        opts.renames,
                         path,
                         format!("{module}::{id}"),
                     ));
@@ -1119,7 +1201,16 @@ fn analyze(
                     resolver
                         .values
                         .insert(format!("{module}::{id}"), id.clone());
-                    resolver.imported_enums.insert(id, source);
+                    let constants = opts
+                        .constants
+                        .map(|path| (path, matches!(&*alias.ty, syn::Type::Reference(_))));
+                    resolver.imported_enums.insert(
+                        id,
+                        EnumImport {
+                            owner: source,
+                            constants,
+                        },
+                    );
                 } else if !opts.blocking
                     && !opts.skip
                     && opts.name.is_none()
@@ -1141,6 +1232,7 @@ fn analyze(
                         .values
                         .insert(format!("{module}::{id}"), id.clone());
                     resolver.aliases.push(Field {
+                        rust_name: None,
                         name: id,
                         docs: extract_doc_comments(&alias.attrs),
                         ty: value,
@@ -1203,6 +1295,7 @@ fn analyze(
         if !matches!(vis, Visibility::Public(_))
             || !generics.params.is_empty()
             || opts.mapped
+            || opts.structural
             || opts.import.is_some()
             || opts.resource.is_some()
             || opts.skip
@@ -1288,6 +1381,29 @@ fn analyze(
             }
         }
     }
+    let resolve_definition = |path: &str, mut renames: BTreeMap<String, String>| {
+        let (_, owner, item) = sources
+            .ok_or("structural alias requires a workspace")?
+            .borrow_mut()
+            .lookup(path)?;
+        let mut def = resolver.definition(&item, &owner.names)?;
+        let mut names = BTreeSet::new();
+        for field in &mut def.fields {
+            if let Some(wire) = renames.remove(&field.name) {
+                field.rust_name = Some(std::mem::replace(&mut field.name, wire));
+            }
+            if !names.insert(field.name.to_kebab_case()) {
+                return Err(format!(
+                    "{path}: duplicate structural member {}",
+                    field.name
+                ));
+            }
+        }
+        if let Some(name) = renames.keys().next() {
+            return Err(format!("{path}: unknown structural member {name}"));
+        }
+        Ok(def)
+    };
     let mut ids = BTreeSet::new();
     let mut add = |sig: &Signature,
                    attrs: &[Attribute],
@@ -1349,6 +1465,15 @@ fn analyze(
                     )?;
                 }
             }
+            Item::Type(alias) => {
+                let name = alias.ident.to_string();
+                if let Some((path, renames)) = local_types.remove(&name) {
+                    let mut def = resolve_definition(&path, renames)?;
+                    def.name = name;
+                    def.docs = extract_doc_comments(&alias.attrs);
+                    types.push(def);
+                }
+            }
             Item::Struct(s)
                 if resolver
                     .values
@@ -1374,12 +1499,8 @@ fn analyze(
     }
     let mut imported = Vec::new();
     let mut projections = BTreeSet::new();
-    for (source, wire, path, alias) in structural {
-        let (_, owner, item) = sources
-            .ok_or("structural import requires a workspace")?
-            .borrow_mut()
-            .lookup(&path)?;
-        let mut def = resolver.definition(&item, &owner.names)?;
+    for (source, wire, renames, path, alias) in structural {
+        let mut def = resolve_definition(&path, renames)?;
         def.name = wire;
         def.rust = Some(alias);
         for nested in resolver.reached.take().into_values().chain([def]) {
@@ -1388,12 +1509,8 @@ fn analyze(
             }
         }
     }
-    // Another API may use a public enum alias through this interface.
-    let mut imports = resolver
-        .imported_enums
-        .iter()
-        .map(|(ty, source)| (source.clone(), ty.clone()))
-        .collect::<BTreeSet<_>>();
+    // Conversion-only enum aliases should not add guest-visible WIT imports.
+    let mut imports = BTreeSet::new();
     for operation in &operations {
         operation.result.imports(&mut imports);
         for p in &operation.params {
@@ -1455,10 +1572,14 @@ fn analyze(
     }
     // A reference to a type already declared in this interface requires its WIT prefix.
     let interface = name.to_kebab_case();
-    external_wit |= imports
-        .iter()
-        .chain(&handles)
-        .any(|(owner, _)| owner == &interface);
+    external_wit |= resolver
+        .imported_enums
+        .values()
+        .any(|i| i.owner == interface)
+        || imports
+            .iter()
+            .chain(&handles)
+            .any(|(owner, _)| owner == &interface);
     for (_, name) in imports.iter().chain(&handles) {
         if !seen.insert(name.to_kebab_case()) {
             return Err(format!("ambiguous imported value {name}"));
