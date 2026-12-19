@@ -117,7 +117,6 @@
       "pumpkin:plugin/world/[method]world.get-block-id": "world_block_id",
       "pumpkin:plugin/world/[method]world.get-block": "world_block",
       "pumpkin:plugin/world/[method]world.get-biome": "world_biome",
-      "pumpkin:plugin/world/[method]world.play-sound": "play_world_sound",
       "pumpkin:plugin/world/[method]world.play-sound-with-seed": "play_seeded_world_sound",
       "pumpkin:plugin/world/[method]world.broadcast-system-message": "world_broadcast",
       "pumpkin:plugin/world/[method]world.create-explosion": "world_explosion",
@@ -191,7 +190,6 @@
       "pumpkin:plugin/player/[method]player.set-camera": "player_set_camera",
       "pumpkin:plugin/player/[method]player.set-camera-entity-id": "player_set_camera_entity_id",
       "pumpkin:plugin/player/[method]player.get-camera-entity-id": "player_get_camera_entity_id",
-      "pumpkin:plugin/player/[method]player.reset-camera": "player_reset_camera",
       "pumpkin:plugin/player/[method]player.add-custom-chat-completions": "player_add_custom_chat_completions",
       "pumpkin:plugin/player/[method]player.remove-custom-chat-completions": "player_remove_custom_chat_completions",
       "pumpkin:plugin/player/[method]player.set-custom-chat-completions": "player_set_custom_chat_completions",
@@ -265,7 +263,13 @@
       "pumpkin:plugin/world/[method]mob.get-mob-data": "mob_data",
       "pumpkin:plugin/world/[method]mob.set-mob-data": "mob_set_data"
     },
+    "defaults": {
+      "pumpkin:plugin/world/[method]world.play-sound/seed": null,
+      "pumpkin:plugin/player/[method]player.reset-camera/target": null
+    },
     "renames": {
+      "pumpkin:plugin/world/[method]world.play-sound": "pumpkin:plugin/world-effects/play-sound",
+      "pumpkin:plugin/player/[method]player.reset-camera": "pumpkin:plugin/player-effects/set-camera",
       "pumpkin:plugin/world/[method]chunk-buffer.get-x": "pumpkin:plugin/world/[method]chunk-buffer.x",
       "pumpkin:plugin/world/[method]chunk-buffer.get-z": "pumpkin:plugin/world/[method]chunk-buffer.z",
       "pumpkin:plugin/world/[method]chunk-buffer.get-min-y": "pumpkin:plugin/world/[method]chunk-buffer.min-y",

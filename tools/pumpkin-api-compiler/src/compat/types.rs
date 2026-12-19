@@ -364,10 +364,7 @@ impl Planner<'_> {
             .rules
             .defaults
             .get(key)
-            .filter(|v| {
-                super::valid_default(schema, ty, v)
-                    || (v.is_null() && matches!(schema.shapes.get(ty), Some(Shape::Option(..))))
-            })
+            .filter(|v| super::valid_default(schema, ty, v))
             .ok_or_else(|| format!("{key} needs a valid explicit default"))?;
         self.defaults.insert(key.into());
         let named = match schema.shapes.get(ty) {
@@ -403,7 +400,6 @@ impl Conversion {
                 let function = bindings.adapter("type conversion", adapter)?;
                 quote!(#function(#value))
             }
-            Self::Default(Value::Null, _) => quote!(None),
             Self::Default(value, named) => {
                 if let (Some(named), Value::String(case)) = (named, value) {
                     let ty = named.rust()?;

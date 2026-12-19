@@ -169,6 +169,7 @@ pub fn merge_fields(
 
 fn valid_default(schema: &Schema, ty: &str, value: &Value) -> bool {
     match ty {
+        _ if value.is_null() => matches!(schema.shapes.get(ty), Some(types::Shape::Option(..))),
         "Bool" => value.is_boolean(),
         "String" => value.is_string(),
         "U8" => value.as_u64().is_some_and(|n| u8::try_from(n).is_ok()),
@@ -593,7 +594,11 @@ fn adjacent(
                     .rsplit_once('/')
                     .is_some_and(|(owner, _)| rules.retired_stubs.contains(owner))
                 || sig.result.is_some()
-                || !current.is_some_and(|c| c.status && sig.forwards_receiver(c))
+                || !current.is_some_and(|c| {
+                    c.status
+                        && sig.params.len() == c.params.len()
+                        && sig.forwards_receiver_prefix(c)
+                })
             {
                 issues.insert(format!("{path}: discard_status requires a void method forwarding its exact borrow and arguments to a bool or result<_, string> function without other rules"));
             } else {
@@ -684,20 +689,22 @@ fn adjacent(
         } else if let Some(reason) = rules.semantics.get(path) {
             issues.insert(format!("{path} requires an adapter: {reason}"));
         } else if let Some(c) = current {
-            if let Some(reason) = sig.change(c)
-                && !(rules.renames.contains_key(path)
-                    && sig.result == c.result
-                    && sig.forwards_receiver(c))
-            {
-                if sig.method_to_function(c) {
+            if let Some(reason) = sig.change(c) {
+                let moved = sig.method_to_function(c);
+                if moved
+                    && !(rules.renames.contains_key(path)
+                        && sig.result == c.result
+                        && sig.forwards_receiver_prefix(c))
+                {
                     issues.insert(format!(
                         "{path} -> {target} requires an adapter to validate the borrowed receiver"
                     ));
-                } else if sig.callback
-                    || c.params.len() < sig.params.len()
-                    || sig.params.iter().zip(&c.params).any(|(a, b)| a.0 != b.0)
-                    || sig.result.is_some() != c.result.is_some()
-                    || !sig.same_kind(c)
+                } else if !moved
+                    && (sig.callback
+                        || c.params.len() < sig.params.len()
+                        || sig.params.iter().zip(&c.params).any(|(a, b)| a.0 != b.0)
+                        || sig.result.is_some() != c.result.is_some()
+                        || !sig.same_kind(c))
                 {
                     issues.insert(format!("{path} requires an adapter: {reason}"));
                 } else {

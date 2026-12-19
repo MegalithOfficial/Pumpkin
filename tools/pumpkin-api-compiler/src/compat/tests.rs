@@ -833,6 +833,35 @@ fn method_move_forwards_an_identical_borrow_only() -> Result<(), String> {
 }
 
 #[test]
+fn moved_method_requires_an_explicit_optional_default() -> Result<(), String> {
+    let old = contract(2, "interface hub { resource item { reset: func(); } }")?;
+    let source = "fixture:api/hub/[method]item.reset";
+    let mut rules = Rules::default();
+    rules
+        .renames
+        .insert(source.into(), "fixture:api/hub/set".into());
+    let updated = |ty| {
+        contract(
+            3,
+            &format!(
+                "interface hub {{ resource item; set: func(entry: borrow<item>, target: {ty}); }}"
+            ),
+        )
+    };
+    let new = updated("option<borrow<item>>")?;
+    let key = format!("{source}/target");
+    assert!(plan(&[&old, &new], std::slice::from_ref(&rules)).is_err_and(|e| e.contains(&key)));
+    rules.defaults.insert(key.clone(), Value::Null);
+    let routes = plan(&[&old, &new], std::slice::from_ref(&rules))?;
+    assert_eq!(
+        routes[0].args,
+        [Argument::Input(0), Argument::Default(Value::Null)]
+    );
+    assert!(plan(&[&old, &updated("borrow<item>")?], &[rules]).is_err_and(|e| e.contains(&key)));
+    Ok(())
+}
+
+#[test]
 fn ordinary_adapter_lifts_removed_record_with_retained_handle() -> Result<(), String> {
     let fixture = |minor, input: &str| {
         let mut resolve = Resolve::default();

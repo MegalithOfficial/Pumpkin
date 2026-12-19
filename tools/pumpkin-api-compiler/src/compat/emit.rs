@@ -16,6 +16,7 @@ pub struct RustBindings {
 
 pub(super) fn literal(value: &Value) -> Result<TokenStream, String> {
     Ok(match value {
+        Value::Null => quote!(None),
         Value::String(s) => quote!(::std::string::String::from(#s)),
         Value::Bool(b) => quote!(#b),
         Value::Number(n) => {

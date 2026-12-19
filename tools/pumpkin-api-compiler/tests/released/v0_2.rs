@@ -124,6 +124,7 @@ impl Plugin for Probe {
             return Err("legacy terrain adapters disagree".into());
         }
         let point = (-47.5, 200., 16.5);
+        world.play_sound(Sound::AmbientCave, SoundCategory::Master, point, 0.5, 1.);
         world.play_sound_with_seed(
             Sound::AmbientCave,
             SoundCategory::Master,

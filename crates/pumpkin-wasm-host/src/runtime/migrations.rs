@@ -145,7 +145,7 @@ pub(super) async fn living_set_equipment(
     slot: EquipmentSlot,
     stack: Option<Resource<ItemStack>>,
 ) -> wasmtime::Result<()> {
-    let stack = stack.map(|handle| accessor.take_res(handle)).transpose()?;
+    let stack = take_optional(accessor, stack)?;
     let target = accessor.get_res(&entity)?;
     pumpkin_plugin_host::living::set_equipment(&target, slot.into(), stack.as_ref())
         .await
@@ -397,7 +397,7 @@ pub(super) async fn entity_set_vehicle(
     entity: Resource<Entity>,
     vehicle: Option<Resource<Entity>>,
 ) -> wasmtime::Result<()> {
-    let vehicle = vehicle.map(|v| accessor.take_res(v)).transpose()?;
+    let vehicle = take_optional(accessor, vehicle)?;
     let entity = accessor.get_res(&entity)?;
     run_blocking(accessor, move || {
         if let Some(current) = entity_movement::vehicle(&entity) {
@@ -515,7 +515,7 @@ pub(super) async fn player_send_equipment_change(
     slot: EquipmentSlot,
     item: Option<Resource<ItemStack>>,
 ) -> wasmtime::Result<()> {
-    let item = item.map(|stack| accessor.take_res(stack)).transpose()?;
+    let item = take_optional(accessor, item)?;
     let player = accessor.get_res(&player)?;
     player_effects::show_equipment(&player, entity_id.cast_signed(), slot.into(), item.as_ref())
         .await;
@@ -950,18 +950,6 @@ pub(super) fn world_broadcast(
     let message = state.take(message)?;
     pumpkin_plugin_host::world_effects::broadcast(state.get(&world)?, &message, overlay);
     Ok(())
-}
-
-pub(super) fn play_world_sound(
-    state: &mut PluginHostState,
-    world: Resource<World>,
-    sound: Sound,
-    category: SoundCategory,
-    pos: Position,
-    volume: f32,
-    pitch: f32,
-) -> wasmtime::Result<()> {
-    world_effects::Host::play_sound(state, world, sound, category, pos, volume, pitch, None)
 }
 
 #[expect(clippy::too_many_arguments, reason = "Released sound signature")]
@@ -1890,13 +1878,6 @@ pub(super) fn player_get_camera_entity_id(
     Ok(player_effects::camera_entity_id(state.get(&player)?).cast_unsigned())
 }
 
-pub(super) fn player_reset_camera(
-    state: &mut PluginHostState,
-    player: Resource<Player>,
-) -> wasmtime::Result<()> {
-    EffectsHost::set_camera(state, player, None)
-}
-
 #[expect(clippy::needless_pass_by_value, reason = "Released WIT receiver")]
 pub(super) fn player_add_custom_chat_completions(
     state: &PluginHostState,
@@ -2374,7 +2355,7 @@ pub(super) async fn player_set_item_in_hand(
     hand: Hand,
     stack: Option<Resource<ItemStack>>,
 ) -> wasmtime::Result<()> {
-    let item = stack.map(|item| accessor.take_res(item)).transpose()?;
+    let item = take_optional(accessor, stack)?;
     PlayerInventory(accessor.get_res(&player)?)
         .set_item_in_hand(hand.into(), item)
         .await;
@@ -2430,7 +2411,7 @@ pub(super) async fn player_set_ender_chest_item(
     slot: u8,
     stack: Option<Resource<ItemStack>>,
 ) -> wasmtime::Result<()> {
-    let item = stack.map(|item| accessor.take_res(item)).transpose()?;
+    let item = take_optional(accessor, stack)?;
     let player = accessor.get_res(&player)?;
     let chest = Inventory(players::ender_chest(&player));
     chest.set_item(u32::from(slot), item).await;

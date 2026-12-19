@@ -31,12 +31,13 @@ impl Signature {
 
     /// The method's implicit borrow becomes the first named parameter. Only
     /// its label may change. The canonical type includes ownership and owner.
-    pub fn forwards_receiver(&self, new: &Self) -> bool {
+    /// Additional trailing parameters require explicit defaults from the planner.
+    pub fn forwards_receiver_prefix(&self, new: &Self) -> bool {
         self.method_to_function(new)
             && self.kind.is_async() == new.kind.is_async()
             && self.external_id == new.external_id
             && matches!((self.params.split_first(), new.params.split_first()),
-                (Some(((_, receiver), args)), Some(((_, first), rest))) if receiver == first && args == rest)
+                (Some(((_, receiver), args)), Some(((_, first), rest))) if receiver == first && rest.starts_with(args))
     }
 
     pub fn same_kind(&self, new: &Self) -> bool {
