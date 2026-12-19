@@ -1150,3 +1150,59 @@ async fn player_effects_borrow_text_and_camera_targets() -> wasmtime::Result<()>
     assert!(state.resource_table.is_empty());
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn compass_and_respawn_keep_separate_positions() -> wasmtime::Result<()> {
+    use pumpkin_data::dimension::Dimension;
+    use pumpkin_plugin_host::players;
+    use pumpkin_util::{GameMode, math::vector3::Vector3};
+    use pumpkin_wasm_host::pumpkin::plugin::{
+        common::BlockPos, player::Player, players::Host as _,
+    };
+    let (_dir, server) = test_server().await?;
+    let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
+    let simulated = server
+        .spawn_simulated_player(
+            &world,
+            "Compass",
+            Vector3::new(0., 64., 0.),
+            GameMode::Survival,
+        )
+        .await
+        .map_err(wasmtime::Error::msg)?;
+    let player = simulated.player();
+    let mut state = PluginHostState::new();
+    let handle = state.add::<Player>(player.clone())?;
+    let borrow = || Resource::new_borrow(handle.rep());
+    assert!(state.compass_target(borrow())?.is_none());
+    state.set_compass_target(borrow(), BlockPos { x: 0, y: 0, z: 0 })?;
+    let pos = players::BlockPos::new(-3, 70, 9);
+    player.set_respawn_location(players::BlockPos::new(5, 34, 81));
+    assert!(state.respawn_point(borrow())?.is_none());
+    assert!(players::set_respawn_point(
+        player, &world, pos, 90., -15., true
+    ));
+    let point = state
+        .respawn_point(borrow())?
+        .ok_or_else(|| wasmtime::Error::msg("missing respawn point"))?;
+    assert!(point.forced);
+    assert_eq!(
+        (point.position.x, point.position.y, point.position.z),
+        (-3, 70, 9)
+    );
+    assert_eq!((point.yaw, point.pitch), (90., -15.));
+    assert_eq!(
+        player.get_respawn_location(),
+        Some(players::BlockPos::new(5, 34, 81))
+    );
+    state.clear_respawn_point(borrow())?;
+    assert!(state.respawn_point(borrow())?.is_none());
+    assert!(player.get_respawn_location().is_none());
+    let target = state
+        .compass_target(borrow())?
+        .ok_or_else(|| wasmtime::Error::msg("missing compass target"))?;
+    assert_eq!((target.x, target.y, target.z), (0, 0, 0));
+    state.drop(handle)?;
+    assert!(state.resource_table.is_empty());
+    Ok(())
+}

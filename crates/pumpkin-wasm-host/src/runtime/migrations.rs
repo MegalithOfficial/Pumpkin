@@ -1902,6 +1902,245 @@ pub(super) fn player_spawn_particles(
     )
 }
 
+use pumpkin_plugin_host::players;
+
+// 0.2 stored a separate position that the respawn path never consulted.
+const fn legacy_block_pos(pos: Position) -> players::BlockPos {
+    players::BlockPos::new(pos.0 as i32, pos.1 as i32, pos.2 as i32)
+}
+
+fn legacy_position(pos: players::BlockPos) -> Position {
+    (f64::from(pos.0.x), f64::from(pos.0.y), f64::from(pos.0.z))
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_set_respawn_location(
+    state: &PluginHostState,
+    player: Resource<Player>,
+    pos: Position,
+) -> wasmtime::Result<()> {
+    state
+        .get(&player)?
+        .set_respawn_location(legacy_block_pos(pos));
+    Ok(())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_get_respawn_location(
+    state: &PluginHostState,
+    player: Resource<Player>,
+) -> wasmtime::Result<Option<Position>> {
+    Ok(state
+        .get(&player)?
+        .get_respawn_location()
+        .map(legacy_position))
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_set_compass_target(
+    state: &PluginHostState,
+    player: Resource<Player>,
+    pos: Position,
+) -> wasmtime::Result<()> {
+    players::set_compass_target(state.get(&player)?, legacy_block_pos(pos));
+    Ok(())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_get_compass_target(
+    state: &PluginHostState,
+    player: Resource<Player>,
+) -> wasmtime::Result<Position> {
+    Ok(players::compass_target(state.get(&player)?)
+        .map(legacy_position)
+        .unwrap_or_default())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_get_respawn_location_full(
+    state: &PluginHostState,
+    player: Resource<Player>,
+) -> wasmtime::Result<Option<(String, BlockPos, f32, f32)>> {
+    Ok(players::respawn_point(state.get(&player)?).map(|point| {
+        (
+            point.dimension,
+            point.position.into(),
+            point.yaw,
+            point.pitch,
+        )
+    }))
+}
+
+pub(super) async fn player_set_respawn_location_full(
+    accessor: Store<'_>,
+    player: Resource<Player>,
+    world: Resource<World>,
+    pos: BlockPos,
+    yaw: f32,
+    pitch: f32,
+    force: bool,
+) -> wasmtime::Result<()> {
+    let world = accessor.take_res(world)?;
+    let player = accessor.get_res(&player)?;
+    run_blocking(accessor, move || {
+        let _ = players::set_respawn_point(&player, &world, pos.into(), yaw, pitch, force);
+    })
+    .await
+}
+
+// The released API forwarded even unregistered state IDs to the client.
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_send_block_change(
+    state: &PluginHostState,
+    player: Resource<Player>,
+    pos: BlockPos,
+    block_id: u16,
+) -> wasmtime::Result<()> {
+    state.get(&player)?.send_block_change(pos.into(), block_id);
+    Ok(())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_open_sign_editor(
+    state: &PluginHostState,
+    player: Resource<Player>,
+    pos: BlockPos,
+    is_front_text: bool,
+) -> wasmtime::Result<()> {
+    players::open_sign_editor(state.get(&player)?, pos.into(), is_front_text);
+    Ok(())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_set_velocity(
+    state: &PluginHostState,
+    player: Resource<Player>,
+    velocity: Position,
+) -> wasmtime::Result<()> {
+    players::set_velocity(state.get(&player)?, velocity.into());
+    Ok(())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_apply_knockback(
+    state: &PluginHostState,
+    player: Resource<Player>,
+    strength: f64,
+    x: f64,
+    z: f64,
+) -> wasmtime::Result<()> {
+    players::apply_knockback(state.get(&player)?, strength, x, z);
+    Ok(())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_is_sneaking(
+    state: &PluginHostState,
+    player: Resource<Player>,
+) -> wasmtime::Result<bool> {
+    Ok(pumpkin_plugin_host::entity_state::is_sneaking(
+        &players::as_entity(state.get(&player)?),
+    ))
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_is_sprinting(
+    state: &PluginHostState,
+    player: Resource<Player>,
+) -> wasmtime::Result<bool> {
+    Ok(pumpkin_plugin_host::entity_state::is_sprinting(
+        &players::as_entity(state.get(&player)?),
+    ))
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_is_on_ground(
+    state: &PluginHostState,
+    player: Resource<Player>,
+) -> wasmtime::Result<bool> {
+    Ok(pumpkin_plugin_host::entity_state::is_on_ground(
+        &players::as_entity(state.get(&player)?),
+    ))
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_get_freeze_ticks(
+    state: &PluginHostState,
+    player: Resource<Player>,
+) -> wasmtime::Result<i32> {
+    Ok(pumpkin_plugin_host::entity_state::freeze_ticks(
+        &players::as_entity(state.get(&player)?),
+    ))
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_set_sneaking(
+    state: &PluginHostState,
+    player: Resource<Player>,
+    value: bool,
+) -> wasmtime::Result<()> {
+    pumpkin_plugin_host::entity_state::set_sneaking(
+        &players::as_entity(state.get(&player)?),
+        value,
+    );
+    Ok(())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_set_freeze_ticks(
+    state: &PluginHostState,
+    player: Resource<Player>,
+    value: i32,
+) -> wasmtime::Result<()> {
+    pumpkin_plugin_host::entity_state::set_freeze_ticks(
+        &players::as_entity(state.get(&player)?),
+        value,
+    );
+    Ok(())
+}
+
+// 0.2 teleport scheduled cross-world transfers and returned immediately.
+pub(super) async fn player_teleport(
+    accessor: Store<'_>,
+    player: Resource<Player>,
+    position: Position,
+    yaw: Option<f32>,
+    pitch: Option<f32>,
+    world: Resource<World>,
+) -> wasmtime::Result<()> {
+    let world = accessor.take_res(world)?;
+    let player = accessor.get_res(&player)?;
+    run_blocking(accessor, move || {
+        entity_movement::teleport(
+            &players::as_entity(&player),
+            &world,
+            position.into(),
+            yaw,
+            pitch,
+        )
+    })
+    .await?
+    .map_err(wasmtime::Error::msg)
+}
+
+// The dedicated world transition always took the world-change path, even for the same world.
+pub(super) async fn player_teleport_world(
+    accessor: Store<'_>,
+    player: Resource<Player>,
+    world: Resource<World>,
+    position: Position,
+    yaw: Option<f32>,
+    pitch: Option<f32>,
+) -> wasmtime::Result<()> {
+    let world = accessor.take_res(world)?;
+    let player = accessor.get_res(&player)?;
+    crate::in_active_context(
+        accessor,
+        players::change_world(&player, &world, position.into(), yaw, pitch),
+    )
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

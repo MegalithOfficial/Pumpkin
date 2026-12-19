@@ -848,69 +848,19 @@ interface player {
         delete-message-by-signature: async func (signature: list<u8>);
         /// Deletes a signed chat message from the player's chat window using its signature cache ID.
         delete-message-by-id: async func (signature-id: s32);
+
         // Visuals & Client Overrides
-
-        /// Sends a temporary fake block change to the player's client without modifying the server world.
-        send-block-change: func(pos: block-pos, block-id: u16);
-        /// Resets a temporary fake block change by resending the actual world block at that position.
-        reset-block-change: func(pos: block-pos);
-
-        /// Sends a visual block break stage (0.0 to 1.0) to this player's client.
-        /// Values outside 0.0..1.0 clear the block break overlay.
-        send-block-damage: func(pos: block-pos, progress: f32);
 
         /// Sends a fake equipment change packet to this player for the specified entity.
         send-equipment-change: async func(entity-id: u32, slot: equipment-slot, item: option<item-stack>);
 
-        /// Opens a written book interface for the player from the specified hand.
-        open-book: func(hand: hand);
-        /// Forces the sign text editor to open for the player at the specified sign block position.
-        open-sign-editor: func(pos: block-pos, is-front-text: bool);
-        /// Broadcasts an arm-swing animation for this player's specified hand.
-        swing-hand: async func(hand: hand);
-
-        // Velocity & Physics
-
-        /// Sets the player's velocity / motion vector.
-        set-velocity: func(velocity: position);
-        /// Applies directional knockback impulse to the player.
-        apply-knockback: func(strength: f64, x: f64, z: f64);
-
-        /// Returns whether the player is currently sneaking.
-        is-sneaking: func() -> bool;
-        /// Sets whether the player is sneaking.
-        set-sneaking: func(sneaking: bool);
-
-        /// Returns whether the player is currently sprinting.
-        is-sprinting: func() -> bool;
-        /// Sets whether the player is sprinting.
-        set-sprinting: func(sprinting: bool);
-
-        /// Returns whether the player is currently on the ground.
-        is-on-ground: func() -> bool;
-
-        // Movement Lock & Freezing
-
-        /// Sets the number of freeze ticks on the player (controlling the powdered snow / frostbite screen vignette).
-        set-freeze-ticks: func(ticks: s32);
-        /// Returns the current number of freeze ticks on the player.
-        get-freeze-ticks: func() -> s32;
-
         /// Sends custom server links to the player (displayed in the client Esc pause menu in 1.21+).
         set-server-links: func(links: list<server-link>);
 
-        // Teleport & kick
-
-        /// Teleports the player to a position in a world.
-        teleport: async func (position: position, yaw: option<f32>, pitch: option<f32>, %world: %world);
-        /// Teleports the player to another world at a specific position.
-        teleport-world: async func (world-ref: %world, position: position, yaw: option<f32>, pitch: option<f32>);
         /// Opens a GUI for the player.
         open-gui: async func (gui-ref: gui);
         /// Closes the player's currently open container or GUI screen.
         close-inventory: async func ();
-        /// Returns whether the player currently has an external container or GUI screen open.
-        has-open-inventory: func () -> bool;
         /// Drops the item currently held in the player's main hand into the world.
         /// If `drop-all` is true, drops the entire stack; otherwise drops a single item.
         drop-held-item: async func (drop-all: bool);
@@ -991,8 +941,6 @@ interface player {
         /// Returns the player's ender chest inventory handle.
         get-ender-chest: func () -> inventory;
 
-        /// Returns the index of the currently selected hotbar slot (0-8).
-        get-selected-slot: func () -> u8;
         /// Returns the item currently in the specified hand.
         get-item-in-hand: func (hand: hand) -> option<item-stack>;
         /// Returns the item in the specified inventory slot.
@@ -1065,26 +1013,8 @@ interface player {
         /// Sets which skin parts are visible.
         set-skin-parts: func(parts: skin-parts);
 
-        // Per-Player Environment & Overrides
+        // Targeting
 
-        /// Overrides the weather condition shown to this player.
-        set-player-weather: func(weather: player-weather);
-        /// Resets the player's weather to match the server world weather.
-        reset-player-weather: func();
-        /// Returns the custom weather set for this player, if any.
-        get-player-weather: func() -> option<player-weather>;
-
-        /// Sets the position where the player's compass points.
-        set-compass-target: func(pos: position);
-        /// Returns the position where the player's compass currently points.
-        get-compass-target: func() -> position;
-
-        /// Sets the player's custom respawn / bed location.
-        set-respawn-location: func(pos: position);
-        /// Returns the player's custom respawn / bed location, if set.
-        get-respawn-location: func() -> option<position>;
-        /// Returns the dimension identifier and block position of the player's last death, if recorded.
-        get-last-death-location: func() -> option<tuple<string, block-pos>>;
         /// Performs a ray-trace from the player's eye position in looking direction to find the targeted block.
         ray-trace-block: func(max-distance: f64, include-fluids: bool) -> option<ray-trace-block-result>;
 
@@ -1113,18 +1043,6 @@ interface player {
         /// This allows access to Bedrock-exclusive features like custom forms
         /// or detailed device information.
         as-bedrock: func() -> option<bedrock-player>;
-
-        /// Puts the player to sleep at the specified bed block position.
-        sleep: func(pos: block-pos);
-
-        /// Clears the player's custom respawn point.
-        clear-respawn-location: func();
-
-        /// Sets the player's respawn point in the specified world with full orientation and forced flag.
-        set-respawn-location-full: async func(%world: %world, pos: block-pos, yaw: f32, pitch: f32, force: bool);
-
-        /// Returns the player's respawn point as `(dimension-name, block-pos, yaw, pitch)`, if set.
-        get-respawn-location-full: func() -> option<tuple<string, block-pos, f32, f32>>;
 
         /// Sends a low-level bossbar update packet keyed by UUID (0=add, 1=remove, 2=health, 3=title, 4=style, 5=flags).
         send-bossbar-raw: func(id: uuid, action: u8, title: option<text-component>, health: f32, color: u8, division: u8, bossbar-flags: u8);

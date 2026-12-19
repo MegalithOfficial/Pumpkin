@@ -182,7 +182,25 @@
       "pumpkin:plugin/player/[method]player.play-custom-sound-at": "player_play_custom_sound_at",
       "pumpkin:plugin/player/[method]player.stop-custom-sound": "player_stop_custom_sound",
       "pumpkin:plugin/player/[method]player.stop-all-sounds": "player_stop_all_sounds",
-      "pumpkin:plugin/player/[method]player.spawn-particles": "player_spawn_particles"
+      "pumpkin:plugin/player/[method]player.spawn-particles": "player_spawn_particles",
+      "pumpkin:plugin/player/[method]player.get-respawn-location": "player_get_respawn_location",
+      "pumpkin:plugin/player/[method]player.set-respawn-location": "player_set_respawn_location",
+      "pumpkin:plugin/player/[method]player.get-respawn-location-full": "player_get_respawn_location_full",
+      "pumpkin:plugin/player/[method]player.set-respawn-location-full": "player_set_respawn_location_full",
+      "pumpkin:plugin/player/[method]player.get-compass-target": "player_get_compass_target",
+      "pumpkin:plugin/player/[method]player.set-compass-target": "player_set_compass_target",
+      "pumpkin:plugin/player/[method]player.send-block-change": "player_send_block_change",
+      "pumpkin:plugin/player/[method]player.open-sign-editor": "player_open_sign_editor",
+      "pumpkin:plugin/player/[method]player.set-velocity": "player_set_velocity",
+      "pumpkin:plugin/player/[method]player.apply-knockback": "player_apply_knockback",
+      "pumpkin:plugin/player/[method]player.is-sneaking": "player_is_sneaking",
+      "pumpkin:plugin/player/[method]player.is-sprinting": "player_is_sprinting",
+      "pumpkin:plugin/player/[method]player.is-on-ground": "player_is_on_ground",
+      "pumpkin:plugin/player/[method]player.get-freeze-ticks": "player_get_freeze_ticks",
+      "pumpkin:plugin/player/[method]player.set-sneaking": "player_set_sneaking",
+      "pumpkin:plugin/player/[method]player.set-freeze-ticks": "player_set_freeze_ticks",
+      "pumpkin:plugin/player/[method]player.teleport": "player_teleport",
+      "pumpkin:plugin/player/[method]player.teleport-world": "player_teleport_world"
     },
     "renames": {
       "pumpkin:plugin/world/[method]chunk-buffer.get-x": "pumpkin:plugin/world/[method]chunk-buffer.x",
@@ -522,7 +540,20 @@
       "pumpkin:plugin/player/[method]player.play-entity-sound": "pumpkin:plugin/player-effects/play-entity-sound",
       "pumpkin:plugin/player/[method]player.stop-sound": "pumpkin:plugin/player-effects/stop-sound",
       "pumpkin:plugin/player/[method]player.spawn-particle-raw": "pumpkin:plugin/player-effects/spawn-particle-raw",
-      "pumpkin:plugin/player/[method]player.look-at": "pumpkin:plugin/player-effects/look-at"
+      "pumpkin:plugin/player/[method]player.look-at": "pumpkin:plugin/player-effects/look-at",
+      "pumpkin:plugin/player/[method]player.set-player-weather": "pumpkin:plugin/players/set-weather",
+      "pumpkin:plugin/player/[method]player.reset-player-weather": "pumpkin:plugin/players/reset-weather",
+      "pumpkin:plugin/player/[method]player.get-player-weather": "pumpkin:plugin/players/weather-override",
+      "pumpkin:plugin/player/[method]player.get-last-death-location": "pumpkin:plugin/players/last-death-location",
+      "pumpkin:plugin/player/[method]player.clear-respawn-location": "pumpkin:plugin/players/clear-respawn-point",
+      "pumpkin:plugin/player/[method]player.sleep": "pumpkin:plugin/players/sleep",
+      "pumpkin:plugin/player/[method]player.open-book": "pumpkin:plugin/players/open-book",
+      "pumpkin:plugin/player/[method]player.reset-block-change": "pumpkin:plugin/players/reset-block-change",
+      "pumpkin:plugin/player/[method]player.swing-hand": "pumpkin:plugin/players/swing-hand",
+      "pumpkin:plugin/player/[method]player.get-selected-slot": "pumpkin:plugin/players/selected-slot",
+      "pumpkin:plugin/player/[method]player.has-open-inventory": "pumpkin:plugin/players/has-open-inventory",
+      "pumpkin:plugin/player/[method]player.send-block-damage": "pumpkin:plugin/players/send-block-damage",
+      "pumpkin:plugin/player/[method]player.set-sprinting": "pumpkin:plugin/players/set-sprinting"
     }
   }
 }

@@ -1,3 +1,4 @@
+use crate::inventory::Hand;
 use crate::permission::PermissionLevel;
 use crate::server_status::GameMode;
 use crate::{HostContext, HostResult, uuid::Uuid};
@@ -503,4 +504,211 @@ pub fn wake_up(player: &Player) {
 #[api]
 pub async fn respawn(player: &Player) {
     Box::pin(player.respawn()).await;
+}
+
+#[api(import = "common", name = "block-pos")]
+pub type BlockPos = crate::world::BlockPos;
+
+#[api(import = "player")]
+pub type PlayerWeather = pumpkin_core::entity::player::PlayerWeather;
+
+/// A stored respawn point. The server checks the destination again on respawn.
+#[api]
+pub struct SpawnPoint {
+    pub dimension: String,
+    pub position: BlockPos,
+    pub yaw: f32,
+    pub pitch: f32,
+    /// Allows respawning without a bed or respawn anchor.
+    pub forced: bool,
+}
+
+/// Returns the stored respawn point with its orientation and force flag.
+#[api]
+#[must_use]
+pub fn respawn_point(player: &Player) -> Option<SpawnPoint> {
+    let point = player
+        .respawn_point
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    point.as_ref().map(|p| SpawnPoint {
+        dimension: p.dimension.minecraft_name.to_owned(),
+        position: p.position,
+        yaw: p.yaw,
+        pitch: p.pitch,
+        forced: p.force,
+    })
+}
+
+/// Requests a new respawn point. Returns false for cancellation or an unchanged non-forced location.
+#[api(blocking)]
+#[must_use]
+pub fn set_respawn_point(
+    player: &Player,
+    world: &World,
+    pos: BlockPos,
+    yaw: f32,
+    pitch: f32,
+    forced: bool,
+) -> bool {
+    player.set_respawn_point(world.dimension.clone(), pos, yaw, pitch, forced)
+}
+
+/// Removes this player's stored respawn point.
+#[api]
+pub fn clear_respawn_point(player: &Player) {
+    *player
+        .respawn_point
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    player.respawn_location.store(None);
+}
+
+/// Returns the dimension and block position of the player's last death, if recorded.
+#[api]
+#[must_use]
+pub fn last_death_location(player: &Player) -> Option<(String, BlockPos)> {
+    player
+        .last_death_location
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+/// Puts the player to sleep at the head of a bed without checking normal sleep conditions.
+#[api]
+pub fn sleep(player: &Player, pos: BlockPos) {
+    player.sleep(pos);
+}
+
+/// Sets this player's weather override without changing the world.
+#[api]
+pub fn set_weather(player: &Player, weather: PlayerWeather) {
+    player.set_player_weather(weather);
+}
+
+/// Clears this player's weather override.
+#[api]
+pub fn reset_weather(player: &Player) {
+    player.reset_player_weather();
+}
+
+/// Returns none when this player follows world weather.
+#[api]
+#[must_use]
+pub fn weather_override(player: &Player) -> Option<PlayerWeather> {
+    player.get_player_weather()
+}
+
+/// Sets the compass target without changing where the player respawns.
+#[api]
+pub fn set_compass_target(player: &Player, pos: BlockPos) {
+    player.set_compass_target(pos);
+}
+
+/// Returns none for an unset target. The origin is a valid target.
+#[api]
+#[must_use]
+pub fn compass_target(player: &Player) -> Option<BlockPos> {
+    player.get_compass_target()
+}
+
+/// Shows this player a block state without changing the world. Rejects unknown registry IDs.
+#[api]
+pub fn send_block_change(player: &Player, pos: BlockPos, state_id: u16) -> Result<(), String> {
+    let state = pumpkin_data::BlockStateId::new(state_id).ok_or("Invalid BlockStateId")?;
+    player.send_block_change(pos, state.as_u16());
+    Ok(())
+}
+
+/// Restores the world block for this player. Unloaded positions appear as air.
+#[api]
+pub fn reset_block_change(player: &Player, pos: BlockPos) {
+    player.reset_block_change(pos);
+}
+
+/// Shows block breaking progress to the Java client. Values outside zero to one clear the cracks.
+#[api]
+pub fn send_block_damage(player: &Player, pos: BlockPos, progress: f32) {
+    let stage = if (0.0..=1.0).contains(&progress) {
+        (progress * 10.0).floor().clamp(0.0, 9.0) as i8
+    } else {
+        -1
+    };
+    player.try_send_client_packet(
+        &pumpkin_protocol::java::client::play::CSetBlockDestroyStage::new(
+            player.entity_id().into(),
+            pos,
+            stage,
+        ),
+    );
+}
+
+/// Opens the book held in the selected hand.
+#[api]
+pub fn open_book(player: &Player, hand: Hand) {
+    player.open_book(hand);
+}
+
+/// Requests the editor for one side of a sign. The open event can cancel the request.
+#[api(blocking)]
+pub fn open_sign_editor(player: &Player, pos: BlockPos, is_front_text: bool) {
+    player.open_sign_editor(pos, is_front_text);
+}
+
+/// Broadcasts a swing of the specified hand.
+#[api(blocking)]
+pub fn swing_hand(player: &Player, hand: Hand) {
+    player.swing_hand(hand, true);
+}
+
+/// Returns the zero-based index of the selected hotbar slot.
+#[api]
+#[must_use]
+pub fn selected_slot(player: &Player) -> u8 {
+    player.inventory.get_selected_slot()
+}
+
+/// Returns whether a screen other than the player's own inventory is open.
+#[api]
+#[must_use]
+pub fn has_open_inventory(player: &Player) -> bool {
+    let current = player
+        .current_screen_handler
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let own: Arc<std::sync::Mutex<dyn pumpkin_inventory::screen_handler::ScreenHandler>> =
+        player.player_screen_handler.clone();
+    !Arc::ptr_eq(&current, &own)
+}
+
+/// Requests a velocity change through the cancellable player event and updates the client.
+#[api(blocking)]
+pub fn set_velocity(player: &Player, velocity: Position) {
+    player.set_velocity(velocity);
+}
+
+/// Applies horizontal knockback through the entity events and marks velocity for synchronization.
+#[api(blocking)]
+pub fn apply_knockback(player: &Player, strength: f64, x: f64, z: f64) {
+    player.apply_knockback(strength, x, z);
+}
+
+/// Updates sprinting and its movement speed modifier together.
+#[api]
+pub fn set_sprinting(player: &Player, sprinting: bool) {
+    player.set_sprinting(sprinting);
+}
+
+/// Runs the world change event and waits for the transfer. Omitted angles use the destination spawn.
+/// For a normal teleport within the same world use entity-movement.teleport instead.
+#[api]
+pub async fn change_world(
+    player: &Player,
+    world: &World,
+    position: Position,
+    yaw: Option<f32>,
+    pitch: Option<f32>,
+) {
+    Box::pin(player.teleport_world(world.clone(), position, yaw, pitch)).await;
 }

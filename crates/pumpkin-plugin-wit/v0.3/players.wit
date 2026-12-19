@@ -1,13 +1,26 @@
 // Generated from pumpkin-plugin-host by pumpkin-api-compiler.
 interface players {
+    use common.{block-pos};
     use common.{position};
+    use inventory.{hand};
     use permission.{permission-level};
+    use player.{player-weather};
     use server-status.{game-mode};
     use uuid.{uuid};
     use player.{player};
     use text.{text-component};
     use %world.{entity};
     use %world.{%world};
+
+    /// A stored respawn point. The server checks the destination again on respawn.
+    record spawn-point {
+        dimension: string,
+        position: block-pos,
+        yaw: f32,
+        pitch: f32,
+        /// Allows respawning without a bed or respawn anchor.
+        forced: bool,
+    }
 
     /// Returns handles for the players currently online across all worlds.
     /// Players can disconnect after the snapshot is taken.
@@ -223,4 +236,71 @@ interface players {
 
     /// Respawns the player using the server's normal respawn path.
     respawn: async func(player: borrow<player>);
+
+    /// Returns the stored respawn point with its orientation and force flag.
+    respawn-point: func(player: borrow<player>) -> option<spawn-point>;
+
+    /// Requests a new respawn point. Returns false for cancellation or an unchanged non-forced location.
+    set-respawn-point: async func(player: borrow<player>, %world: borrow<%world>, pos: block-pos, yaw: f32, pitch: f32, forced: bool) -> bool;
+
+    /// Removes this player's stored respawn point.
+    clear-respawn-point: func(player: borrow<player>);
+
+    /// Returns the dimension and block position of the player's last death, if recorded.
+    last-death-location: func(player: borrow<player>) -> option<tuple<string, block-pos>>;
+
+    /// Puts the player to sleep at the head of a bed without checking normal sleep conditions.
+    sleep: func(player: borrow<player>, pos: block-pos);
+
+    /// Sets this player's weather override without changing the world.
+    set-weather: func(player: borrow<player>, weather: player-weather);
+
+    /// Clears this player's weather override.
+    reset-weather: func(player: borrow<player>);
+
+    /// Returns none when this player follows world weather.
+    weather-override: func(player: borrow<player>) -> option<player-weather>;
+
+    /// Sets the compass target without changing where the player respawns.
+    set-compass-target: func(player: borrow<player>, pos: block-pos);
+
+    /// Returns none for an unset target. The origin is a valid target.
+    compass-target: func(player: borrow<player>) -> option<block-pos>;
+
+    /// Shows this player a block state without changing the world. Rejects unknown registry IDs.
+    send-block-change: func(player: borrow<player>, pos: block-pos, state-id: u16) -> result<_, string>;
+
+    /// Restores the world block for this player. Unloaded positions appear as air.
+    reset-block-change: func(player: borrow<player>, pos: block-pos);
+
+    /// Shows block breaking progress to the Java client. Values outside zero to one clear the cracks.
+    send-block-damage: func(player: borrow<player>, pos: block-pos, progress: f32);
+
+    /// Opens the book held in the selected hand.
+    open-book: func(player: borrow<player>, hand: hand);
+
+    /// Requests the editor for one side of a sign. The open event can cancel the request.
+    open-sign-editor: async func(player: borrow<player>, pos: block-pos, is-front-text: bool);
+
+    /// Broadcasts a swing of the specified hand.
+    swing-hand: async func(player: borrow<player>, hand: hand);
+
+    /// Returns the zero-based index of the selected hotbar slot.
+    selected-slot: func(player: borrow<player>) -> u8;
+
+    /// Returns whether a screen other than the player's own inventory is open.
+    has-open-inventory: func(player: borrow<player>) -> bool;
+
+    /// Requests a velocity change through the cancellable player event and updates the client.
+    set-velocity: async func(player: borrow<player>, velocity: position);
+
+    /// Applies horizontal knockback through the entity events and marks velocity for synchronization.
+    apply-knockback: async func(player: borrow<player>, strength: f64, x: f64, z: f64);
+
+    /// Updates sprinting and its movement speed modifier together.
+    set-sprinting: func(player: borrow<player>, sprinting: bool);
+
+    /// Runs the world change event and waits for the transfer. Omitted angles use the destination spawn.
+    /// For a normal teleport within the same world use entity-movement.teleport instead.
+    change-world: async func(player: borrow<player>, %world: borrow<%world>, position: position, yaw: option<f32>, pitch: option<f32>);
 }

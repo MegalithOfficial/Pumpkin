@@ -12,7 +12,7 @@ use crate::pumpkin::plugin::forms::Form;
 use crate::pumpkin::plugin::java_dialogs::Dialog;
 use crate::state::PluginHostState;
 use crate::{
-    events::{from_wasm_position, to_wasm_position},
+    events::to_wasm_position,
     living_entity::from_wit_damage_type,
     pumpkin::{
         self,
@@ -23,7 +23,6 @@ use crate::{
                 CustomStatistic as WitCustomStatistic, StatisticCategory as WitStatisticCategory,
             },
             uuid::Uuid,
-            world::World,
         },
     },
     uuid::UuidExt,
@@ -1148,154 +1147,6 @@ impl pumpkin::plugin::player::HostPlayer for PluginHostState {
         }
     }
 
-    fn send_block_change(
-        &mut self,
-        player: Resource<Player>,
-        pos: pumpkin::plugin::common::BlockPos,
-        block_id: u16,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        player.send_block_change(
-            pumpkin_util::math::position::BlockPos(pumpkin_util::math::vector3::Vector3::new(
-                pos.x, pos.y, pos.z,
-            )),
-            block_id,
-        );
-        Ok(())
-    }
-
-    fn reset_block_change(
-        &mut self,
-        player: Resource<Player>,
-        pos: pumpkin::plugin::common::BlockPos,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        player.reset_block_change(pumpkin_util::math::position::BlockPos(
-            pumpkin_util::math::vector3::Vector3::new(pos.x, pos.y, pos.z),
-        ));
-        Ok(())
-    }
-
-    fn send_block_damage(
-        &mut self,
-        player: Resource<Player>,
-        pos: pumpkin::plugin::common::BlockPos,
-        progress: f32,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        let stage = if (0.0..=1.0).contains(&progress) {
-            (progress * 10.0).floor().clamp(0.0, 9.0) as i8
-        } else {
-            -1
-        };
-        let block_pos = pumpkin_util::math::position::BlockPos(
-            pumpkin_util::math::vector3::Vector3::new(pos.x, pos.y, pos.z),
-        );
-        let packet = pumpkin_protocol::java::client::play::CSetBlockDestroyStage::new(
-            player.entity_id().into(),
-            block_pos,
-            stage,
-        );
-        player.try_send_client_packet(&packet);
-        Ok(())
-    }
-
-    fn open_book(
-        &mut self,
-        player: Resource<Player>,
-        hand: pumpkin::plugin::common::Hand,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        let hand = match hand {
-            pumpkin::plugin::common::Hand::Right => pumpkin_util::Hand::Right,
-            pumpkin::plugin::common::Hand::Left => pumpkin_util::Hand::Left,
-        };
-        player.open_book(hand);
-        Ok(())
-    }
-
-    fn open_sign_editor(
-        &mut self,
-        player: Resource<Player>,
-        pos: pumpkin::plugin::common::BlockPos,
-        is_front_text: bool,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        player.open_sign_editor(
-            pumpkin_util::math::position::BlockPos(pumpkin_util::math::vector3::Vector3::new(
-                pos.x, pos.y, pos.z,
-            )),
-            is_front_text,
-        );
-        Ok(())
-    }
-
-    fn set_velocity(
-        &mut self,
-        player: Resource<Player>,
-        velocity: pumpkin::plugin::common::Position,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        player.set_velocity(pumpkin_util::math::vector3::Vector3::new(
-            velocity.0, velocity.1, velocity.2,
-        ));
-        Ok(())
-    }
-
-    fn apply_knockback(
-        &mut self,
-        player: Resource<Player>,
-        strength: f64,
-        x: f64,
-        z: f64,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        player.apply_knockback(strength, x, z);
-        Ok(())
-    }
-
-    fn is_sneaking(&mut self, player: Resource<Player>) -> wasmtime::Result<bool> {
-        let player = self.get(&player)?;
-        Ok(player.living_entity.entity.is_sneaking())
-    }
-
-    fn set_sneaking(&mut self, player: Resource<Player>, sneaking: bool) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        player.living_entity.entity.set_sneaking(sneaking);
-        Ok(())
-    }
-
-    fn is_sprinting(&mut self, player: Resource<Player>) -> wasmtime::Result<bool> {
-        let player = self.get(&player)?;
-        Ok(player.living_entity.entity.is_sprinting())
-    }
-
-    fn set_sprinting(&mut self, player: Resource<Player>, sprinting: bool) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        player.set_sprinting(sprinting);
-        Ok(())
-    }
-
-    fn is_on_ground(&mut self, player: Resource<Player>) -> wasmtime::Result<bool> {
-        let player = self.get(&player)?;
-        Ok(player
-            .living_entity
-            .entity
-            .on_ground
-            .load(Ordering::Relaxed))
-    }
-
-    fn set_freeze_ticks(&mut self, player: Resource<Player>, ticks: i32) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        player.set_freeze_ticks(ticks);
-        Ok(())
-    }
-
-    fn get_freeze_ticks(&mut self, player: Resource<Player>) -> wasmtime::Result<i32> {
-        let player = self.get(&player)?;
-        Ok(player.get_freeze_ticks())
-    }
-
     fn set_server_links(
         &mut self,
         player: Resource<Player>,
@@ -1459,126 +1310,6 @@ impl pumpkin::plugin::player::HostPlayer for PluginHostState {
         Ok(())
     }
 
-    fn set_player_weather(
-        &mut self,
-        player: Resource<Player>,
-        weather: crate::pumpkin::plugin::player::PlayerWeather,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        let w = match weather {
-            crate::pumpkin::plugin::player::PlayerWeather::Clear => {
-                pumpkin_core::entity::player::PlayerWeather::Clear
-            }
-            crate::pumpkin::plugin::player::PlayerWeather::Downfall => {
-                pumpkin_core::entity::player::PlayerWeather::Downfall
-            }
-        };
-        player.set_player_weather(w);
-        Ok(())
-    }
-
-    fn reset_player_weather(&mut self, player: Resource<Player>) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        player.reset_player_weather();
-        Ok(())
-    }
-
-    fn get_player_weather(
-        &mut self,
-        player: Resource<Player>,
-    ) -> wasmtime::Result<Option<crate::pumpkin::plugin::player::PlayerWeather>> {
-        let player = self.get(&player)?;
-        Ok(player.get_player_weather().map(|w| match w {
-            pumpkin_core::entity::player::PlayerWeather::Clear => {
-                crate::pumpkin::plugin::player::PlayerWeather::Clear
-            }
-            pumpkin_core::entity::player::PlayerWeather::Downfall => {
-                crate::pumpkin::plugin::player::PlayerWeather::Downfall
-            }
-        }))
-    }
-
-    fn set_compass_target(
-        &mut self,
-        player: Resource<Player>,
-        pos: crate::pumpkin::plugin::common::Position,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        let pos_vec = from_wasm_position(pos);
-        let block_pos = pumpkin_util::math::position::BlockPos::new(
-            pos_vec.x as i32,
-            pos_vec.y as i32,
-            pos_vec.z as i32,
-        );
-        player.set_compass_target(block_pos);
-        Ok(())
-    }
-
-    fn get_compass_target(
-        &mut self,
-        player: Resource<Player>,
-    ) -> wasmtime::Result<crate::pumpkin::plugin::common::Position> {
-        let player = self.get(&player)?;
-        let target = player
-            .get_compass_target()
-            .unwrap_or(pumpkin_util::math::position::BlockPos::new(0, 0, 0));
-        let vec3 = pumpkin_util::math::vector3::Vector3::new(
-            f64::from(target.0.x),
-            f64::from(target.0.y),
-            f64::from(target.0.z),
-        );
-        Ok(to_wasm_position(vec3))
-    }
-
-    fn set_respawn_location(
-        &mut self,
-        player: Resource<Player>,
-        pos: crate::pumpkin::plugin::common::Position,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        let pos_vec = from_wasm_position(pos);
-        let block_pos = pumpkin_util::math::position::BlockPos::new(
-            pos_vec.x as i32,
-            pos_vec.y as i32,
-            pos_vec.z as i32,
-        );
-        player.set_respawn_location(block_pos);
-        Ok(())
-    }
-
-    fn get_respawn_location(
-        &mut self,
-        player: Resource<Player>,
-    ) -> wasmtime::Result<Option<crate::pumpkin::plugin::common::Position>> {
-        let player = self.get(&player)?;
-        Ok(player.get_respawn_location().map(|p| {
-            let vec3 = pumpkin_util::math::vector3::Vector3::new(
-                f64::from(p.0.x),
-                f64::from(p.0.y),
-                f64::from(p.0.z),
-            );
-            to_wasm_position(vec3)
-        }))
-    }
-
-    fn get_last_death_location(
-        &mut self,
-        player: Resource<Player>,
-    ) -> wasmtime::Result<Option<(String, pumpkin::plugin::common::BlockPos)>> {
-        let player = self.get(&player)?;
-        let guard = player.last_death_location.lock_ignore_poison();
-        Ok(guard.as_ref().map(|(dim, pos)| {
-            (
-                dim.clone(),
-                pumpkin::plugin::common::BlockPos {
-                    x: pos.0.x,
-                    y: pos.0.y,
-                    z: pos.0.z,
-                },
-            )
-        }))
-    }
-
     fn ray_trace_block(
         &mut self,
         player: Resource<Player>,
@@ -1679,20 +1410,6 @@ impl pumpkin::plugin::player::HostPlayer for PluginHostState {
         _type_: crate::pumpkin::plugin::player::ProjectileType,
     ) -> wasmtime::Result<Option<Resource<crate::pumpkin::plugin::world::Entity>>> {
         Ok(None)
-    }
-
-    fn get_selected_slot(&mut self, player: Resource<Player>) -> wasmtime::Result<u8> {
-        let player = self.get(&player)?;
-        Ok(player.inventory.get_selected_slot())
-    }
-
-    fn has_open_inventory(&mut self, player: Resource<Player>) -> wasmtime::Result<bool> {
-        let player = self.get(&player)?;
-        let current = player.current_screen_handler.lock_ignore_poison().clone();
-        let player_screen_handler: Arc<
-            std::sync::Mutex<dyn pumpkin_inventory::screen_handler::ScreenHandler>,
-        > = player.player_screen_handler.clone();
-        Ok(!Arc::ptr_eq(&current, &player_screen_handler))
     }
 
     fn get_health(&mut self, player: Resource<Player>) -> wasmtime::Result<f32> {
@@ -1915,45 +1632,6 @@ impl pumpkin::plugin::player::HostPlayer for PluginHostState {
         Ok(player.get_mining_speed(block))
     }
 
-    fn sleep(
-        &mut self,
-        player: Resource<Player>,
-        pos: pumpkin::plugin::world::BlockPos,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        player.sleep(pumpkin_util::math::position::BlockPos::new(
-            pos.x, pos.y, pos.z,
-        ));
-        Ok(())
-    }
-
-    fn clear_respawn_location(&mut self, player: Resource<Player>) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        *player.respawn_point.lock_ignore_poison() = None;
-        player.respawn_location.store(None);
-        Ok(())
-    }
-
-    fn get_respawn_location_full(
-        &mut self,
-        player: Resource<Player>,
-    ) -> wasmtime::Result<Option<(String, pumpkin::plugin::world::BlockPos, f32, f32)>> {
-        let player = self.get(&player)?;
-        let guard = player.respawn_point.lock_ignore_poison();
-        Ok(guard.as_ref().map(|pt| {
-            (
-                pt.dimension.minecraft_name.to_string(),
-                pumpkin::plugin::world::BlockPos {
-                    x: pt.position.0.x,
-                    y: pt.position.0.y,
-                    z: pt.position.0.z,
-                },
-                pt.yaw,
-                pt.pitch,
-            )
-        }))
-    }
-
     fn send_bossbar_raw(
         &mut self,
         player: Resource<Player>,
@@ -2019,31 +1697,6 @@ impl pumpkin::plugin::player::HostPlayer for PluginHostState {
 }
 
 impl pumpkin::plugin::player::HostPlayerWithStore<PluginHostState> for HasSelf<PluginHostState> {
-    async fn set_respawn_location_full(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<Player>,
-        world: Resource<World>,
-        pos: pumpkin::plugin::world::BlockPos,
-        yaw: f32,
-        pitch: f32,
-        force: bool,
-    ) -> wasmtime::Result<()> {
-        let (player, world) = accessor.with(|mut host| -> wasmtime::Result<_> {
-            let state = host.get();
-            Ok((state.get(&player)?.clone(), state.take(world)?))
-        })?;
-        run_blocking(accessor, move || {
-            player.set_respawn_point(
-                world.dimension.clone(),
-                pumpkin_util::math::position::BlockPos::new(pos.x, pos.y, pos.z),
-                yaw,
-                pitch,
-                force,
-            );
-        })
-        .await
-    }
-
     async fn perform_command(
         accessor: &Accessor<PluginHostState, Self>,
         player: Resource<Player>,
@@ -2236,19 +1889,6 @@ impl pumpkin::plugin::player::HostPlayerWithStore<PluginHostState> for HasSelf<P
         let internal_pos = pumpkin_util::math::position::BlockPos::new(pos.x, pos.y, pos.z);
         run_blocking(accessor, move || {
             player.break_block(&player.world(), &internal_pos)
-        })
-        .await
-    }
-
-    async fn swing_hand(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<Player>,
-        hand: pumpkin::plugin::common::Hand,
-    ) -> wasmtime::Result<()> {
-        let player = accessor.get_res(&player)?;
-        let internal_hand = from_wasm_hand(hand);
-        run_blocking(accessor, move || {
-            player.swing_hand(internal_hand, true);
         })
         .await
     }
@@ -2472,47 +2112,6 @@ impl pumpkin::plugin::player::HostPlayerWithStore<PluginHostState> for HasSelf<P
         let player = accessor.get_res(&player)?;
 
         run_blocking(accessor, move || player.kill()).await
-    }
-
-    async fn teleport(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<Player>,
-        position: pumpkin::plugin::common::Position,
-        yaw: Option<f32>,
-        pitch: Option<f32>,
-        world: Resource<World>,
-    ) -> wasmtime::Result<()> {
-        let (player, world) = accessor.with(|mut host| -> wasmtime::Result<_> {
-            let state = host.get();
-            Ok((state.get(&player)?.clone(), state.take(world)?))
-        })?;
-        let position = from_wasm_position(position);
-
-        run_blocking(accessor, move || {
-            player.teleport(position, yaw, pitch, world);
-        })
-        .await
-    }
-
-    async fn teleport_world(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<Player>,
-        world: Resource<World>,
-        position: pumpkin::plugin::common::Position,
-        yaw: Option<f32>,
-        pitch: Option<f32>,
-    ) -> wasmtime::Result<()> {
-        let (player, world) = accessor.with(|mut host| -> wasmtime::Result<_> {
-            let state = host.get();
-            Ok((state.get(&player)?.clone(), state.take(world)?))
-        })?;
-        let position = from_wasm_position(position);
-        let runtime = tokio::runtime::Handle::current();
-
-        run_blocking(accessor, move || {
-            runtime.block_on(player.teleport_world(world, position, yaw, pitch));
-        })
-        .await
     }
 
     async fn open_gui(
