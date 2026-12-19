@@ -51,10 +51,12 @@ impl gametest::Host for PluginHostState {
     // TODO: make this async (list it in bindings.rs) once implemented
     fn spawn_simulated_player(
         &mut self,
-        _location: DimensionLocation,
+        location: DimensionLocation,
         _name: String,
         _game_mode: GameMode,
     ) -> wasmtime::Result<Result<Resource<SimulatedPlayer>, String>> {
+        // The location transfers its world handle even when spawning fails.
+        self.drop(location.dimension)?;
         Ok(Err(
             "gametest.spawn-simulated-player not implemented".to_string()
         ))
