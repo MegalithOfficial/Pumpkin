@@ -27,12 +27,7 @@ impl JavaClient {
 
         // Resolve the target entity for the event
         let world = player_entity.world.load_full();
-        let player_target = world.get_player_by_id(entity_id.0);
-        let target: Option<Arc<dyn EntityBase>> = player_target
-            .as_ref()
-            .map(|p| Arc::clone(p) as Arc<dyn EntityBase>)
-            .or_else(|| world.get_entity_by_id(entity_id.0));
-
+        let target = world.get_entity_by_id(entity_id.0);
         if let Some(target) = target {
             if !player.can_interact_with_entity(target.as_ref(), 1.0) {
                 return;
@@ -53,7 +48,8 @@ impl JavaClient {
                 );
 
                 'after: {
-                    if event.target.get_entity().is_removed() {
+                    let final_id = event.target.get_entity().entity_id;
+                    if !valid_target(player, &target, &event.target) {
                         return;
                     }
                     match event.action {
@@ -63,12 +59,12 @@ impl JavaClient {
                                 return;
                             }
 
-                            if entity_id.0 == player.entity_id() {
+                            if final_id == player.entity_id() {
                                 self.try_kick(&TextComponent::translate_cross(translation::java::MULTIPLAYER_DISCONNECT_INVALID_ENTITY_ATTACKED, translation::java::MULTIPLAYER_DISCONNECT_INVALID_ENTITY_ATTACKED, []));
                                 return;
                             }
 
-                            if let Some(player_victim) = &player_target {
+                            if let Some(player_victim) = event.target.get_player() {
                                 if player_victim.living_entity.health.load() <= 0.0 {
                                     return;
                                 }
@@ -93,14 +89,14 @@ impl JavaClient {
                             {
                                 let mut at_event = crate::plugin::api::events::player::player_interact_at_entity::PlayerInteractAtEntityEvent::new(
                                     player.clone(),
-                                    entity_id.0,
+                                    final_id,
                                     pos.x,
                                     pos.y,
                                     pos.z,
                                     u8::from(interact.hand.map_or(0, |h| h.0) != 0),
                                 );
                                 at_event = server.plugin_manager.fire_blocking(server, at_event);
-                                if at_event.cancelled {
+                                if at_event.cancelled || !valid_target(player, &target, &event.target) {
                                     return;
                                 }
                             }
@@ -187,4 +183,28 @@ impl JavaClient {
             }}
         }
     }
+}
+
+pub(super) fn valid_target(
+    player: &Player,
+    original: &Arc<dyn EntityBase>,
+    target: &Arc<dyn EntityBase>,
+) -> bool {
+    let entity = target.get_entity();
+    if entity.is_removed() {
+        return false;
+    }
+    if Arc::ptr_eq(original, target) {
+        return true;
+    }
+    let world = player.world();
+    entity.entity_id != player.entity_id()
+        && Arc::ptr_eq(&world, &entity.world.load_full())
+        && world
+            .get_entity_by_id(entity.entity_id)
+            .is_some_and(|live| Arc::ptr_eq(&live, target))
+        && target
+            .get_living_entity()
+            .is_none_or(|living| living.is_alive())
+        && player.can_interact_with_entity(target.as_ref(), 1.0)
 }

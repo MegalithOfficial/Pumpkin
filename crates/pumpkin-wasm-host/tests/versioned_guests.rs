@@ -195,6 +195,84 @@ async fn interaction_retargets_only_live_entities() -> wasmtime::Result<()> {
     data.entity_id = -1;
     assert!(PlayerInteractEntityEvent::from_wasm_event(data, &mut state).is_err());
     assert!(state.resource_table.is_empty());
+    use pumpkin_core::entity::EntityBase;
+    use pumpkin_core::{
+        net::{
+            PacketRateLimiter, PlayerConfig,
+            java::{JavaClient, pending::PendingConnection},
+        },
+        plugin::{EventRwHandler, player::player_interact_at_entity::PlayerInteractAtEntityEvent},
+    };
+    use pumpkin_protocol::{codec::var_int::VarInt, java::server::play::SInteract};
+    use std::sync::atomic::{AtomicI32, Ordering};
+
+    struct Redirect(Arc<pumpkin_core::entity::player::Player>, AtomicI32);
+    impl EventRwHandler<PlayerInteractEntityEvent> for Redirect {
+        fn handle<'a>(
+            &'a self,
+            _: &'a Arc<Server>,
+            event: &'a mut PlayerInteractEntityEvent,
+        ) -> BoxFuture<'a, ()> {
+            Box::pin(async move {
+                event.target = self.0.clone();
+            })
+        }
+    }
+    impl EventRwHandler<PlayerInteractAtEntityEvent> for Redirect {
+        fn handle<'a>(
+            &'a self,
+            _: &'a Arc<Server>,
+            event: &'a mut PlayerInteractAtEntityEvent,
+        ) -> BoxFuture<'a, ()> {
+            Box::pin(async move {
+                self.1.store(event.entity_id, Ordering::Relaxed);
+                event.cancelled = true;
+            })
+        }
+    }
+    let redirect = Arc::new(Redirect(target.player().clone(), AtomicI32::new(-1)));
+    server
+        .plugin_manager
+        .register_blocking::<PlayerInteractEntityEvent, _>(
+            redirect.clone(),
+            EventPriority::Normal,
+            None,
+        );
+    server
+        .plugin_manager
+        .register_blocking::<PlayerInteractAtEntityEvent, _>(
+            redirect.clone(),
+            EventPriority::Normal,
+            None,
+        );
+    let pending = PendingConnection::from_transport(
+        Box::new(tokio::io::empty()),
+        Box::new(tokio::io::sink()),
+        "127.0.0.1:25565".parse()?,
+        0,
+        PacketRateLimiter::new(false, 0., 0.),
+        Arc::downgrade(&server),
+    );
+    let client = JavaClient::from_pending(
+        pending,
+        player.player().gameprofile.clone(),
+        PlayerConfig::default(),
+    );
+    let packet = SInteract {
+        entity_id: VarInt(player.entity_id()),
+        r#type: VarInt(ActionType::InteractAt as i32),
+        target_position: hit,
+        hand: Some(VarInt(0)),
+        sneaking: false,
+    };
+    client.handle_interact(player.player(), &packet, &server);
+    assert_eq!(redirect.1.swap(-1, Ordering::Relaxed), target.entity_id());
+    target
+        .player()
+        .get_entity()
+        .set_pos(Vector3::new(50., 64., 0.));
+    client.handle_interact(player.player(), &packet, &server);
+    assert_eq!(redirect.1.load(Ordering::Relaxed), -1);
     target.disconnect().await.map_err(wasmtime::Error::msg)?;
     player.disconnect().await.map_err(wasmtime::Error::msg)?;
     Ok(())
