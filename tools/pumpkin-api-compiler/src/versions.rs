@@ -42,17 +42,35 @@ pub(crate) const MIGRATIONS: &str = concat!(
 );
 
 fn host_bindings() -> Result<compat::RustBindings> {
+    migration_bindings(&fs::read_to_string(MIGRATIONS)?)
+}
+
+fn migration_bindings(source: &str) -> Result<compat::RustBindings> {
     let mut bindings = compat::RustBindings::default();
-    let file = syn::parse_file(&fs::read_to_string(MIGRATIONS)?)?;
+    let file = syn::parse_file(source)?;
     for item in file.items {
         if let syn::Item::Fn(f) = item
             && !matches!(f.vis, syn::Visibility::Inherited)
+            && !matches!(&f.vis, syn::Visibility::Restricted(vis) if vis.path.is_ident("self"))
         {
-            let name = f.sig.ident;
+            let name = &f.sig.ident;
+            if f.attrs
+                .iter()
+                .any(|a| a.path().is_ident("cfg") || a.path().is_ident("cfg_attr"))
+                || matches!(f.sig.safety, syn::Safety::Unsafe(_))
+                || f.sig.variadic.is_some()
+                || bindings.adapters.contains_key(&name.to_string())
+            {
+                return Err(format!(
+                    "{name}: expected a unique unconditional safe migration helper"
+                )
+                .into());
+            }
             bindings.adapters.insert(
                 name.to_string(),
                 syn::parse_quote!(crate::runtime::migrations::#name),
             );
+            bindings.signatures.insert(name.to_string(), f.sig);
         }
     }
     Ok(bindings)
@@ -132,10 +150,6 @@ fn generate(
 ) -> Result<(proc_macro2::TokenStream, proc_macro2::TokenStream)> {
     use quote::quote;
     let (active, previous) = tracks.split_last().ok_or("missing active world")?;
-    let history = previous
-        .iter()
-        .map(|track| layout.resolve(&track.label))
-        .collect::<Result<Vec<_>>>()?;
     // Wasmtime aliases stable package versions across minors. Two such
     // tracks would let a patch import resolve to the wrong adapter.
     for pair in tracks.windows(2) {
@@ -144,6 +158,10 @@ fn generate(
             return Err("overlapping Wasmtime version tracks require separate linkers".into());
         }
     }
+    let history = previous
+        .iter()
+        .map(|track| layout.resolve(&track.label))
+        .collect::<Result<Vec<_>>>()?;
     let worlds = history.iter().chain([current]).collect::<Vec<_>>();
     let mut steps = Vec::new();
     for track in tracks.iter().skip(1) {
@@ -785,6 +803,37 @@ pub fn run(args: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stable_minors_require_distinct_linkers() {
+        let tracks = ["1.0", "1.1"].map(|label| Track {
+            label: label.into(),
+            migration: None,
+            frozen_hash: None,
+        });
+        let err = generate(&layout(), &tracks, &Resolve::default(), &[]).unwrap_err();
+        assert!(err.to_string().contains("separate linkers"));
+    }
+
+    #[test]
+    fn migration_helpers_match_the_call_site() -> Result<()> {
+        assert!(migration_bindings("#[cfg(feature = \"test\")] pub fn convert() {}").is_err());
+        let bindings =
+            migration_bindings("pub(self) fn hidden() {} pub(super) async fn convert(n: i32) {}")?;
+        assert!(!bindings.adapters.contains_key("hidden"));
+        assert!(
+            bindings
+                .check_adapter("source", "convert", 1, false)
+                .is_err()
+        );
+        assert!(
+            bindings
+                .check_adapter("source", "convert", 2, true)
+                .is_err()
+        );
+        bindings.check_adapter("source", "convert", 1, true)?;
+        Ok(())
+    }
 
     #[test]
     fn draft_and_check_use_the_same_frozen_history() -> Result<()> {

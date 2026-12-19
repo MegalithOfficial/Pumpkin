@@ -397,7 +397,7 @@ impl Conversion {
         Ok(match self {
             Self::Identity => value,
             Self::Custom(adapter) => {
-                let function = bindings.adapter("type conversion", adapter)?;
+                let function = bindings.check_adapter("type conversion", adapter, 1, false)?;
                 quote!(#function(#value))
             }
             Self::Default(value, named) => {

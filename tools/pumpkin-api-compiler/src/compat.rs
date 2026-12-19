@@ -76,6 +76,8 @@ pub struct Route {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) resources: BTreeMap<usize, ResourceInput>,
     pub adapter: Option<String>,
+    #[serde(skip)]
+    source_async: bool,
     pub callback: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub retired_stub: bool,
@@ -696,6 +698,7 @@ fn adjacent(
             target: target.clone(),
             args: (0..sig.params.len()).map(Argument::Input).collect(),
             adapter: rules.adapters.get(path).cloned(),
+            source_async: sig.kind.is_async(),
             callback: sig.callback,
             retired_stub: false,
             discard_status: rules.discard_status.contains_key(path),

@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 pub struct RustBindings {
     pub operations: BTreeMap<String, syn::ExprPath>,
     pub adapters: BTreeMap<String, syn::Path>,
+    pub(crate) signatures: BTreeMap<String, syn::Signature>,
     /// Indexed by target operation, parameter name and WIT enum case.
     pub cases: BTreeMap<(String, String, String), syn::Path>,
 }
@@ -103,6 +104,25 @@ impl RustBindings {
             .ok_or_else(|| format!("{source}: missing adapter {name}"))
     }
 
+    pub(crate) fn check_adapter(
+        &self,
+        source: &str,
+        name: &str,
+        arity: usize,
+        asynchronous: bool,
+    ) -> Result<&syn::Path, String> {
+        let path = self.adapter(source, name)?;
+        if let Some(sig) = self.signatures.get(name)
+            && (sig.inputs.len() != arity || sig.asyncness.is_some() != asynchronous)
+        {
+            let kind = if asynchronous { "async" } else { "sync" };
+            return Err(format!(
+                "{source}: expected {kind} adapter {name} with {arity} arguments"
+            ));
+        }
+        Ok(path)
+    }
+
     fn enum_case(&self, route: &Route, name: &str, value: &str) -> Result<&syn::Path, String> {
         let key = (route.target.clone(), name.to_owned(), value.to_owned());
         self.cases
@@ -115,7 +135,12 @@ impl RustBindings {
             conversion.validate(self)?;
         }
         if let Some(name) = &route.adapter {
-            self.adapter(&route.source, name)?;
+            self.check_adapter(
+                &route.source,
+                name,
+                route.args.len() + 1,
+                route.source_async,
+            )?;
             if route.args.last() == Some(&Argument::Target) {
                 self.operation(&route.target)?;
             }
