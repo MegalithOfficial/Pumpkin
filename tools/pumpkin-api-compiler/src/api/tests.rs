@@ -820,6 +820,73 @@ fn explicit_reexports_preserve_skips() {
 }
 
 #[test]
+fn chained_macro_aliases_and_reexported_unsupported_items_resolve() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("lib.rs"),
+        "pub use pumpkin_macros as pm; pub use pm::api as my_api; pub mod meters;",
+    )
+    .unwrap();
+    for imports in [
+        "use pumpkin_macros::api as hide;",
+        "use pumpkin_macros as pm; use pm::api as hide;",
+        "use pm::api as hide; use pumpkin_macros as pm;",
+        "use crate::pm::api as hide;",
+    ] {
+        fs::write(
+            root.join("meters.rs"),
+            format!(
+                r#"{imports}
+                pub struct Meter;
+                #[pumpkin_macros::api(resource="meter")] impl Meter {{
+                    #[hide(skip)] pub fn hidden(&self) {{}}
+                    pub fn visible(&self) {{}}
+                }}"#
+            ),
+        )
+        .unwrap();
+        let ops: Vec<_> = collect(root)
+            .unwrap()
+            .into_iter()
+            .flat_map(|m| m.operations.into_iter().map(|o| o.name))
+            .collect();
+        assert_eq!(ops, ["visible"], "{imports}");
+    }
+    fs::write(
+        root.join("meters.rs"),
+        r#"
+            #[cfg(feature="hidden")] use pumpkin_macros as pm;
+            use pm::api as hide;
+            pub struct Meter;
+            #[pumpkin_macros::api(resource="meter")] impl Meter {
+                #[hide(skip)] pub fn hidden(&self) {}
+            }
+        "#,
+    )
+    .unwrap();
+    assert!(collect(root).is_err());
+
+    // Re-exported #[api] on unsupported items must be rejected at both crate root and module level.
+    fs::write(
+        root.join("meters.rs"),
+        "#[crate::my_api] pub const BAD: u32 = 1;",
+    )
+    .unwrap();
+    assert!(collect(root).is_err());
+
+    // Unrelated attributes with a `skip` argument must not be misclassified in a glob module.
+    let unrelated = discover(
+        "meters",
+        r#"
+            use super::*;
+            #[api] pub struct Item { #[serde(skip)] pub id: u32 }
+        "#,
+    );
+    assert!(unrelated.is_ok(), "{unrelated:?}");
+}
+
+#[test]
 fn resource_methods_require_a_direct_borrow() {
     let api = |receiver: &str| {
         discover(

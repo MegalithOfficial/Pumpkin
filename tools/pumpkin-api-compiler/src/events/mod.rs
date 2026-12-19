@@ -52,9 +52,29 @@ pub struct Contract {
     pub(crate) published: &'static str,
     pub(crate) lock: &'static str,
     pub(crate) prelude: &'static str,
+    pub(crate) world: &'static str,
 }
 
 impl Contract {
+    pub fn package_version(&self) -> Result<String, String> {
+        let line = self
+            .world
+            .lines()
+            .map(str::trim)
+            .find(|line| line.starts_with("package ") && line.ends_with(';'))
+            .ok_or("missing package header in world template")?;
+        let (_, version) = line
+            .trim_end_matches(';')
+            .split_once('@')
+            .ok_or("missing package version in world template")?;
+        if !version.starts_with(&format!("{}.", self.version)) {
+            return Err(format!(
+                "world template version {version} does not match track {}",
+                self.version
+            ));
+        }
+        Ok(version.to_owned())
+    }
     pub(crate) fn read_lock(&self) -> Result<Vec<order::Entry>, String> {
         let lock = order::read_lock(Path::new(self.lock))?;
         order::verify_prefix(&lock, self.published)?;
@@ -73,7 +93,13 @@ impl Contract {
         events: &'a BTreeMap<String, Event>,
     ) -> Result<Vec<ResolvedEvent<'a>>, String> {
         crate::versions::ensure_development()?;
-        order::resolve_with_lock(events, Path::new(self.lock), self.read_lock()?)
+        let locked = self.read_lock()?;
+        let resolved =
+            order::resolve(events, &locked).map_err(|e| format!("v{}: {e}", self.version))?;
+        for event in &resolved {
+            conversion::generate(event)?;
+        }
+        order::resolve_with_lock(events, Path::new(self.lock), locked)
             .map_err(|e| format!("v{}: {e}", self.version))
     }
 

@@ -48,10 +48,6 @@ impl Attr {
     }
 }
 
-fn attr(attrs: &[Attribute], names: &Names) -> Result<Option<Attr>, String> {
-    resolve_attr(attrs, names, None)
-}
-
 fn resolve_attr(
     attrs: &[Attribute],
     names: &Names,
@@ -73,12 +69,57 @@ fn resolve_attr(
                 return Err("duplicate #[api]".into());
             }
         } else if names.glob
-            && attr.path().get_ident().is_some()
+            && let Some(ident) = attr.path().get_ident()
+            && path == ident.to_string()
+            && !matches!(
+                path.as_str(),
+                "allow"
+                    | "warn"
+                    | "deny"
+                    | "forbid"
+                    | "expect"
+                    | "doc"
+                    | "cfg"
+                    | "cfg_attr"
+                    | "derive"
+                    | "deprecated"
+                    | "must_use"
+                    | "inline"
+                    | "cold"
+                    | "repr"
+                    | "test"
+                    | "ignore"
+                    | "should_panic"
+                    | "serde"
+            )
             && attr
                 .parse_args_with(
                     syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
                 )
-                .is_ok_and(|args| args.iter().any(|arg| arg.path().is_ident("skip")))
+                .is_ok_and(|args| {
+                    !args.is_empty()
+                        && args.iter().all(|arg| {
+                            arg.path().get_ident().is_some_and(|id| {
+                                matches!(
+                                    id.to_string().as_str(),
+                                    "skip"
+                                        | "blocking"
+                                        | "constructor"
+                                        | "static_method"
+                                        | "resource_method"
+                                        | "method"
+                                        | "name"
+                                        | "resource"
+                                        | "import"
+                                        | "mapped"
+                                        | "structural"
+                                        | "constants"
+                                        | "guest_allocation_error"
+                                )
+                            })
+                        })
+                        && args.iter().any(|arg| arg.path().is_ident("skip"))
+                })
         {
             return Err(format!(
                 "{path}: import the API macro explicitly instead of using a glob"
@@ -332,7 +373,7 @@ pub fn collect(root: &Path) -> Result<Vec<Interface>, String> {
     let mut seen = BTreeSet::new();
     let names = Names::new("pumpkin_plugin_host", &file.items);
     for item in file.items {
-        reject_unsupported(&item, &names, true)?;
+        reject_unsupported(&item, &names, Some(&sources), true)?;
         let Item::Mod(module) = item else { continue };
         if !matches!(module.vis, Visibility::Public(_)) {
             continue;
@@ -1143,7 +1184,12 @@ impl Resolver<'_> {
     }
 }
 
-fn reject_unsupported(item: &Item, names: &Names, root: bool) -> Result<(), String> {
+fn reject_unsupported(
+    item: &Item,
+    names: &Names,
+    sources: Option<&RefCell<Sources>>,
+    root: bool,
+) -> Result<(), String> {
     let attrs = match item {
         Item::Fn(i) if root => &i.attrs,
         Item::Enum(i) if root => &i.attrs,
@@ -1157,7 +1203,7 @@ fn reject_unsupported(item: &Item, names: &Names, root: bool) -> Result<(), Stri
         Item::Trait(i) => &i.attrs,
         _ => return Ok(()),
     };
-    if attr(attrs, names)?.is_some() {
+    if resolve_attr(attrs, names, sources)?.is_some() {
         return Err("expected #[api] on a function, record, enum or resource impl in a public interface module".into());
     }
     Ok(())
@@ -1204,7 +1250,7 @@ fn analyze(
     let mut operations = Vec::new();
     let mut seen = BTreeSet::new();
     for item in items {
-        reject_unsupported(item, &resolver.names, false)?;
+        reject_unsupported(item, &resolver.names, sources, false)?;
         let (attrs, ident, vis, generics) = match item {
             Item::Const(c) if c.ident == "API_SINCE" => {
                 unconditional(&c.attrs)?;

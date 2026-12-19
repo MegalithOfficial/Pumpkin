@@ -30,7 +30,12 @@ pub const MAPPING_OUT_DIR: &str = "../../crates/pumpkin-wasm-host/src";
 pub const WORLDGEN_API_BIOMES: &str = "../../crates/pumpkin-worldgen-api/src/biome.rs";
 
 fn package_name() -> PackageName {
-    PackageName::new("pumpkin", "plugin", Some(Version::new(0, 3, 0)))
+    let version = CURRENT
+        .package_version()
+        .expect("active plugin package version")
+        .parse::<Version>()
+        .expect("valid semver plugin package version");
+    PackageName::new("pumpkin", "plugin", Some(version))
 }
 
 fn render_interface(interface: Interface) -> String {

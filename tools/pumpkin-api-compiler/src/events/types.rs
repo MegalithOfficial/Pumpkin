@@ -69,7 +69,47 @@ impl Names {
             };
             names.bind(ident.to_string(), format!("{module}::{ident}"), false);
         }
+        names.expand_local();
         names
+    }
+
+    fn expand_local(&mut self) {
+        let keys: Vec<String> = self.imports.keys().cloned().collect();
+        for key in keys {
+            if key == "self" || key == "super" {
+                continue;
+            }
+            let mut seen = HashSet::new();
+            let mut current = self.imports[&key].clone();
+            loop {
+                let (first, rest) = match current.split_once("::") {
+                    Some((first, rest)) => (first, Some(rest)),
+                    None => (current.as_str(), None),
+                };
+                if first == "self" || first == "super" {
+                    break;
+                }
+                if self.ambiguous.contains(first) {
+                    self.ambiguous.insert(key.clone());
+                    break;
+                }
+                let Some(target) = self.imports.get(first) else {
+                    break;
+                };
+                if target == &current {
+                    break;
+                }
+                if !seen.insert(first.to_owned()) {
+                    self.ambiguous.insert(key.clone());
+                    break;
+                }
+                current = match rest {
+                    Some(rest) => format!("{target}::{rest}"),
+                    None => target.clone(),
+                };
+            }
+            self.imports.insert(key, current);
+        }
     }
 
     fn bind(&mut self, name: String, path: String, conditional: bool) {
@@ -133,12 +173,20 @@ impl Names {
     }
 
     pub(crate) fn expand_parent(&mut self, parent: &Names) {
+        let prefix = format!("{}::", self.root);
         for (name, path) in &mut self.imports {
-            if let Some(alias) = path.strip_prefix(&format!("{}::", self.root)) {
+            if let Some(tail) = path.strip_prefix(&prefix) {
+                let (alias, rest) = match tail.split_once("::") {
+                    Some((alias, rest)) => (alias, Some(rest)),
+                    None => (tail, None),
+                };
                 if parent.ambiguous.contains(alias) {
                     self.ambiguous.insert(name.clone());
                 } else if let Some(target) = parent.imports.get(alias) {
-                    path.clone_from(target);
+                    *path = match rest {
+                        Some(rest) => format!("{target}::{rest}"),
+                        None => target.clone(),
+                    };
                 }
             }
         }
@@ -185,7 +233,7 @@ impl Names {
     }
 
     pub(crate) fn lower(&self, ty: &syn::Type) -> Result<Type, String> {
-        let unsupported = || format!("unsupported event type {}", ty.to_token_stream());
+        let unsupported = || format!("unsupported Rust API type {}", ty.to_token_stream());
         match ty {
             syn::Type::Path(p) if p.qself.is_none() => {
                 let path = self.path(&p.path)?;

@@ -85,6 +85,14 @@ impl events::Contract {
             files.insert(name, contents);
         }
         let package = resolve_package(&files)?;
+        let full_version = crate::plugin_package_version(&package)?;
+        if !full_version.starts_with(&format!("{}.", self.version)) {
+            return Err(format!(
+                "resolved package version {full_version} does not match track {}",
+                self.version
+            )
+            .into());
+        }
         events::bindings::generate(BindingTarget::Host, &resolved, &package)?;
         host_glue(&modules, &package)?;
         let registrations = events::bindings::generate(BindingTarget::Sdk, &resolved, &package)?;
@@ -96,20 +104,8 @@ impl events::Contract {
             prettyplease::unparse(&syn::parse2(sdk)?),
         );
         let settings = fs::read_to_string(root.join("bindings.rs.in"))?;
-        outputs.insert(
-            root.join("src/generated/bindings.rs"),
-            settings.replace("$VERSION", self.version),
-        );
-        // Ship a self-contained snapshot. All source files belong to the same package.
-        let mut wit = format!("package pumpkin:plugin@{}.0;\n", self.version);
-        for (path, contents) in &files {
-            wit.push_str(&format!("\n// {}\n", path.display()));
-            for line in contents.lines().filter(|l| !l.starts_with("package ")) {
-                wit.push_str(line.trim_end());
-                wit.push('\n');
-            }
-        }
-        wit_parser::Resolve::default().push_str("plugin.wit", &wit)?;
+        let (bindings, wit) = assemble_sdk_snapshot(&full_version, &files, &settings)?;
+        outputs.insert(root.join("src/generated/bindings.rs"), bindings);
         outputs.insert(root.join("wit/plugin.wit"), wit);
         let mut changes = Vec::new();
         for (path, contents) in outputs {
@@ -206,7 +202,7 @@ fn api_files(
     inputs: &BTreeMap<PathBuf, String>,
 ) -> Result<BTreeMap<PathBuf, String>> {
     let mut files = BTreeMap::new();
-    let (prefix, suffix) = crate::template_parts(crate::WORLD)?;
+    let (prefix, suffix) = crate::template_parts(CURRENT.world)?;
     let mut world = prefix.to_owned();
     for module in modules {
         if module.external_wit {
@@ -262,6 +258,34 @@ fn api_files(
     operations::resource_methods(modules, inputs, &mut files)?;
     files.insert("plugin.wit".into(), world);
     Ok(files)
+}
+
+fn assemble_sdk_snapshot(
+    full_version: &str,
+    files: &BTreeMap<PathBuf, String>,
+    settings_template: &str,
+) -> Result<(String, String)> {
+    // Ship a self-contained snapshot. All source files belong to the same package.
+    let mut wit = format!("package pumpkin:plugin@{full_version};\n");
+    for (path, contents) in files {
+        wit.push_str(&format!("\n// {}\n", path.display()));
+        for line in contents
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("package "))
+        {
+            wit.push_str(line.trim_end());
+            wit.push('\n');
+        }
+    }
+    let mut resolved = wit_parser::Resolve::default();
+    resolved.push_str("plugin.wit", &wit)?;
+    let actual = crate::plugin_package_version(&resolved)?;
+    if actual != full_version {
+        return Err(
+            format!("SDK snapshot package version {actual} does not match {full_version}").into(),
+        );
+    }
+    Ok((settings_template.replace("$VERSION", full_version), wit))
 }
 
 fn resolve_package(files: &BTreeMap<PathBuf, String>) -> Result<wit_parser::Resolve> {
@@ -470,7 +494,7 @@ fn templates_resolve_before_and_after_generation() -> Result<()> {
             .replacen("interface event {", "interface event-template {", 1),
     );
     resolve_package(&files)?;
-    files.insert("plugin.wit".into(), crate::WORLD.into());
+    files.insert("plugin.wit".into(), CURRENT.world.into());
     resolve_package(&files)?;
     CURRENT.sync_events(true)
 }
@@ -500,6 +524,30 @@ fn record_cannot_use_automatic_enum_mapping() -> Result<()> {
             .to_string()
             .contains("common.Position must be an enum")
     );
+    Ok(())
+}
+
+#[test]
+fn sdk_snapshot_preserves_patch_versions() -> Result<()> {
+    let settings = include_str!("../../../crates/pumpkin-plugin-api/bindings.rs.in");
+    for version in ["0.3.0", "0.3.1"] {
+        let files = BTreeMap::from([
+            (
+                "uuid.wit".into(),
+                format!(
+                    "package pumpkin:plugin@{version};\ninterface uuid {{ record uuid {{ high: u64, low: u64 }} }}\n"
+                ),
+            ),
+            (
+                "plugin.wit".into(),
+                format!("package pumpkin:plugin@{version};\nworld plugin {{ import uuid; }}\n"),
+            ),
+        ]);
+        let (bindings, wit) = assemble_sdk_snapshot(version, &files, settings)?;
+        assert!(wit.starts_with(&format!("package pumpkin:plugin@{version};\n")));
+        assert!(bindings.contains(&format!("pumpkin:plugin/uuid@{version}/uuid")));
+        assert!(bindings.contains(&format!("pumpkin:plugin/text@{version}#text-component")));
+    }
     Ok(())
 }
 

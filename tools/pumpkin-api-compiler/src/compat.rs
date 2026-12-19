@@ -334,7 +334,36 @@ pub(crate) fn plan_checked(
                 }
             }
         }
-        for hop in hops {
+        let mut getters = BTreeMap::new();
+        if index > 0 {
+            for hop in &hops {
+                if let Some(path) = hop.receiver.as_ref().and_then(|r| r.getter.as_ref()) {
+                    getters.entry(path.clone()).or_insert_with(|| {
+                        match routes.get(path).map(Vec::as_slice) {
+                            Some([route])
+                                if route.adapter.is_none()
+                                    && route.receiver.is_none()
+                                    && route.resources.is_empty()
+                                    && route.inputs.is_empty()
+                                    && route.output.is_none()
+                                    && !route.discard_status
+                                    && !route.retired_stub
+                                    && route
+                                        .args
+                                        .iter()
+                                        .all(|a| matches!(a, Argument::Input(_))) =>
+                            {
+                                Ok(route.source.clone())
+                            }
+                            _ => Err(format!(
+                                "{path}: changed service getter requires rules.direct"
+                            )),
+                        }
+                    });
+                }
+            }
+        }
+        for mut hop in hops {
             // Distinct legacy receivers may converge on one ambient operation.
             let incoming = if index == 0 {
                 vec![hop]
@@ -342,6 +371,18 @@ pub(crate) fn plan_checked(
                 let Some(mut incoming) = routes.remove(&hop.source) else {
                     continue;
                 };
+                if let Some(receiver) = &mut hop.receiver
+                    && let Some(path) = receiver.getter.as_mut()
+                {
+                    match getters.get(path) {
+                        Some(Ok(source)) => path.clone_from(source),
+                        Some(Err(error)) => {
+                            issues.insert(error.clone());
+                            continue;
+                        }
+                        None => {}
+                    }
+                }
                 for route in &mut incoming {
                     if let Err(error) = compose(route, &hop, &mut direct) {
                         issues.insert(error);

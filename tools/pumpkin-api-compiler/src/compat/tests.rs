@@ -1384,6 +1384,52 @@ fn blocking_service_rejects_nested_handle_transfers() -> Result<(), String> {
 }
 
 #[test]
+fn service_preserves_renamed_historical_getter_across_hops() -> Result<(), String> {
+    let src = "interface hub { resource meter { read: func() -> u32; } resource root { acquire: func() -> meter; } } world plugin { import hub; }";
+    let mid = contract(3, src)?;
+    let cur = contract(
+        4,
+        "interface hub { resource root; } interface metrics { read: func() -> u32; } world plugin { import hub; import metrics; }",
+    )?;
+    for name in ["acquire", "get"] {
+        let old = contract(2, &src.replace("acquire", name))?;
+        let mut first = Rules::default();
+        if name != "acquire" {
+            first.renames.insert(
+                "fixture:api/hub/[method]root.get".into(),
+                "fixture:api/hub/[method]root.acquire".into(),
+            );
+        }
+        let second: Rules = serde_json::from_str(
+            r#"{"services":{"fixture:api/hub/type:meter":{"to":"fixture:api/metrics","getter":"fixture:api/hub/[method]root.acquire","suspend":false}}}"#,
+        )
+        .unwrap();
+        let routes = plan(&[&old, &mid, &cur], &[first, second])?;
+        assert_eq!(routes.len(), 1);
+        let expected_getter = format!("fixture:api/hub/[method]root.{name}");
+        assert_eq!(
+            routes[0]
+                .receiver
+                .as_ref()
+                .and_then(|r| r.getter.as_deref()),
+            Some(expected_getter.as_str())
+        );
+        let module = crate::api::discover("metrics", "#[api] pub fn read() -> u32 { 0 }")?;
+        let code = legacy::emit(
+            &old,
+            &cur,
+            &[module],
+            &routes,
+            &RustBindings::default(),
+            &mut Default::default(),
+        )?
+        .to_string();
+        assert!(code.contains(&format!("[method]root.{name}")), "{code}");
+    }
+    Ok(())
+}
+
+#[test]
 fn moving_a_free_function_to_a_method_preserves_owned_world() -> Result<(), String> {
     let old = contract(
         2,

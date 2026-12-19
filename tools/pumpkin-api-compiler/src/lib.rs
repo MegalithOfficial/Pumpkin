@@ -31,11 +31,21 @@ macro_rules! active_contract {
             lock: contract_file!("abi.lock"),
             published: include_str!(contract_file!("abi.prefix")),
             prelude: include_str!(contract_file!("prelude.wit.in")),
+            world: include_str!(contract_file!("plugin.wit.in")),
         };
-        const WORLD: &str = include_str!(contract_file!("plugin.wit.in"));
     };
 }
 active_contract!(0, 3);
+
+pub(crate) fn plugin_package_version(resolve: &wit_parser::Resolve) -> Result<String, String> {
+    resolve
+        .packages
+        .iter()
+        .find(|(_, p)| p.name.namespace == "pumpkin" && p.name.name == "plugin")
+        .and_then(|(_, p)| p.name.version.as_ref())
+        .map(ToString::to_string)
+        .ok_or_else(|| "missing pumpkin:plugin package version".into())
+}
 
 /// Extracts doc comment lines from a slice of syn attributes, if any.
 pub fn extract_doc_comments(attrs: &[syn::Attribute]) -> Option<String> {
