@@ -244,6 +244,7 @@ pub(crate) fn inherent_methods(
             let docs = op.docs.as_ref().map(|doc| quote!(#[doc=#doc]));
             let asynchronous = f.kind.is_async().then(|| quote!(async));
             let wait = f.kind.is_async().then(|| quote!(.await));
+            let semicolon = f.result.is_none().then(|| quote!(;));
             let body = implementations
                 .entry((owner, ty))
                 .or_insert_with(TokenStream::new);
@@ -251,7 +252,7 @@ pub(crate) fn inherent_methods(
                 #docs
                 #[inline]
                 pub #asynchronous fn #name(#receiver, #(#args: #types),*) #result {
-                    #call(self, #(#args),*) #wait
+                    #call(self, #(#args),*) #wait #semicolon
                 }
             });
         }

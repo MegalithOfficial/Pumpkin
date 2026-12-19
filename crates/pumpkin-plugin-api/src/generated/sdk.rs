@@ -28,7 +28,7 @@ impl crate::host::player::BedrockPlayer {
     ///Restores the world scoreboard for this player.
     #[inline]
     pub fn reset_scoreboard(&self) {
-        crate::host::bedrock_clients::reset_scoreboard(self)
+        crate::host::bedrock_clients::reset_scoreboard(self);
     }
     ///Reads a Bedrock actor metadata flag without changing the underlying gameplay state.
     #[inline]
@@ -45,7 +45,7 @@ impl crate::host::player::BedrockPlayer {
         flag: crate::host::bedrock_clients::BedrockStatusFlag,
         value: bool,
     ) {
-        crate::host::bedrock_clients::set_status_flag(self, flag, value).await
+        crate::host::bedrock_clients::set_status_flag(self, flag, value).await;
     }
     /**Advertises the available packs and world template to this connection.
 Completion does not imply that the client accepted or downloaded the packs.*/
@@ -54,13 +54,13 @@ Completion does not imply that the client accepted or downloaded the packs.*/
         &self,
         info: crate::host::bedrock_clients::BedrockResourcePacksInfo,
     ) {
-        crate::host::bedrock_clients::send_resource_packs_info(self, info).await
+        crate::host::bedrock_clients::send_resource_packs_info(self, info).await;
     }
     /**Requests a disconnect through the cancellable player kick event.
 Listeners receive the original message even if the client message is suppressed.*/
     #[inline]
     pub async fn kick(&self, options: crate::host::bedrock_clients::BedrockKickOptions) {
-        crate::host::bedrock_clients::kick(self, options).await
+        crate::host::bedrock_clients::kick(self, options).await;
     }
     /**Sends a form localized for the receiving player and returns its response ID.
 All text handles in the form transfer to the host.*/
@@ -119,7 +119,7 @@ impl crate::host::player::JavaPlayer {
     ///Restores the world scoreboard for this player.
     #[inline]
     pub fn reset_scoreboard(&self) {
-        crate::host::java_clients::reset_scoreboard(self)
+        crate::host::java_clients::reset_scoreboard(self);
     }
     ///Requests deletion for this connection using a full 256-byte message signature.
     #[inline]
@@ -144,7 +144,7 @@ impl crate::host::player::JavaPlayer {
         event: crate::host::java_clients::ClientGameEvent,
         value: f32,
     ) {
-        crate::host::java_clients::send_game_event(self, event, value)
+        crate::host::java_clients::send_game_event(self, event, value);
     }
     ///Triggers a status or animation for an entity known to this client, without changing server state.
     #[inline]
@@ -153,12 +153,12 @@ impl crate::host::player::JavaPlayer {
         entity_id: i32,
         status: crate::host::java_clients::EntityStatus,
     ) {
-        crate::host::java_clients::send_entity_status(self, entity_id, status)
+        crate::host::java_clients::send_entity_status(self, entity_id, status);
     }
     ///Sends a plugin message on a namespaced channel. Supply the payload without packet framing.
     #[inline]
     pub async fn send_custom_payload(&self, channel: String, data: ::std::vec::Vec<u8>) {
-        crate::host::java_clients::send_custom_payload(self, channel, data).await
+        crate::host::java_clients::send_custom_payload(self, channel, data).await;
     }
     /**Requests a resource pack and consumes the optional prompt text.
 Returning from this call does not mean the client accepted or loaded the pack.*/
@@ -167,34 +167,34 @@ Returning from this call does not mean the client accepted or loaded the pack.*/
         &self,
         pack: crate::host::java_clients::JavaResourcePack,
     ) {
-        crate::host::java_clients::send_resource_pack(self, pack).await
+        crate::host::java_clients::send_resource_pack(self, pack).await;
     }
     ///Requests removal of the server pack with the given UUID, leaving other packs active.
     #[inline]
     pub async fn remove_resource_pack(&self, id: crate::host::java_clients::Uuid) {
-        crate::host::java_clients::remove_resource_pack(self, id).await
+        crate::host::java_clients::remove_resource_pack(self, id).await;
     }
     ///Requests removal of all server resource packs for this connection.
     #[inline]
     pub async fn clear_resource_packs(&self) {
-        crate::host::java_clients::clear_resource_packs(self).await
+        crate::host::java_clients::clear_resource_packs(self).await;
     }
     /**Requests a disconnect through the cancellable player kick event.
 The reason text is consumed even when a listener cancels the kick.*/
     #[inline]
     pub async fn kick(&self, options: crate::host::java_clients::JavaKickOptions) {
-        crate::host::java_clients::kick(self, options).await
+        crate::host::java_clients::kick(self, options).await;
     }
     /**Consumes the dialog and its nested resources, even when a show event cancels delivery.
 The client must be in the configuration or play phase to receive it.*/
     #[inline]
     pub async fn show_dialog(&self, dialog: crate::host::java_clients::Dialog) {
-        crate::host::java_clients::show_dialog(self, dialog).await
+        crate::host::java_clients::show_dialog(self, dialog).await;
     }
     ///Requests dismissal of the current dialog unless the clear event is cancelled.
     #[inline]
     pub async fn clear_dialog(&self) {
-        crate::host::java_clients::clear_dialog(self).await
+        crate::host::java_clients::clear_dialog(self).await;
     }
     /**Queues a typed packet for normal observation and version translation.
 Returns false if encoding or queueing failed. A later event can still cancel delivery.*/
@@ -247,7 +247,7 @@ impl crate::host::player::Player {
     ///Selects a root advancement with display data. Missing or invalid identifiers clear the selection.
     #[inline]
     pub fn set_selected_advancement_tab(&self, tab_id: ::core::option::Option<&str>) {
-        crate::host::advancement::set_selected_tab(self, tab_id)
+        crate::host::advancement::set_selected_tab(self, tab_id);
     }
     ///Grants a criterion and returns whether the player's progress changed.
     #[inline]
@@ -285,7 +285,7 @@ An IP ban can disconnect all players sharing the address. Simulated players have
         target: crate::host::bans::BanTarget,
         options: crate::host::bans::BanOptions,
     ) {
-        crate::host::bans::ban_connected(self, target, options).await
+        crate::host::bans::ban_connected(self, target, options).await;
     }
     /**Overrides one equipment slot for this viewer without changing the entity's inventory.
 A missing stack clears the displayed slot. The caller keeps the supplied stack.*/
@@ -296,7 +296,7 @@ A missing stack clears the displayed slot. The caller keeps the supplied stack.*
         slot: crate::host::player_effects::EquipmentSlot,
         item: ::core::option::Option<&crate::host::player_effects::ItemStack>,
     ) {
-        crate::host::player_effects::show_equipment(self, entity_id, slot, item).await
+        crate::host::player_effects::show_equipment(self, entity_id, slot, item).await;
     }
     ///Updates both ends of the player list. The same text handle may be used twice.
     #[inline]
@@ -305,32 +305,32 @@ A missing stack clears the displayed slot. The caller keeps the supplied stack.*
         header: &crate::host::player_effects::TextComponent,
         footer: &crate::host::player_effects::TextComponent,
     ) {
-        crate::host::player_effects::set_tab_list_header_footer(self, header, footer)
+        crate::host::player_effects::set_tab_list_header_footer(self, header, footer);
     }
     ///Displays the main title using the current animation timings.
     #[inline]
     pub fn show_title(&self, text: &crate::host::player_effects::TextComponent) {
-        crate::host::player_effects::show_title(self, text)
+        crate::host::player_effects::show_title(self, text);
     }
     ///Sets the subtitle displayed with the main title.
     #[inline]
     pub fn show_subtitle(&self, text: &crate::host::player_effects::TextComponent) {
-        crate::host::player_effects::show_subtitle(self, text)
+        crate::host::player_effects::show_subtitle(self, text);
     }
     ///Shows a short message above the hotbar.
     #[inline]
     pub fn show_action_bar(&self, text: &crate::host::player_effects::TextComponent) {
-        crate::host::player_effects::show_action_bar(self, text)
+        crate::host::player_effects::show_action_bar(self, text);
     }
     ///Sets title fade-in, display and fade-out durations in ticks.
     #[inline]
     pub fn set_title_times(&self, fade_in: i32, stay: i32, fade_out: i32) {
-        crate::host::player_effects::set_title_times(self, fade_in, stay, fade_out)
+        crate::host::player_effects::set_title_times(self, fade_in, stay, fade_out);
     }
     ///Clears the current title and restores the default timings.
     #[inline]
     pub fn reset_title(&self) {
-        crate::host::player_effects::reset_title(self)
+        crate::host::player_effects::reset_title(self);
     }
     ///Attaches the camera to an entity. Omit the target to return to the player's perspective.
     #[inline]
@@ -338,7 +338,7 @@ A missing stack clears the displayed slot. The caller keeps the supplied stack.*
         &self,
         target: ::core::option::Option<&crate::host::player_effects::Entity>,
     ) {
-        crate::host::player_effects::set_camera(self, target)
+        crate::host::player_effects::set_camera(self, target);
     }
     ///Returns the camera target's network ID, or the player's own ID when detached.
     #[inline]
@@ -348,7 +348,7 @@ A missing stack clears the displayed slot. The caller keeps the supplied stack.*
     ///Rotates the Java client's view toward a world position from the player's eyes.
     #[inline]
     pub fn look_at(&self, target: crate::host::player_effects::Position) {
-        crate::host::player_effects::look_at(self, target)
+        crate::host::player_effects::look_at(self, target);
     }
     ///Updates the Java client's chat suggestions. Replace with an empty list to clear them.
     #[inline]
@@ -357,7 +357,7 @@ A missing stack clears the displayed slot. The caller keeps the supplied stack.*
         action: crate::host::player_effects::CompletionAction,
         completions: &[String],
     ) {
-        crate::host::player_effects::update_chat_completions(self, action, completions)
+        crate::host::player_effects::update_chat_completions(self, action, completions);
     }
     ///Plays a built-in sound at a position or at the player's feet. Omit the seed for a random variant.
     #[inline]
@@ -378,7 +378,7 @@ A missing stack clears the displayed slot. The caller keeps the supplied stack.*
             volume,
             pitch,
             seed,
-        )
+        );
     }
     ///Plays a named resource pack sound. Omit the position to use the player's feet.
     #[inline]
@@ -397,7 +397,7 @@ A missing stack clears the displayed slot. The caller keeps the supplied stack.*
             pos,
             volume,
             pitch,
-        )
+        );
     }
     ///Plays a Java sound that follows the entity with the specified network ID.
     #[inline]
@@ -418,7 +418,7 @@ A missing stack clears the displayed slot. The caller keeps the supplied stack.*
             volume,
             pitch,
             seed,
-        )
+        );
     }
     ///Stops matching built-in sounds. Omit both filters to stop all sounds.
     #[inline]
@@ -427,7 +427,7 @@ A missing stack clears the displayed slot. The caller keeps the supplied stack.*
         sound: ::core::option::Option<crate::host::player_effects::Sound>,
         category: ::core::option::Option<crate::host::player_effects::SoundCategory>,
     ) {
-        crate::host::player_effects::stop_sound(self, sound, category)
+        crate::host::player_effects::stop_sound(self, sound, category);
     }
     ///Stops a named sound in one category or in all categories when omitted.
     #[inline]
@@ -436,7 +436,7 @@ A missing stack clears the displayed slot. The caller keeps the supplied stack.*
         sound_name: &str,
         category: ::core::option::Option<crate::host::player_effects::SoundCategory>,
     ) {
-        crate::host::player_effects::stop_custom_sound(self, sound_name, category)
+        crate::host::player_effects::stop_custom_sound(self, sound_name, category);
     }
     ///Sends a Java particle with no additional data to this player only.
     #[inline]
@@ -455,7 +455,7 @@ A missing stack clears the displayed slot. The caller keeps the supplied stack.*
             offset,
             max_speed,
             count,
-        )
+        );
     }
     ///Sends a Java particle with type-specific payload bytes to this player only.
     #[inline]
@@ -478,7 +478,7 @@ A missing stack clears the displayed slot. The caller keeps the supplied stack.*
             max_speed,
             count,
             data,
-        )
+        );
     }
     ///Opens an independent entity handle for this player.
     #[inline]
@@ -546,17 +546,17 @@ A missing stack clears the displayed slot. The caller keeps the supplied stack.*
         &self,
         level: crate::host::players::PermissionLevel,
     ) {
-        crate::host::players::set_permission_level(self, level).await
+        crate::host::players::set_permission_level(self, level).await;
     }
     ///Grants or denies a permission node explicitly for this player.
     #[inline]
     pub fn set_permission(&self, node: &str, value: bool) {
-        crate::host::players::set_permission(self, node, value)
+        crate::host::players::set_permission(self, node, value);
     }
     ///Removes an explicit grant or denial so normal permission resolution applies.
     #[inline]
     pub fn unset_permission(&self, node: &str) {
-        crate::host::players::unset_permission(self, node)
+        crate::host::players::unset_permission(self, node);
     }
     ///Returns the explicit grant or denial, or none if the node has no override.
     #[inline]
@@ -579,7 +579,7 @@ A missing stack clears the displayed slot. The caller keeps the supplied stack.*
         &self,
         name: ::core::option::Option<&crate::host::players::TextComponent>,
     ) {
-        crate::host::players::set_display_name(self, name)
+        crate::host::players::set_display_name(self, name);
     }
     ///Returns the custom player list name, if present.
     #[inline]
@@ -594,7 +594,7 @@ A missing stack clears the displayed slot. The caller keeps the supplied stack.*
         &self,
         name: ::core::option::Option<&crate::host::players::TextComponent>,
     ) {
-        crate::host::players::set_tab_list_name(self, name)
+        crate::host::players::set_tab_list_name(self, name);
     }
     ///Returns the name of the player's current scoreboard team, if any.
     #[inline]
@@ -604,7 +604,7 @@ A missing stack clears the displayed slot. The caller keeps the supplied stack.*
     ///Starts or replaces a cooldown for a group and updates the client overlay.
     #[inline]
     pub fn start_cooldown(&self, group: &str, duration_ticks: i32) {
-        crate::host::players::start_cooldown(self, group, duration_ticks)
+        crate::host::players::start_cooldown(self, group, duration_ticks);
     }
     ///Returns the fraction remaining, from one at the start to zero when inactive.
     #[inline]
@@ -624,32 +624,32 @@ A missing stack clears the displayed slot. The caller keeps the supplied stack.*
     ///Allows or disallows flight without changing the player's game mode.
     #[inline]
     pub fn set_flight_allowed(&self, allowed: bool) {
-        crate::host::players::set_flight_allowed(self, allowed)
+        crate::host::players::set_flight_allowed(self, allowed);
     }
     ///Changes the flying speed sent in the player's abilities.
     #[inline]
     pub fn set_fly_speed(&self, speed: f32) {
-        crate::host::players::set_fly_speed(self, speed)
+        crate::host::players::set_fly_speed(self, speed);
     }
     ///Changes the walking speed sent in the player's abilities.
     #[inline]
     pub fn set_walk_speed(&self, speed: f32) {
-        crate::host::players::set_walk_speed(self, speed)
+        crate::host::players::set_walk_speed(self, speed);
     }
     ///Changes the player's invulnerability ability.
     #[inline]
     pub fn set_invulnerable(&self, invulnerable: bool) {
-        crate::host::players::set_invulnerable(self, invulnerable)
+        crate::host::players::set_invulnerable(self, invulnerable);
     }
     ///Overrides this player's clock with a fixed time or an offset from world time.
     #[inline]
     pub fn set_time(&self, time: u64, relative: bool) {
-        crate::host::players::set_time(self, time, relative)
+        crate::host::players::set_time(self, time, relative);
     }
     ///Resumes displaying the world's time.
     #[inline]
     pub fn reset_time(&self) {
-        crate::host::players::reset_time(self)
+        crate::host::players::reset_time(self);
     }
     ///Returns the configured fixed time or offset in ticks, if set.
     #[inline]
@@ -669,12 +669,12 @@ A missing stack clears the displayed slot. The caller keeps the supplied stack.*
     ///Adds the other profile to this viewer's hidden player set.
     #[inline]
     pub fn hide(&self, other: &Self) {
-        crate::host::players::hide(self, other)
+        crate::host::players::hide(self, other);
     }
     ///Removes the other profile from this viewer's hidden player set.
     #[inline]
     pub fn show(&self, other: &Self) {
-        crate::host::players::show(self, other)
+        crate::host::players::show(self, other);
     }
     ///Checks the viewer's hidden player set. This does not test line of sight.
     #[inline]
@@ -684,17 +684,17 @@ A missing stack clears the displayed slot. The caller keeps the supplied stack.*
     ///Changes the player's sort order in the player list.
     #[inline]
     pub fn set_tab_list_order(&self, order: i32) {
-        crate::host::players::set_tab_list_order(self, order)
+        crate::host::players::set_tab_list_order(self, order);
     }
     ///Changes the latency shown in the player list without changing measured ping.
     #[inline]
     pub fn set_tab_list_latency(&self, latency_ms: i32) {
-        crate::host::players::set_tab_list_latency(self, latency_ms)
+        crate::host::players::set_tab_list_latency(self, latency_ms);
     }
     ///Controls whether the player appears in the player list.
     #[inline]
     pub fn set_listed(&self, listed: bool) {
-        crate::host::players::set_listed(self, listed)
+        crate::host::players::set_listed(self, listed);
     }
     ///Returns whether the player is sleeping.
     #[inline]
@@ -709,7 +709,7 @@ A missing stack clears the displayed slot. The caller keeps the supplied stack.*
     ///Controls whether to count this player toward the sleep requirement.
     #[inline]
     pub fn set_sleeping_ignored(&self, ignored: bool) {
-        crate::host::players::set_sleeping_ignored(self, ignored)
+        crate::host::players::set_sleeping_ignored(self, ignored);
     }
     ///Returns whether the player's movement is locked.
     #[inline]
@@ -719,7 +719,7 @@ A missing stack clears the displayed slot. The caller keeps the supplied stack.*
     ///Locks or unlocks player movement.
     #[inline]
     pub fn set_movement_locked(&self, locked: bool) {
-        crate::host::players::set_movement_locked(self, locked)
+        crate::host::players::set_movement_locked(self, locked);
     }
     ///Returns the current food level in hunger points.
     #[inline]
@@ -729,7 +729,7 @@ A missing stack clears the displayed slot. The caller keeps the supplied stack.*
     ///Requests a food level change. Event handlers can cancel or adjust the request.
     #[inline]
     pub async fn set_food_level(&self, food_level: u8) {
-        crate::host::players::set_food_level(self, food_level).await
+        crate::host::players::set_food_level(self, food_level).await;
     }
     ///Returns the saturation available before food starts decreasing.
     #[inline]
@@ -739,7 +739,7 @@ A missing stack clears the displayed slot. The caller keeps the supplied stack.*
     ///Sets saturation and synchronizes the hunger display.
     #[inline]
     pub fn set_saturation(&self, saturation: f32) {
-        crate::host::players::set_saturation(self, saturation)
+        crate::host::players::set_saturation(self, saturation);
     }
     ///Returns the exhaustion accumulated since the last hunger adjustment.
     #[inline]
@@ -749,17 +749,17 @@ A missing stack clears the displayed slot. The caller keeps the supplied stack.*
     ///Sets accumulated exhaustion.
     #[inline]
     pub fn set_exhaustion(&self, exhaustion: f32) {
-        crate::host::players::set_exhaustion(self, exhaustion)
+        crate::host::players::set_exhaustion(self, exhaustion);
     }
     ///Resends health, food level and saturation to the client.
     #[inline]
     pub fn sync_health(&self) {
-        crate::host::players::sync_health(self)
+        crate::host::players::sync_health(self);
     }
     ///Plays a damage animation without applying damage.
     #[inline]
     pub fn send_hurt_animation(&self, yaw: f32) {
-        crate::host::players::send_hurt_animation(self, yaw)
+        crate::host::players::send_hurt_animation(self, yaw);
     }
     ///Returns the player's experience level.
     #[inline]
@@ -784,7 +784,7 @@ A missing stack clears the displayed slot. The caller keeps the supplied stack.*
     ///Changes the level while retaining fractional progress.
     #[inline]
     pub async fn set_experience_level(&self, level: i32) {
-        crate::host::players::set_experience_level(self, level).await
+        crate::host::players::set_experience_level(self, level).await;
     }
     /**Changes points within the current level and updates the bar.
 An unchanged point count succeeds without adjusting the bar. Other out-of-range values fail.*/
@@ -795,12 +795,12 @@ An unchanged point count succeeds without adjusting the bar. Other out-of-range 
     ///Adds or subtracts levels, resetting progress if the result would be negative.
     #[inline]
     pub async fn add_experience_levels(&self, levels: i32) {
-        crate::host::players::add_experience_levels(self, levels).await
+        crate::host::players::add_experience_levels(self, levels).await;
     }
     ///Adds or subtracts points across level boundaries and fires the experience change event.
     #[inline]
     pub async fn add_experience_points(&self, points: i32) {
-        crate::host::players::add_experience_points(self, points).await
+        crate::host::players::add_experience_points(self, points).await;
     }
     ///Returns whether the player is currently flying.
     #[inline]
@@ -810,7 +810,7 @@ An unchanged point count succeeds without adjusting the bar. Other out-of-range 
     ///Changes flight state and clears accumulated fall distance when starting flight.
     #[inline]
     pub fn set_flying(&self, flying: bool) {
-        crate::host::players::set_flying(self, flying)
+        crate::host::players::set_flying(self, flying);
     }
     ///Returns the client's socket address, including its port.
     #[inline]
@@ -825,12 +825,12 @@ An unchanged point count succeeds without adjusting the bar. Other out-of-range 
     ///Wakes the player and ends the current sleep session.
     #[inline]
     pub async fn wake_up(&self) {
-        crate::host::players::wake_up(self).await
+        crate::host::players::wake_up(self).await;
     }
     ///Respawns the player using the server's normal respawn path.
     #[inline]
     pub async fn respawn(&self) {
-        crate::host::players::respawn(self).await
+        crate::host::players::respawn(self).await;
     }
     ///Returns the stored respawn point with its orientation and force flag.
     #[inline]
@@ -855,7 +855,7 @@ An unchanged point count succeeds without adjusting the bar. Other out-of-range 
     ///Removes this player's stored respawn point.
     #[inline]
     pub fn clear_respawn_point(&self) {
-        crate::host::players::clear_respawn_point(self)
+        crate::host::players::clear_respawn_point(self);
     }
     ///Returns the dimension and block position of the player's last death, if recorded.
     #[inline]
@@ -867,17 +867,17 @@ An unchanged point count succeeds without adjusting the bar. Other out-of-range 
     ///Puts the player to sleep at the head of a bed without checking normal sleep conditions.
     #[inline]
     pub fn sleep(&self, pos: crate::host::players::BlockPos) {
-        crate::host::players::sleep(self, pos)
+        crate::host::players::sleep(self, pos);
     }
     ///Sets this player's weather override without changing the world.
     #[inline]
     pub fn set_weather(&self, weather: crate::host::players::PlayerWeather) {
-        crate::host::players::set_weather(self, weather)
+        crate::host::players::set_weather(self, weather);
     }
     ///Clears this player's weather override.
     #[inline]
     pub fn reset_weather(&self) {
-        crate::host::players::reset_weather(self)
+        crate::host::players::reset_weather(self);
     }
     ///Returns none when this player follows world weather.
     #[inline]
@@ -889,7 +889,7 @@ An unchanged point count succeeds without adjusting the bar. Other out-of-range 
     ///Sets the compass target without changing where the player respawns.
     #[inline]
     pub fn set_compass_target(&self, pos: crate::host::players::BlockPos) {
-        crate::host::players::set_compass_target(self, pos)
+        crate::host::players::set_compass_target(self, pos);
     }
     ///Returns none for an unset target. The origin is a valid target.
     #[inline]
@@ -910,17 +910,17 @@ An unchanged point count succeeds without adjusting the bar. Other out-of-range 
     ///Restores the world block for this player. Unloaded positions appear as air.
     #[inline]
     pub fn reset_block_change(&self, pos: crate::host::players::BlockPos) {
-        crate::host::players::reset_block_change(self, pos)
+        crate::host::players::reset_block_change(self, pos);
     }
     ///Shows block breaking progress to the Java client. Values outside zero to one clear the cracks.
     #[inline]
     pub fn send_block_damage(&self, pos: crate::host::players::BlockPos, progress: f32) {
-        crate::host::players::send_block_damage(self, pos, progress)
+        crate::host::players::send_block_damage(self, pos, progress);
     }
     ///Opens the book held in the selected hand.
     #[inline]
     pub fn open_book(&self, hand: crate::host::players::Hand) {
-        crate::host::players::open_book(self, hand)
+        crate::host::players::open_book(self, hand);
     }
     ///Requests the editor for one side of a sign. The open event can cancel the request.
     #[inline]
@@ -929,12 +929,12 @@ An unchanged point count succeeds without adjusting the bar. Other out-of-range 
         pos: crate::host::players::BlockPos,
         is_front_text: bool,
     ) {
-        crate::host::players::open_sign_editor(self, pos, is_front_text).await
+        crate::host::players::open_sign_editor(self, pos, is_front_text).await;
     }
     ///Broadcasts a swing of the specified hand.
     #[inline]
     pub async fn swing_hand(&self, hand: crate::host::players::Hand) {
-        crate::host::players::swing_hand(self, hand).await
+        crate::host::players::swing_hand(self, hand).await;
     }
     ///Returns the zero-based index of the selected hotbar slot.
     #[inline]
@@ -949,17 +949,17 @@ An unchanged point count succeeds without adjusting the bar. Other out-of-range 
     ///Requests a velocity change through the cancellable player event and updates the client.
     #[inline]
     pub async fn set_velocity(&self, velocity: crate::host::players::Position) {
-        crate::host::players::set_velocity(self, velocity).await
+        crate::host::players::set_velocity(self, velocity).await;
     }
     ///Applies horizontal knockback through the entity events and marks velocity for synchronization.
     #[inline]
     pub async fn apply_knockback(&self, strength: f64, x: f64, z: f64) {
-        crate::host::players::apply_knockback(self, strength, x, z).await
+        crate::host::players::apply_knockback(self, strength, x, z).await;
     }
     ///Updates sprinting and its movement speed modifier together.
     #[inline]
     pub fn set_sprinting(&self, sprinting: bool) {
-        crate::host::players::set_sprinting(self, sprinting)
+        crate::host::players::set_sprinting(self, sprinting);
     }
     /**Runs the world change event and waits for the transfer. Omitted angles use the destination spawn.
 For a normal teleport within the same world use entity-movement.teleport instead.*/
@@ -971,7 +971,7 @@ For a normal teleport within the same world use entity-movement.teleport instead
         yaw: ::core::option::Option<f32>,
         pitch: ::core::option::Option<f32>,
     ) {
-        crate::host::players::change_world(self, world, position, yaw, pitch).await
+        crate::host::players::change_world(self, world, position, yaw, pitch).await;
     }
     ///Reads a statistic by its category and registry ID. Missing entries return zero.
     #[inline]
@@ -990,7 +990,7 @@ For a normal teleport within the same world use entity-movement.teleport instead
         stat_id: i32,
         value: i32,
     ) {
-        crate::host::players::set_statistic(self, category, stat_id, value)
+        crate::host::players::set_statistic(self, category, stat_id, value);
     }
     ///Adds a signed amount. A statistic increment event can adjust or cancel the change.
     #[inline]
@@ -1000,7 +1000,7 @@ For a normal teleport within the same world use entity-movement.teleport instead
         stat_id: i32,
         amount: i32,
     ) {
-        crate::host::players::increment_statistic(self, category, stat_id, amount).await
+        crate::host::players::increment_statistic(self, category, stat_id, amount).await;
     }
     ///Reads a named statistic such as deaths or play time.
     #[inline]
@@ -1017,7 +1017,7 @@ For a normal teleport within the same world use entity-movement.teleport instead
         stat: crate::host::players::CustomStatistic,
         value: i32,
     ) {
-        crate::host::players::set_custom_statistic(self, stat, value)
+        crate::host::players::set_custom_statistic(self, stat, value);
     }
     ///Adds to a named counter through the same increment event as a registry statistic.
     #[inline]
@@ -1026,12 +1026,12 @@ For a normal teleport within the same world use entity-movement.teleport instead
         stat: crate::host::players::CustomStatistic,
         amount: i32,
     ) {
-        crate::host::players::increment_custom_statistic(self, stat, amount).await
+        crate::host::players::increment_custom_statistic(self, stat, amount).await;
     }
     ///Sends the current statistics to the Java client.
     #[inline]
     pub fn send_stats(&self) {
-        crate::host::players::send_stats(self)
+        crate::host::players::send_stats(self);
     }
     ///Lists the player's active post-processing shaders in application order.
     #[inline]
@@ -1061,7 +1061,7 @@ For a normal teleport within the same world use entity-movement.teleport instead
     ///Resends the current shaders without changing them.
     #[inline]
     pub async fn send_post_effects(&self) {
-        crate::host::players::send_post_effects(self).await
+        crate::host::players::send_post_effects(self).await;
     }
     ///Attempts an immediate block break with events. Reach and mining progress are not checked.
     #[inline]
@@ -1110,22 +1110,22 @@ Dropping the handle leaves the player's items intact.*/
     ///Opens the player's own ender chest screen.
     #[inline]
     pub async fn open_ender_chest(&self) {
-        crate::host::players::open_ender_chest(self).await
+        crate::host::players::open_ender_chest(self).await;
     }
     ///Closes the active container or plugin screen.
     #[inline]
     pub async fn close_inventory(&self) {
-        crate::host::players::close_inventory(self).await
+        crate::host::players::close_inventory(self).await;
     }
     ///Drops one item from the selected slot, or the entire stack when requested.
     #[inline]
     pub async fn drop_held_item(&self, drop_all: bool) {
-        crate::host::players::drop_held_item(self, drop_all).await
+        crate::host::players::drop_held_item(self, drop_all).await;
     }
     ///Drops a copy of the borrowed stack just below the player's eyes.
     #[inline]
     pub async fn drop_item(&self, item: &crate::host::players::ItemStack) {
-        crate::host::players::drop_item(self, item).await
+        crate::host::players::drop_item(self, item).await;
     }
     ///Applies durability damage through player events and returns whether the slot became empty.
     #[inline]
@@ -1157,17 +1157,17 @@ Dropping either handle leaves the other valid.*/
     ///Resets mining progress and applies out-of-world damage through the normal damage pipeline.
     #[inline]
     pub async fn kill(&self) {
-        crate::host::players::kill(self).await
+        crate::host::players::kill(self).await;
     }
     ///Sends a removal to the player even if the effect is only visible on the client.
     #[inline]
     pub fn remove_effect(&self, effect: crate::host::players::StatusEffectType) {
-        crate::host::players::remove_effect(self, effect)
+        crate::host::players::remove_effect(self, effect);
     }
     ///Notifies the player of each active effect before removing them.
     #[inline]
     pub fn clear_effects(&self) {
-        crate::host::players::clear_effects(self)
+        crate::host::players::clear_effects(self);
     }
     ///Reads a consistent snapshot of flight, damage immunity and building abilities.
     #[inline]
@@ -1177,7 +1177,7 @@ Dropping either handle leaves the other valid.*/
     ///Replaces all abilities and sends the update without changing the game mode.
     #[inline]
     pub fn set_abilities(&self, abilities: crate::host::players::PlayerAbilities) {
-        crate::host::players::set_abilities(self, abilities)
+        crate::host::players::set_abilities(self, abilities);
     }
     ///Returns the profile's encoded textures and optional signature, if present.
     #[inline]
@@ -1187,7 +1187,7 @@ Dropping either handle leaves the other valid.*/
     ///Replaces the profile's texture property. Connected clients do not reload it automatically.
     #[inline]
     pub fn set_skin(&self, skin: &crate::host::players::PlayerSkin) {
-        crate::host::players::set_skin(self, skin)
+        crate::host::players::set_skin(self, skin);
     }
     ///Reads the visible outer skin layers selected in client settings.
     #[inline]
@@ -1197,7 +1197,7 @@ Dropping either handle leaves the other valid.*/
     ///Synchronizes outer skin layers until the client next updates its settings.
     #[inline]
     pub fn set_skin_parts(&self, parts: crate::host::players::SkinParts) {
-        crate::host::players::set_skin_parts(self, parts)
+        crate::host::players::set_skin_parts(self, parts);
     }
     ///Opens an independent Java client handle. Other editions and simulated players return none.
     #[inline]
@@ -1217,7 +1217,7 @@ Dropping either handle leaves the other valid.*/
         &self,
         links: ::std::vec::Vec<crate::host::players::ServerLink>,
     ) {
-        crate::host::players::set_server_links(self, links)
+        crate::host::players::set_server_links(self, links);
     }
     ///Queues a server transfer. Success does not imply that the destination accepted the player.
     #[inline]
@@ -1228,12 +1228,12 @@ Dropping either handle leaves the other valid.*/
 Parse errors and command feedback go to the player.*/
     #[inline]
     pub async fn execute_command(&self, command: String) {
-        crate::host::players::execute_command(self, command).await
+        crate::host::players::execute_command(self, command).await;
     }
     ///Broadcasts decorated chat as the player. A leading slash dispatches a command instead.
     #[inline]
     pub async fn chat(&self, message: String) {
-        crate::host::players::chat(self, message).await
+        crate::host::players::chat(self, message).await;
     }
 }
 #[allow(clippy::too_many_arguments, reason = "Forward the complete interface signature")]
@@ -1309,7 +1309,7 @@ Returns false when the mount is rejected. Both handles remain usable.*/
     ///Dismounts the passengers present when the call begins.
     #[inline]
     pub async fn eject_passengers(&self) {
-        crate::host::entity_movement::eject_passengers(self).await
+        crate::host::entity_movement::eject_passengers(self).await;
     }
     ///Returns the current animation pose.
     #[inline]
@@ -1319,12 +1319,12 @@ Returns false when the mount is rejected. Both handles remain usable.*/
     ///Updates the pose and its dimensions.
     #[inline]
     pub async fn set_pose(&self, pose: crate::host::entity_queries::EntityPose) {
-        crate::host::entity_queries::set_pose(self, pose).await
+        crate::host::entity_queries::set_pose(self, pose).await;
     }
     ///Updates swimming state and synchronizes the flag with tracking clients.
     #[inline]
     pub async fn set_swimming(&self, swimming: bool) {
-        crate::host::entity_queries::set_swimming(self, swimming).await
+        crate::host::entity_queries::set_swimming(self, swimming).await;
     }
     ///Returns the effective name, including the default name when no override exists.
     #[inline]
@@ -1334,12 +1334,12 @@ Returns false when the mount is rejected. Both handles remain usable.*/
     ///Copies the name. The caller keeps the text handle.
     #[inline]
     pub fn set_custom_name(&self, name: &crate::host::entity_queries::TextComponent) {
-        crate::host::entity_queries::set_custom_name(self, name)
+        crate::host::entity_queries::set_custom_name(self, name);
     }
     ///Restores the default name.
     #[inline]
     pub fn clear_custom_name(&self) {
-        crate::host::entity_queries::clear_custom_name(self)
+        crate::host::entity_queries::clear_custom_name(self);
     }
     ///Returns an independent copy of the name override, if set.
     #[inline]
@@ -1396,7 +1396,7 @@ Includes players and excludes the calling entity.*/
         key: &str,
         value: &crate::host::entity_queries::NbtTree,
     ) {
-        crate::host::entity_queries::set_custom_data(self, namespace, key, value)
+        crate::host::entity_queries::set_custom_data(self, namespace, key, value);
     }
     ///Returns a snapshot of the stored value, if present.
     #[inline]
@@ -1410,7 +1410,7 @@ Includes players and excludes the calling entity.*/
     ///Removes a namespaced value if present.
     #[inline]
     pub fn remove_custom_data_sync(&self, namespace: &str, key: &str) {
-        crate::host::entity_queries::remove_custom_data(self, namespace, key)
+        crate::host::entity_queries::remove_custom_data(self, namespace, key);
     }
     ///Tests for a key without copying the stored value.
     #[inline]
@@ -1486,7 +1486,7 @@ Returns false for other entity types. The input stack remains usable.*/
     ///Replaces the current velocity in blocks per tick.
     #[inline]
     pub fn set_velocity(&self, velocity: crate::host::entity_state::Position) {
-        crate::host::entity_state::set_velocity(self, velocity)
+        crate::host::entity_state::set_velocity(self, velocity);
     }
     ///Returns the yaw in degrees.
     #[inline]
@@ -1512,7 +1512,7 @@ Player body rotation is not tracked by the server.*/
     ///Sets yaw and pitch in degrees.
     #[inline]
     pub fn set_rotation(&self, yaw: f32, pitch: f32) {
-        crate::host::entity_state::set_rotation(self, yaw, pitch)
+        crate::host::entity_state::set_rotation(self, yaw, pitch);
     }
     ///Returns the width in blocks for the current pose.
     #[inline]
@@ -1597,42 +1597,42 @@ Player body rotation is not tracked by the server.*/
     ///Changes the sneaking flag.
     #[inline]
     pub fn set_sneaking(&self, sneaking: bool) {
-        crate::host::entity_state::set_sneaking(self, sneaking)
+        crate::host::entity_state::set_sneaking(self, sneaking);
     }
     ///Changes the sprinting flag.
     #[inline]
     pub fn set_sprinting(&self, sprinting: bool) {
-        crate::host::entity_state::set_sprinting(self, sprinting)
+        crate::host::entity_state::set_sprinting(self, sprinting);
     }
     ///Changes the gliding flag.
     #[inline]
     pub fn set_fall_flying(&self, fall_flying: bool) {
-        crate::host::entity_state::set_fall_flying(self, fall_flying)
+        crate::host::entity_state::set_fall_flying(self, fall_flying);
     }
     ///Changes the invisibility flag.
     #[inline]
     pub fn set_invisible(&self, invisible: bool) {
-        crate::host::entity_state::set_invisible(self, invisible)
+        crate::host::entity_state::set_invisible(self, invisible);
     }
     ///Changes the glowing outline flag.
     #[inline]
     pub fn set_glowing(&self, glowing: bool) {
-        crate::host::entity_state::set_glowing(self, glowing)
+        crate::host::entity_state::set_glowing(self, glowing);
     }
     ///Changes the always-visible name flag.
     #[inline]
     pub fn set_custom_name_visible(&self, visible: bool) {
-        crate::host::entity_state::set_custom_name_visible(self, visible)
+        crate::host::entity_state::set_custom_name_visible(self, visible);
     }
     ///Changes the silent flag.
     #[inline]
     pub fn set_silent(&self, silent: bool) {
-        crate::host::entity_state::set_silent(self, silent)
+        crate::host::entity_state::set_silent(self, silent);
     }
     ///Changes the invulnerability flag.
     #[inline]
     pub fn set_invulnerable(&self, invulnerable: bool) {
-        crate::host::entity_state::set_invulnerable(self, invulnerable)
+        crate::host::entity_state::set_invulnerable(self, invulnerable);
     }
     ///Returns whether the entity suppresses sounds.
     #[inline]
@@ -1652,12 +1652,12 @@ Player body rotation is not tracked by the server.*/
     ///Enables or disables gravity.
     #[inline]
     pub fn set_gravity(&self, gravity: bool) {
-        crate::host::entity_state::set_gravity(self, gravity)
+        crate::host::entity_state::set_gravity(self, gravity);
     }
     ///Controls the flame effect without changing the burn timer. The next tick can recompute it.
     #[inline]
     pub fn set_visual_fire(&self, visual_fire: bool) {
-        crate::host::entity_state::set_visual_fire(self, visual_fire)
+        crate::host::entity_state::set_visual_fire(self, visual_fire);
     }
     ///Returns whether the burn timer is positive.
     #[inline]
@@ -1672,7 +1672,7 @@ Player body rotation is not tracked by the server.*/
     ///Sets the burn timer in ticks.
     #[inline]
     pub fn set_fire_ticks(&self, ticks: i32) {
-        crate::host::entity_state::set_fire_ticks(self, ticks)
+        crate::host::entity_state::set_fire_ticks(self, ticks);
     }
     ///Returns the age in ticks.
     #[inline]
@@ -1682,7 +1682,7 @@ Player body rotation is not tracked by the server.*/
     ///Sets the age in ticks.
     #[inline]
     pub fn set_ticks_lived(&self, ticks: i32) {
-        crate::host::entity_state::set_ticks_lived(self, ticks)
+        crate::host::entity_state::set_ticks_lived(self, ticks);
     }
     ///Returns the portal cooldown in ticks.
     #[inline]
@@ -1692,7 +1692,7 @@ Player body rotation is not tracked by the server.*/
     ///Sets the portal cooldown in ticks.
     #[inline]
     pub fn set_portal_cooldown(&self, cooldown: u32) {
-        crate::host::entity_state::set_portal_cooldown(self, cooldown)
+        crate::host::entity_state::set_portal_cooldown(self, cooldown);
     }
     ///Returns the accumulated fall distance in blocks.
     #[inline]
@@ -1702,7 +1702,7 @@ Player body rotation is not tracked by the server.*/
     ///Sets the accumulated fall distance in blocks.
     #[inline]
     pub fn set_fall_distance(&self, distance: f32) {
-        crate::host::entity_state::set_fall_distance(self, distance)
+        crate::host::entity_state::set_fall_distance(self, distance);
     }
     ///Returns the accumulated freezing time in ticks.
     #[inline]
@@ -1712,7 +1712,7 @@ Player body rotation is not tracked by the server.*/
     ///Sets the accumulated freezing time in ticks.
     #[inline]
     pub fn set_freeze_ticks(&self, ticks: i32) {
-        crate::host::entity_state::set_freeze_ticks(self, ticks)
+        crate::host::entity_state::set_freeze_ticks(self, ticks);
     }
     ///Returns whether the entity has reached the freezing threshold.
     #[inline]
@@ -1727,7 +1727,7 @@ Player body rotation is not tracked by the server.*/
     ///Marks the entity for removal. This does not consume the handle.
     #[inline]
     pub fn remove(&self) {
-        crate::host::entity_state::remove(self)
+        crate::host::entity_state::remove(self);
     }
     ///Adds a tag. Returns false for duplicates or when the tag limit is reached.
     #[inline]
@@ -1770,7 +1770,7 @@ impl crate::host::world::LivingEntity {
     ///Clamps health to the current maximum and updates clients. This does not simulate damage.
     #[inline]
     pub fn set_health(&self, health: f32) {
-        crate::host::living::set_health(self, health)
+        crate::host::living::set_health(self, health);
     }
     ///Returns the effective maximum health including attribute modifiers.
     #[inline]
@@ -1780,12 +1780,12 @@ impl crate::host::world::LivingEntity {
     ///Sets the maximum health attribute and clamps current health if needed.
     #[inline]
     pub fn set_max_health(&self, max_health: f32) {
-        crate::host::living::set_max_health(self, max_health)
+        crate::host::living::set_max_health(self, max_health);
     }
     ///Applies healing and updates the player's health display when applicable.
     #[inline]
     pub async fn heal(&self, amount: f32) {
-        crate::host::living::heal(self, amount).await
+        crate::host::living::heal(self, amount).await;
     }
     ///Applies damage through the normal damage pipeline.
     #[inline]
@@ -1794,7 +1794,7 @@ impl crate::host::world::LivingEntity {
         amount: f32,
         damage_type: crate::host::living::DamageType,
     ) {
-        crate::host::living::damage(self, amount, damage_type).await
+        crate::host::living::damage(self, amount, damage_type).await;
     }
     ///Tests the death flag. An entity can be removed without dying.
     #[inline]
@@ -1809,7 +1809,7 @@ impl crate::host::world::LivingEntity {
     ///Sets the hurt cooldown in ticks.
     #[inline]
     pub fn set_hurt_cooldown(&self, ticks: i32) {
-        crate::host::living::set_hurt_cooldown(self, ticks)
+        crate::host::living::set_hurt_cooldown(self, ticks);
     }
     ///Returns the damage amount used for comparisons during the hurt cooldown.
     #[inline]
@@ -1819,7 +1819,7 @@ impl crate::host::world::LivingEntity {
     ///Changes the cooldown comparison amount without dealing damage.
     #[inline]
     pub fn set_last_damage(&self, damage: f32) {
-        crate::host::living::set_last_damage(self, damage)
+        crate::host::living::set_last_damage(self, damage);
     }
     ///Returns the remaining absorption points.
     #[inline]
@@ -1829,7 +1829,7 @@ impl crate::host::world::LivingEntity {
     ///Clamps absorption to zero or higher and updates the extra hearts shown to players.
     #[inline]
     pub fn set_absorption(&self, amount: f32) {
-        crate::host::living::set_absorption(self, amount)
+        crate::host::living::set_absorption(self, amount);
     }
     ///Reads the attribute after applying modifiers.
     #[inline]
@@ -1844,7 +1844,7 @@ impl crate::host::world::LivingEntity {
     ///Changes the base value and synchronizes the attribute with clients.
     #[inline]
     pub fn set_attribute_base(&self, attr: crate::host::living::Attribute, value: f64) {
-        crate::host::living::set_attribute_base(self, attr, value)
+        crate::host::living::set_attribute_base(self, attr, value);
     }
     ///Adds a modifier or replaces the modifier with the same ID.
     #[inline]
@@ -1853,7 +1853,7 @@ impl crate::host::world::LivingEntity {
         attr: crate::host::living::Attribute,
         modifier: &crate::host::living::AttributeModifier,
     ) {
-        crate::host::living::put_attribute_modifier(self, attr, modifier)
+        crate::host::living::put_attribute_modifier(self, attr, modifier);
     }
     ///Removes a modifier by its ID.
     #[inline]
@@ -1862,7 +1862,7 @@ impl crate::host::world::LivingEntity {
         attr: crate::host::living::Attribute,
         id: &str,
     ) {
-        crate::host::living::remove_attribute_modifier(self, attr, id)
+        crate::host::living::remove_attribute_modifier(self, attr, id);
     }
     ///Returns a snapshot of all modifiers for the requested attribute.
     #[inline]
@@ -1875,7 +1875,7 @@ impl crate::host::world::LivingEntity {
     ///Restores one attribute to its default, removing its modifiers.
     #[inline]
     pub fn reset_attribute(&self, attr: crate::host::living::Attribute) {
-        crate::host::living::reset_attribute(self, attr)
+        crate::host::living::reset_attribute(self, attr);
     }
     ///Reads a nonempty equipment slot into an independent stack.
     #[inline]
@@ -1892,12 +1892,12 @@ impl crate::host::world::LivingEntity {
         slot: crate::host::living::EquipmentSlot,
         stack: ::core::option::Option<&crate::host::living::ItemStack>,
     ) {
-        crate::host::living::set_equipment(self, slot, stack).await
+        crate::host::living::set_equipment(self, slot, stack).await;
     }
     ///Clears all equipment and notifies tracking clients after releasing the inventory lock.
     #[inline]
     pub fn clear_equipment(&self) {
-        crate::host::living::clear_equipment(self)
+        crate::host::living::clear_equipment(self);
     }
     ///Tests whether the entity is climbing.
     #[inline]
@@ -1922,7 +1922,7 @@ impl crate::host::world::LivingEntity {
     ///Sends the arm swing animation to tracking clients.
     #[inline]
     pub async fn swing_hand(&self, hand: crate::host::living::Hand) {
-        crate::host::living::swing_hand(self, hand).await
+        crate::host::living::swing_hand(self, hand).await;
     }
     ///Returns the entity age counter in ticks.
     #[inline]
@@ -1932,7 +1932,7 @@ impl crate::host::world::LivingEntity {
     ///Sets the age counter without changing the ticks-lived counter.
     #[inline]
     pub fn set_age(&self, age: i32) {
-        crate::host::living::set_age(self, age)
+        crate::host::living::set_age(self, age);
     }
     /**Applies an effect and reports whether the active effects changed.
 Durations are ticks up to `i32::MAX`. Use `u32::MAX` for an infinite duration.*/
@@ -1971,7 +1971,7 @@ Durations are ticks up to `i32::MAX`. Use `u32::MAX` for an infinite duration.*/
     ///Removes active effects and their modifiers, preserving unrelated attributes.
     #[inline]
     pub async fn clear_effects(&self) {
-        crate::host::living::clear_effects(self).await
+        crate::host::living::clear_effects(self).await;
     }
 }
 #[allow(clippy::too_many_arguments, reason = "Forward the complete interface signature")]
@@ -1993,24 +1993,24 @@ impl crate::host::world::Mob {
         priority: u8,
         goal: crate::host::mob_control::BuiltinAiGoal,
     ) {
-        crate::host::mob_control::add_ai_goal(self, priority, goal)
+        crate::host::mob_control::add_ai_goal(self, priority, goal);
     }
     /**Attaches a goal registered by the calling plugin to this mob.
 The mob waits for each callback during its tick. A callback must not wait
 for a future tick to complete.*/
     #[inline]
     pub fn add_custom_ai_goal(&self, priority: u8, goal_id: u32) {
-        crate::host::mob_control::add_custom_ai_goal(self, priority, goal_id)
+        crate::host::mob_control::add_custom_ai_goal(self, priority, goal_id);
     }
     ///Clears the registered goals, stopping any goals currently running.
     #[inline]
     pub async fn clear_ai_goals(&self) {
-        crate::host::mob_control::clear_ai_goals(self).await
+        crate::host::mob_control::clear_ai_goals(self).await;
     }
     ///Changes the mob's no-AI flag without deleting its goals.
     #[inline]
     pub fn set_ai_disabled(&self, disabled: bool) {
-        crate::host::mob_control::set_ai_disabled(self, disabled)
+        crate::host::mob_control::set_ai_disabled(self, disabled);
     }
     ///Returns whether AI is disabled for this mob.
     #[inline]
@@ -2023,7 +2023,7 @@ for a future tick to complete.*/
         &self,
         target: ::core::option::Option<&crate::host::mob_control::Entity>,
     ) {
-        crate::host::mob_control::set_target(self, target)
+        crate::host::mob_control::set_target(self, target);
     }
     ///Returns a new handle to the current target if it is still available.
     #[inline]
@@ -2033,7 +2033,7 @@ for a future tick to complete.*/
     ///Starts navigation to a fixed position. This does not guarantee a route exists.
     #[inline]
     pub fn navigate_to(&self, pos: crate::host::mob_control::Position, speed: f64) {
-        crate::host::mob_control::navigate_to(self, pos, speed)
+        crate::host::mob_control::navigate_to(self, pos, speed);
     }
     ///Faces the target and navigates to a snapshot of its position. This does not track later movement.
     #[inline]
@@ -2042,12 +2042,12 @@ for a future tick to complete.*/
         target: &crate::host::mob_control::Entity,
         speed: f64,
     ) {
-        crate::host::mob_control::navigate_to_entity(self, target, speed)
+        crate::host::mob_control::navigate_to_entity(self, target, speed);
     }
     ///Cancels the current navigation goal.
     #[inline]
     pub fn stop_navigation(&self) {
-        crate::host::mob_control::stop_navigation(self)
+        crate::host::mob_control::stop_navigation(self);
     }
     ///Returns false when navigation is idle, including after cancellation.
     #[inline]
@@ -2057,7 +2057,7 @@ for a future tick to complete.*/
     ///Changes the movement speed requested by the navigator.
     #[inline]
     pub fn set_navigation_speed(&self, speed: f64) {
-        crate::host::mob_control::set_navigation_speed(self, speed)
+        crate::host::mob_control::set_navigation_speed(self, speed);
     }
     ///Checks reachability within the supplied distance without starting navigation.
     #[inline]
@@ -2075,7 +2075,7 @@ for a future tick to complete.*/
         node_type: crate::host::mob_control::PathNodeType,
         malus: f32,
     ) {
-        crate::host::mob_control::set_pathfinding_malus(self, node_type, malus)
+        crate::host::mob_control::set_pathfinding_malus(self, node_type, malus);
     }
     ///Reads the traversal penalty for a path node type.
     #[inline]
@@ -2088,12 +2088,12 @@ for a future tick to complete.*/
     ///Directs the mob's look control toward a position without moving it.
     #[inline]
     pub fn look_at(&self, pos: crate::host::mob_control::Position) {
-        crate::host::mob_control::look_at(self, pos)
+        crate::host::mob_control::look_at(self, pos);
     }
     ///Directs the mob's look control toward an entity without consuming its handle.
     #[inline]
     pub fn look_at_entity(&self, target: &crate::host::mob_control::Entity) {
-        crate::host::mob_control::look_at_entity(self, target)
+        crate::host::mob_control::look_at_entity(self, target);
     }
     ///Reads specialized state, falling back to age data only for ageable mobs.
     #[inline]
@@ -2163,7 +2163,7 @@ Returns none when the chunk is unavailable.*/
     ///Adds or removes a force ticket without first acquiring a chunk handle.
     #[inline]
     pub fn set_chunk_force_loaded(&self, x: i32, z: i32, forced: bool) {
-        crate::host::chunks::set_force_loaded(self, x, z, forced)
+        crate::host::chunks::set_force_loaded(self, x, z, forced);
     }
     ///Returns the (x, z) coordinates of force-loaded chunks.
     #[inline]
@@ -2295,7 +2295,7 @@ Returns false if the chunk is unloaded or the position is outside its height.*/
     ///Requests a change in precipitation. A weather change handler can cancel it.
     #[inline]
     pub async fn set_raining(&self, raining: bool) {
-        crate::host::weather::set_raining(self, raining).await
+        crate::host::weather::set_raining(self, raining).await;
     }
     ///Returns whether a thunderstorm is active.
     #[inline]
@@ -2305,7 +2305,7 @@ Returns false if the chunk is unloaded or the position is outside its height.*/
     ///Requests a change in thunder. A thunder change handler can cancel it.
     #[inline]
     pub async fn set_thundering(&self, thundering: bool) {
-        crate::host::weather::set_thundering(self, thundering).await
+        crate::host::weather::set_thundering(self, thundering).await;
     }
     ///Returns the remaining ticks on the rain cycle.
     #[inline]
@@ -2315,7 +2315,7 @@ Returns false if the chunk is unloaded or the position is outside its height.*/
     ///Sets the rain cycle timer in ticks without immediately changing the weather.
     #[inline]
     pub fn set_rain_ticks(&self, duration: i32) {
-        crate::host::weather::set_rain_ticks(self, duration)
+        crate::host::weather::set_rain_ticks(self, duration);
     }
     ///Returns the remaining ticks on the thunder cycle.
     #[inline]
@@ -2325,7 +2325,7 @@ Returns false if the chunk is unloaded or the position is outside its height.*/
     ///Sets the thunder cycle timer in ticks without immediately changing the weather.
     #[inline]
     pub fn set_thunder_ticks(&self, duration: i32) {
-        crate::host::weather::set_thunder_ticks(self, duration)
+        crate::host::weather::set_thunder_ticks(self, duration);
     }
     ///Returns the remaining ticks on the clear weather override.
     #[inline]
@@ -2335,7 +2335,7 @@ Returns false if the chunk is unloaded or the position is outside its height.*/
     ///Sets the clear weather override timer in ticks without immediately changing the weather.
     #[inline]
     pub fn set_clear_ticks(&self, duration: i32) {
-        crate::host::weather::set_clear_ticks(self, duration)
+        crate::host::weather::set_clear_ticks(self, duration);
     }
     ///Opens a supported block entity, loading it from pending NBT when necessary.
     #[inline]
@@ -2366,7 +2366,7 @@ Replacing a live inventory closes its open screens. Malformed NBT traps the call
     ///Removes the block entity and closes screens backed by its inventory.
     #[inline]
     pub fn remove_block_entity(&self, pos: crate::host::world_block_entities::BlockPos) {
-        crate::host::world_block_entities::remove(self, pos)
+        crate::host::world_block_entities::remove(self, pos);
     }
     /**Places a registry state. Returns the previous state ID or an error for an unknown state.
 Outside the build limits no block changes and the returned state is air.*/
@@ -2434,7 +2434,7 @@ Use the skip-drops flag to suppress drops.*/
         message: &crate::host::world_effects::TextComponent,
         overlay: bool,
     ) {
-        crate::host::world_effects::broadcast(self, message, overlay)
+        crate::host::world_effects::broadcast(self, message, overlay);
     }
     ///Plays a built-in sound. Supply a seed to synchronize the sound variant across listeners.
     #[inline]
@@ -2455,7 +2455,7 @@ Use the skip-drops flag to suppress drops.*/
             volume,
             pitch,
             seed,
-        )
+        );
     }
     ///Plays a named sound supplied by a client resource pack.
     #[inline]
@@ -2474,7 +2474,7 @@ Use the skip-drops flag to suppress drops.*/
             pos,
             volume,
             pitch,
-        )
+        );
     }
     ///Sends a particle without additional data to Java clients in this world.
     #[inline]
@@ -2493,7 +2493,7 @@ Use the skip-drops flag to suppress drops.*/
             offset,
             max_speed,
             count,
-        )
+        );
     }
     ///Sends a Java particle to all players in the world. Data must match the particle's wire format.
     #[inline]
@@ -2516,7 +2516,7 @@ Use the skip-drops flag to suppress drops.*/
             max_speed,
             count,
             data,
-        )
+        );
     }
     ///Creates an explosion using the world's interaction rules.
     #[inline]
@@ -2526,7 +2526,7 @@ Use the skip-drops flag to suppress drops.*/
         power: f32,
         interaction: crate::host::world_effects::ExplosionInteraction,
     ) {
-        crate::host::world_effects::explode(self, pos, power, interaction).await
+        crate::host::world_effects::explode(self, pos, power, interaction).await;
     }
     ///Strikes the given position. Effect-only lightning skips gameplay effects.
     #[inline]
@@ -2535,12 +2535,12 @@ Use the skip-drops flag to suppress drops.*/
         pos: crate::host::world_effects::Position,
         effect_only: bool,
     ) {
-        crate::host::world_effects::strike_lightning(self, pos, effect_only).await
+        crate::host::world_effects::strike_lightning(self, pos, effect_only).await;
     }
     ///Uses a generator registered by this plugin for future chunks.
     #[inline]
     pub fn set_generator_callback(&self, generator_id: u32) {
-        crate::host::world_generation::set_callback(self, generator_id)
+        crate::host::world_generation::set_callback(self, generator_id);
     }
     ///Replaces the base generator for future chunks while keeping existing overlays.
     #[inline]
@@ -2704,7 +2704,7 @@ Empty stacks are ignored. `ItemSpawnEvent` runs before `EntitySpawnEvent`.*/
         pos: crate::host::world_spawns::BlockPos,
         item: &crate::host::world_spawns::ItemStack,
     ) {
-        crate::host::world_spawns::drop_stack(self, pos, item).await
+        crate::host::world_spawns::drop_stack(self, pos, item).await;
     }
     /**Spawns an item with a caller-supplied UUID and rotation. The stack remains usable.
 This fires `EntitySpawnEvent` directly without the block loot `ItemSpawnEvent`.*/
@@ -2727,7 +2727,7 @@ This fires `EntitySpawnEvent` directly without the block loot `ItemSpawnEvent`.*
         pos: crate::host::world_spawns::Position,
         amount: u32,
     ) {
-        crate::host::world_spawns::give_experience(self, pos, amount).await
+        crate::host::world_spawns::give_experience(self, pos, amount).await;
     }
     ///Spawns a single orb with a specific identity. Values above the signed integer limit are capped.
     #[inline]
@@ -2780,7 +2780,7 @@ This fires `EntitySpawnEvent` directly without the block loot `ItemSpawnEvent`.*
     ///Changes the daylight clock and synchronizes it with players.
     #[inline]
     pub fn set_time_of_day(&self, time: i64) {
-        crate::host::worlds::set_time_of_day(self, time)
+        crate::host::worlds::set_time_of_day(self, time);
     }
     ///Returns the world's age in ticks, independently of the daylight clock.
     #[inline]
@@ -2790,12 +2790,12 @@ This fires `EntitySpawnEvent` directly without the block loot `ItemSpawnEvent`.*
     ///Changes the world age in ticks. Negative values are clamped to zero.
     #[inline]
     pub fn set_age(&self, age: i64) {
-        crate::host::worlds::set_age(self, age)
+        crate::host::worlds::set_age(self, age);
     }
     ///Saves this world's loaded data without unloading the world.
     #[inline]
     pub async fn save(&self) {
-        crate::host::worlds::save(self).await
+        crate::host::worlds::save(self).await;
     }
     ///Stores a namespaced NBT value. An invalid tree leaves the previous value intact.
     #[inline]
@@ -2819,7 +2819,7 @@ This fires `EntitySpawnEvent` directly without the block loot `ItemSpawnEvent`.*
     ///Removes the key if present, leaving other namespaces untouched.
     #[inline]
     pub fn remove_custom_data_sync(&self, namespace: &str, key: &str) {
-        crate::host::worlds::remove_custom_data(self, namespace, key)
+        crate::host::worlds::remove_custom_data(self, namespace, key);
     }
     ///Returns whether the namespace contains the key.
     #[inline]
@@ -2834,7 +2834,7 @@ This fires `EntitySpawnEvent` directly without the block loot `ItemSpawnEvent`.*
     ///Updates the shared spawn in this dimension without moving players.
     #[inline]
     pub fn set_spawn_location(&self, location: crate::host::worlds::WorldSpawnLocation) {
-        crate::host::worlds::set_spawn_location(self, location)
+        crate::host::worlds::set_spawn_location(self, location);
     }
     ///Returns the configured difficulty of this world.
     #[inline]
@@ -2844,7 +2844,7 @@ This fires `EntitySpawnEvent` directly without the block loot `ItemSpawnEvent`.*
     ///Changes the difficulty for this world.
     #[inline]
     pub fn set_difficulty(&self, difficulty: crate::host::worlds::WorldDifficulty) {
-        crate::host::worlds::set_difficulty(self, difficulty)
+        crate::host::worlds::set_difficulty(self, difficulty);
     }
     ///Reads the current boolean or integer value of a game rule.
     #[inline]

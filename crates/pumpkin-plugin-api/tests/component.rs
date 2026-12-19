@@ -25,10 +25,14 @@ use wasmtime::{
     component::{Accessor, Component, Func, Instance, Linker, Type, Val, types::ComponentItem},
 };
 
-const METADATA_INSTANCE: &str = "pumpkin:plugin/metadata@0.3.0";
-const GAMETEST_INSTANCE: &str = "pumpkin:plugin/gametest-callbacks@0.3.0";
-const IPC_INSTANCE: &str = "pumpkin:plugin/ipc@0.3.0";
-const SCHEDULER_INSTANCE: &str = "pumpkin:plugin/scheduler@0.3.0";
+fn plugin_instance(name: &str) -> String {
+    let version = include_str!("../wit/plugin.wit")
+        .strip_prefix("package pumpkin:plugin@")
+        .and_then(|wit| wit.split_once(';'))
+        .expect("plugin package version")
+        .0;
+    format!("pumpkin:plugin/{name}@{version}")
+}
 
 const ASYNC_CALLBACKS: [&str; 13] = [
     "on-load",
@@ -152,12 +156,17 @@ fn component_declares_the_current_world() {
     );
 
     // Metadata and the non-async GameTest callbacks keep their synchronous signatures
-    let metadata = instance_funcs(&engine, &component, METADATA_INSTANCE, false);
+    let metadata = instance_funcs(&engine, &component, &plugin_instance("metadata"), false);
     assert!(
         !is_async(&metadata, "get-metadata"),
         "get-metadata should stay synchronous"
     );
-    let gametest = instance_funcs(&engine, &component, GAMETEST_INSTANCE, false);
+    let gametest = instance_funcs(
+        &engine,
+        &component,
+        &plugin_instance("gametest-callbacks"),
+        false,
+    );
     assert!(
         is_async(&gametest, "invoke-async-test"),
         "invoke-async-test should be async"
@@ -172,9 +181,9 @@ fn component_declares_the_current_world() {
     }
 
     // The fixture imports one async host function and one synchronous one
-    let ipc = instance_funcs(&engine, &component, IPC_INSTANCE, true);
+    let ipc = instance_funcs(&engine, &component, &plugin_instance("ipc"), true);
     assert!(is_async(&ipc, "send"), "send should be an async import");
-    let scheduler = instance_funcs(&engine, &component, SCHEDULER_INSTANCE, true);
+    let scheduler = instance_funcs(&engine, &component, &plugin_instance("scheduler"), true);
     assert!(
         !is_async(&scheduler, "cancel"),
         "cancel should be a synchronous import"
@@ -205,7 +214,7 @@ async fn instantiate(
     let mut linker = Linker::<Arc<State>>::new(engine);
 
     linker
-        .instance(SCHEDULER_INSTANCE)
+        .instance(&plugin_instance("scheduler"))
         .expect("failed to define the scheduler import instance")
         .func_wrap("cancel", |store, (_task,): (u32,)| {
             store.data().cancelled_tasks.fetch_add(1, Ordering::SeqCst);
@@ -216,7 +225,7 @@ async fn instantiate(
     // The reply is produced only after the test releases the host side, so the guest has to
     // suspend at its await and resume when the host completes the import
     linker
-        .instance(IPC_INSTANCE)
+        .instance(&plugin_instance("ipc"))
         .expect("failed to define the ipc import instance")
         .func_wrap_concurrent(
             "send",
@@ -310,7 +319,7 @@ async fn async_handler_awaits_a_host_import_while_other_calls_proceed() {
     let init = export_func(&mut store, &instance, "init-plugin");
     let handle_ipc = export_func(&mut store, &instance, "handle-ipc-message");
     let metadata_instance = instance
-        .get_export_index(&mut store, None, METADATA_INSTANCE)
+        .get_export_index(&mut store, None, &plugin_instance("metadata"))
         .expect("the metadata instance export is missing");
     let get_metadata_index = instance
         .get_export_index(&mut store, Some(&metadata_instance), "get-metadata")
@@ -384,7 +393,7 @@ struct TextResource;
 fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
     macro_rules! interface {
         ($name:literal, $($resource:literal => $ty:ty),* $(,)?) => {{
-            let mut interface = linker.instance(concat!("pumpkin:plugin/", $name, "@0.3.0")).expect("interface");
+            let mut interface = linker.instance(&plugin_instance($name)).expect("interface");
             $(interface.resource($resource, wasmtime::component::ResourceType::host::<$ty>(), |_, _| Ok(())).expect("resource");)*
             interface
         }};
@@ -452,7 +461,9 @@ fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
             },
         )
         .expect("command permission");
-    let mut scheduler = linker.instance(SCHEDULER_INSTANCE).expect("scheduler");
+    let mut scheduler = linker
+        .instance(&plugin_instance("scheduler"))
+        .expect("scheduler");
     scheduler
         .func_wrap("after", |store, (id, delay): (u32, u64)| {
             assert_eq!(delay, 20);
@@ -473,7 +484,7 @@ fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
         })
         .expect("schedule repeating task");
     linker
-        .instance("pumpkin:plugin/players@0.3.0")
+        .instance(&plugin_instance("players"))
         .expect("players")
         .func_wrap("by-name", |_, (name,): (String,)| {
             assert_eq!(name, "fixture");
@@ -481,7 +492,7 @@ fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
         })
         .expect("fixture player");
     linker
-        .instance("pumpkin:plugin/messages@0.3.0")
+        .instance(&plugin_instance("messages"))
         .expect("messages")
         .func_wrap_concurrent(
             "broadcast",
@@ -506,7 +517,7 @@ fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
         .expect("broadcast");
     interface!("player", "player" => PlayerResource);
     let mut players = linker
-        .instance("pumpkin:plugin/players@0.3.0")
+        .instance(&plugin_instance("players"))
         .expect("players");
     players
         .func_wrap_concurrent(
@@ -572,9 +583,7 @@ fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
             },
         )
         .expect("set ender chest contents");
-    let mut recipes = linker
-        .instance("pumpkin:plugin/recipe@0.3.0")
-        .expect("recipe");
+    let mut recipes = linker.instance(&plugin_instance("recipe")).expect("recipe");
     recipes
         .func_new_concurrent("register-shaped", |accessor, _, params, _| {
             Box::pin(async move {
@@ -605,7 +614,7 @@ fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
         })
         .expect("register recipe");
     let mut enchantments = linker
-        .instance("pumpkin:plugin/enchantments@0.3.0")
+        .instance(&plugin_instance("enchantments"))
         .expect("enchantments");
     enchantments
         .func_new_concurrent("register-enchantment", |accessor, _, params, results| {
@@ -648,7 +657,7 @@ fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
         )
         .expect("fill layer");
     let mut display = linker
-        .instance("pumpkin:plugin/display@0.3.0")
+        .instance(&plugin_instance("display"))
         .expect("display");
     for name in [
         "[static]display-entity.from-entity",
@@ -724,7 +733,7 @@ fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
         )
         .expect("get data");
     let mut logging = linker
-        .instance("pumpkin:plugin/logging@0.3.0")
+        .instance(&plugin_instance("logging"))
         .expect("logging");
     logging
         .func_wrap("log-tracing", |store, (bytes,): (Vec<u8>,)| {
