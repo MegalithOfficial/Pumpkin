@@ -253,23 +253,43 @@ pub(super) fn structural_types(
             // Bind public docs by field name. The old payloads and their order
             // never enter the Rust model, including for nested declarations.
             let mut doc = String::new();
+            let mut depth = 0u32;
             loop {
                 let field = lines
                     .next()
                     .ok_or_else(|| format!("unterminated {header}"))?;
                 let trimmed = field.trim();
-                if trimmed == "}" && doc.is_empty() {
+                if trimmed == "}" && doc.is_empty() && depth == 0 {
                     break;
                 }
-                if trimmed.starts_with("//") {
-                    doc.push_str(field);
-                } else if !trimmed.is_empty() {
-                    if trimmed.contains(['{', '}', '@', '/']) {
-                        return Err(format!("unsupported field syntax in {header}: {trimmed}"));
+                if trimmed.starts_with("//") || trimmed.starts_with('@') {
+                    if depth == 0 {
+                        doc.push_str(field);
                     }
-                    let key = trimmed.split([':', ',', '(']).next().unwrap().trim();
+                    continue;
+                }
+                let code = trimmed.split("//").next().unwrap_or_default().trim();
+                if code.is_empty() {
+                    continue;
+                }
+                if code.contains(['{', '}', '@', '/']) {
+                    return Err(format!("unsupported field syntax in {header}: {trimmed}"));
+                }
+                if depth == 0 {
+                    let key = code.split([':', ',', '(']).next().unwrap().trim();
                     if comments.insert(key, std::mem::take(&mut doc)).is_some() {
                         return Err(format!("duplicate field {key} in {header}"));
+                    }
+                }
+                for c in code.chars() {
+                    match c {
+                        '<' | '(' => depth += 1,
+                        '>' | ')' => {
+                            depth = depth
+                                .checked_sub(1)
+                                .ok_or_else(|| format!("unbalanced field in {header}"))?
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -768,7 +788,7 @@ fn method(
     op: &Operation,
     module: &syn::Ident,
     mapped: Option<&syn::Path>,
-    mapped_resources: &std::collections::BTreeMap<String, String>,
+    mapped_resources: &BTreeMap<String, String>,
     modules: &[Interface],
     adapter: Option<(&Route, &syn::Ident)>,
 ) -> Result<TokenStream, String> {
@@ -892,26 +912,10 @@ fn method(
                 params.push(quote!(#id:#rust));
                 args.push(match ty {
                     ty if ty.owned_handle().is_some() => {
-                        let take = match ty {
-                            Value::List(inner) if matches!(**inner, Value::Option(_)) => {
-                                quote!(state.take_optional_many(#id))
-                            }
-                            Value::List(_) => quote!(state.take_many(#id)),
-                            Value::Option(_) => {
-                                quote!(#id.map(|item| state.take(item)).transpose())
-                            }
-                            _ => quote!(state.take(#id)),
-                        };
-                        let take = with_state(op.execution, take);
-                        if adapter.is_some() {
- transfers.extend(quote!(let #id = #take;));checked.extend(quote!(let #id = #id?;));quote!(#id)
- }else if op.execution == Execution::Sync {
-                            prepare.extend(quote!(let #id = #take;));
-                            quote!(#id?)
-                        } else {
-                            prepare.extend(quote!(let #id = #take?;));
-                            quote!(#id)
-                        }
+                        let take = with_state(op.execution, take_owned(ty, &id));
+                        transfers.extend(quote!(let #id = #take;));
+                        checked.extend(quote!(let #id = #id?;));
+                        quote!(#id)
                     }
                     Value::Resource { borrowed, .. } if mapped.is_some() => {
                         let owner = mapped.ok_or("missing resource wrapper")?;
@@ -981,6 +985,38 @@ fn method(
     prepare.extend(checked);
     prepare.extend(borrow);
     let call = quote!(#path(#(#args),*));
+    let (ty, result) = method_result(op, module, mapped_resources, call);
+    Ok(if op.execution == Execution::Sync {
+        quote!(fn #name(&mut self, #(#params),*)->wasmtime::Result<#ty>{#transfers #prepare #result})
+    } else {
+        let accessor = if adapter.is_some() {
+            quote!(Accessor<Self, HasSelf<Self>>)
+        } else {
+            quote!(Accessor<PluginHostState, Self>)
+        };
+        quote!(async fn #name(accessor:&#accessor, #(#params),*)->wasmtime::Result<#ty>{#transfers #prepare #result})
+    })
+}
+
+fn take_owned(ty: &Value, id: &syn::Ident) -> TokenStream {
+    match ty {
+        Value::List(inner) if matches!(**inner, Value::Option(_)) => {
+            quote!(state.take_optional_many(#id))
+        }
+        Value::List(_) => quote!(state.take_many(#id)),
+        Value::Option(_) => {
+            quote!(#id.map(|item| state.take(item)).transpose())
+        }
+        _ => quote!(state.take(#id)),
+    }
+}
+
+fn method_result(
+    op: &Operation,
+    module: &syn::Ident,
+    mapped_resources: &BTreeMap<String, String>,
+    call: TokenStream,
+) -> (TokenStream, TokenStream) {
     let call = match op.execution {
         Execution::Sync => call,
         Execution::Blocking => quote!(run_blocking(accessor,move || #call).await),
@@ -1070,16 +1106,7 @@ fn method(
             None => quote!(Ok(#call)),
         },
     };
-    Ok(if op.execution == Execution::Sync {
-        quote!(fn #name(&mut self, #(#params),*)->wasmtime::Result<#ty>{#transfers #prepare #result})
-    } else {
-        let accessor = if adapter.is_some() {
-            quote!(Accessor<Self, HasSelf<Self>>)
-        } else {
-            quote!(Accessor<PluginHostState, Self>)
-        };
-        quote!(async fn #name(accessor:&#accessor, #(#params),*)->wasmtime::Result<#ty>{#transfers #prepare #result})
-    })
+    (ty, result)
 }
 
 fn resource_drop(ty: TokenStream) -> TokenStream {
@@ -1095,7 +1122,7 @@ fn canonical_handle<'a>(
     mut api: &'a Interface,
     mut alias: &'a str,
 ) -> Result<(String, &'a crate::events::Type), String> {
-    let mut seen = std::collections::BTreeSet::new();
+    let mut seen = BTreeSet::new();
     loop {
         let path = format!("{}::{alias}", api.module);
         if !seen.insert(path.clone()) {

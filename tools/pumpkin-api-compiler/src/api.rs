@@ -37,19 +37,48 @@ struct Attr {
     guest_allocation_error: bool,
 }
 
+impl Attr {
+    fn operation_only(&self) -> bool {
+        self.method.is_some()
+            || self.resource_method
+            || self.guest_allocation_error
+            || self.blocking
+            || self.constructor
+            || self.static_method
+    }
+}
+
 fn attr(attrs: &[Attribute], names: &Names) -> Result<Option<Attr>, String> {
+    resolve_attr(attrs, names, None)
+}
+
+fn resolve_attr(
+    attrs: &[Attribute],
+    names: &Names,
+    sources: Option<&RefCell<Sources>>,
+) -> Result<Option<Attr>, String> {
     if attrs.iter().any(|a| a.path().is_ident("cfg_attr")) {
         return Err("conditional API metadata is unsupported".into());
     }
     let mut found = None;
     for attr in attrs {
-        let path = names.path(attr.path())?;
+        let mut path = names.path(attr.path())?;
+        if let Some(sources) = sources
+            && path.starts_with("pumpkin_plugin_host::")
+        {
+            path = sources.borrow_mut().resolve_macro(path)?;
+        }
         if matches!(path.as_str(), "api" | "pumpkin_macros::api") {
             if found.replace(attr).is_some() {
                 return Err("duplicate #[api]".into());
             }
         } else if names.glob
-            && matches!(&attr.meta,syn::Meta::List(list) if list.tokens.to_string()=="skip")
+            && attr.path().get_ident().is_some()
+            && attr
+                .parse_args_with(
+                    syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
+                )
+                .is_ok_and(|args| args.iter().any(|arg| arg.path().is_ident("skip")))
         {
             return Err(format!(
                 "{path}: import the API macro explicitly instead of using a glob"
@@ -1198,14 +1227,11 @@ fn analyze(
                 continue;
             }
             Item::Type(alias) => {
-                let Some(opts) = attr(&alias.attrs, &resolver.names)? else {
+                let Some(opts) = resolve_attr(&alias.attrs, &resolver.names, sources)? else {
                     continue;
                 };
-                if opts.method.is_some() || opts.resource_method {
-                    return Err("method requires an operation".into());
-                }
-                if opts.guest_allocation_error {
-                    return Err("guest_allocation_error requires an operation".into());
+                if opts.operation_only() {
+                    return Err("operation options require a function or method".into());
                 }
                 unconditional(&alias.attrs)?;
                 if !matches!(alias.vis, Visibility::Public(_)) || !alias.generics.params.is_empty()
@@ -1335,22 +1361,15 @@ fn analyze(
             Item::Struct(v) => (&v.attrs, &v.ident, &v.vis, &v.generics),
             Item::Enum(v) => (&v.attrs, &v.ident, &v.vis, &v.generics),
             Item::Impl(i) => {
-                let Some(opts) = attr(&i.attrs, &resolver.names)? else {
+                let Some(opts) = resolve_attr(&i.attrs, &resolver.names, sources)? else {
                     continue;
                 };
+                if opts.name.is_some() || opts.skip || opts.operation_only() {
+                    return Err("invalid resource options".into());
+                }
                 let Some(resource) = opts.resource else {
                     return Err("impl requires #[api(resource = ...)]".into());
                 };
-                if opts.name.is_some()
-                    || (opts.method.is_some() || opts.resource_method)
-                    || opts.skip
-                    || opts.constructor
-                    || opts.static_method
-                    || opts.blocking
-                    || opts.guest_allocation_error
-                {
-                    return Err("invalid resource options".into());
-                }
                 unconditional(&i.attrs)?;
                 let Type::Named { path, args } = resolver.names.lower(&i.self_ty)? else {
                     return Err("expected resource type".into());
@@ -1379,7 +1398,7 @@ fn analyze(
             }
             _ => continue,
         };
-        let Some(opts) = attr(attrs, &resolver.names)? else {
+        let Some(opts) = resolve_attr(attrs, &resolver.names, sources)? else {
             continue;
         };
         unconditional(attrs)?;
@@ -1390,12 +1409,8 @@ fn analyze(
             || opts.import.is_some()
             || opts.resource.is_some()
             || opts.skip
-            || opts.static_method
-            || opts.blocking
-            || opts.guest_allocation_error
-            || opts.constructor
+            || opts.operation_only()
             || opts.name.is_some()
-            || (opts.method.is_some() || opts.resource_method)
         {
             return Err(format!("{ident}: expected a public, non-generic API value"));
         }
@@ -1528,15 +1543,15 @@ fn analyze(
     for item in items {
         match item {
             Item::Fn(f) => {
-                if let Some(opts) = attr(&f.attrs, &resolver.names)? {
+                if let Some(opts) = resolve_attr(&f.attrs, &resolver.names, sources)? {
                     add(&f.sig, &f.attrs, &f.vis, opts, None)?
                 }
             }
             Item::Impl(i) => {
-                let parent = attr(&i.attrs, &resolver.names)?.is_some();
+                let parent = resolve_attr(&i.attrs, &resolver.names, sources)?.is_some();
                 for entry in &i.items {
                     let ImplItem::Fn(f) = entry else { continue };
-                    let opts = attr(&f.attrs, &resolver.names)?;
+                    let opts = resolve_attr(&f.attrs, &resolver.names, sources)?;
                     if opts.is_none() && (!parent || !matches!(f.vis, Visibility::Public(_))) {
                         continue;
                     }

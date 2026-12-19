@@ -656,6 +656,13 @@ fn structural_imports_check_field_order_before_emitting_glue()
         "    record bounds {\n        /// Lower limit.\n        low: u32,\n        high: u32,\n    }\n"
     );
     assert_eq!(render(&generated)?, generated);
+    assert_eq!(
+        render(
+            "    @since(version = 0.3.0)\n    record bounds {\n        high: u64,\n        /// Lower limit.\n        low: tuple<\n            u32, u64\n        >, // old type\n    }\n"
+        )?,
+        format!("    @since(version = 0.3.0)\n{generated}")
+    );
+    assert!(render("    // Generated type obsolete\n").is_err());
     assert!(render("    // Generated type bounds\n    // Generated type bounds\n").is_err());
     assert!(render("").is_err());
     for (fields, valid) in [
@@ -783,10 +790,30 @@ fn explicit_reexports_preserve_skips() {
     "#;
     fs::write(root.join("meters.rs"), source).unwrap();
     assert_eq!(collect(root).unwrap()[0].operations.len(), 1);
+    fs::write(
+        root.join("prelude.rs"),
+        "pub use pumpkin_macros::api as hide;",
+    )
+    .unwrap();
+    fs::write(
+        root.join("lib.rs"),
+        "mod prelude; pub use pumpkin_macros::api as export; pub mod meters;",
+    )
+    .unwrap();
+    for path in ["super::export", "crate::prelude::hide"] {
+        fs::write(
+            root.join("meters.rs"),
+            source.replace("#[hide(skip)]", &format!("#[{path}(skip)]")),
+        )
+        .unwrap();
+        assert_eq!(collect(root).unwrap()[0].operations.len(), 1, "{path}");
+    }
     assert!(
         discover(
             "meters",
-            &source.replace("super::export as hide", "super::*")
+            &source
+                .replace("super::export as hide", "super::*")
+                .replace("hide(skip)", "hide(skip,)")
         )
         .is_err()
     );

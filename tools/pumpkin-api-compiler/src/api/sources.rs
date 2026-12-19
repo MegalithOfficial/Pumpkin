@@ -115,6 +115,27 @@ impl Sources {
         Ok(module)
     }
 
+    pub fn resolve_macro(&mut self, mut path: String) -> Result<String, String> {
+        let mut seen = BTreeSet::new();
+        while path.starts_with("pumpkin_plugin_host::") {
+            if !seen.insert(path.clone()) {
+                return Err(format!("{path}: cyclic macro re-export"));
+            }
+            let (owner, name) = path.rsplit_once("::").ok_or("missing macro name")?;
+            let module = self.module(owner)?;
+            let id = syn::parse_str::<syn::Path>(name).map_err(|e| e.to_string())?;
+            let next = module.names.path(&id)?;
+            if next == name || next == path {
+                if module.names.glob {
+                    return Err(format!("{path}: import the API macro explicitly"));
+                }
+                break;
+            }
+            path = next;
+        }
+        Ok(path)
+    }
+
     pub fn lookup(&mut self, path: &str) -> Result<(String, Rc<Module>, Item), String> {
         let mut current = path.to_owned();
         let mut seen = BTreeSet::new();
