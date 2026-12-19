@@ -17,7 +17,7 @@ pub type BedrockPlayerSettings =
     std::sync::Arc<pumpkin_protocol::bedrock::server::login::ClientData>;
 
 /// Returns settings reported at login. Client-supplied device identifiers are not proof of identity.
-#[api]
+#[api(method)]
 pub fn settings(player: &BedrockPlayer) -> HostResult<BedrockPlayerSettings> {
     let client = player.client.bedrock().ok_or("not a bedrock player")?;
     (**client.client_data.load())
@@ -26,7 +26,7 @@ pub fn settings(player: &BedrockPlayer) -> HostResult<BedrockPlayerSettings> {
 }
 
 /// Returns the Minecraft version negotiated for this Bedrock connection.
-#[api]
+#[api(method)]
 #[must_use]
 pub fn version(player: &BedrockPlayer) -> BedrockMinecraftVersion {
     player
@@ -38,7 +38,7 @@ pub fn version(player: &BedrockPlayer) -> BedrockMinecraftVersion {
 }
 
 /// Returns the Bedrock wire protocol number.
-#[api]
+#[api(method)]
 #[must_use]
 pub fn protocol_version(player: &BedrockPlayer) -> u32 {
     player
@@ -48,21 +48,21 @@ pub fn protocol_version(player: &BedrockPlayer) -> u32 {
 }
 
 /// Identifies this connection until the player disconnects.
-#[api]
+#[api(method)]
 #[must_use]
 pub fn connection_id(player: &BedrockPlayer) -> u64 {
     player.client.bedrock().map_or(0, |client| client.id)
 }
 
 /// Opens the player's private Bedrock scoreboard view.
-#[api]
+#[api(method)]
 #[must_use]
 pub fn private_scoreboard(player: &BedrockPlayer) -> BedrockScoreboard {
     player.clone()
 }
 
 /// Restores the world scoreboard for this player.
-#[api]
+#[api(method)]
 pub fn reset_scoreboard(player: &BedrockPlayer) {
     player.reset_scoreboard();
 }
@@ -84,14 +84,14 @@ fn flag_word(
 }
 
 /// Reads a Bedrock actor metadata flag without changing the underlying gameplay state.
-#[api]
+#[api(method)]
 pub fn status_flag(player: &BedrockPlayer, flag: BedrockStatusFlag) -> HostResult<bool> {
     let (word, mask) = flag_word(player, flag)?;
     Ok(word.load(Ordering::Relaxed) & mask != 0)
 }
 
 /// Updates the actor flag and sends the two flag words only to this player.
-#[api]
+#[api(method)]
 pub async fn set_status_flag(
     player: &BedrockPlayer,
     flag: BedrockStatusFlag,
@@ -133,7 +133,7 @@ pub async fn set_status_flag(
 
 /// Advertises the available packs and world template to this connection.
 /// Completion does not imply that the client accepted or downloaded the packs.
-#[api]
+#[api(method)]
 pub async fn send_resource_packs_info(player: &BedrockPlayer, info: BedrockResourcePacksInfo) {
     if let Some(client) = player.client.bedrock() {
         client.send_packet(&info).await;
@@ -161,7 +161,7 @@ pub struct KickOptions {
 
 /// Requests a disconnect through the cancellable player kick event.
 /// Listeners receive the original message even if the client message is suppressed.
-#[api]
+#[api(method)]
 pub async fn kick(player: &BedrockPlayer, options: BedrockKickOptions) {
     if options.log_to_console {
         tracing::info!(
@@ -289,7 +289,7 @@ impl BedrockForm {
 
 /// Sends a form localized for the receiving player and returns its response ID.
 /// All text handles in the form transfer to the host.
-#[api]
+#[api(method)]
 pub async fn open_form(player: &BedrockPlayer, form: Form) -> HostResult<u32> {
     use pumpkin_protocol::{
         bedrock::client::modal_form_request::CModalFormRequest, codec::var_uint::VarUInt,
@@ -311,7 +311,7 @@ pub type BedrockPacket = Option<bytes::Bytes>;
 
 /// Sends a typed game packet through the normal translation and event path.
 /// Reports encoding errors. Event handlers can still cancel delivery.
-#[api]
+#[api(method)]
 pub async fn send_packet(player: &BedrockPlayer, packet: BedrockPacket) -> Result<(), String> {
     let client = player.client.bedrock().ok_or("Not a Bedrock player")?;
     let data = packet.ok_or("Cannot encode this Bedrock packet")?;
@@ -321,7 +321,7 @@ pub async fn send_packet(player: &BedrockPlayer, packet: BedrockPacket) -> Resul
 
 /// Queues a client-version game packet directly, bypassing observation and translation.
 /// The payload excludes the packet ID and length. Returns whether it was queued.
-#[api]
+#[api(method)]
 pub fn send_raw_packet(player: &BedrockPlayer, packet_id: u16, payload: &[u8]) -> HostResult<bool> {
     let client = player.client.bedrock().ok_or("Not a Bedrock player")?;
     Ok(client.try_enqueue_raw_packet_direct(packet_id, payload))

@@ -509,6 +509,18 @@ fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
         .instance("pumpkin:plugin/players@0.3.0")
         .expect("players");
     players
+        .func_wrap_concurrent(
+            "has-permission",
+            |_, (player, permission): (Resource<PlayerResource>, String)| {
+                Box::pin(async move {
+                    assert!(!player.owned());
+                    tokio::task::yield_now().await;
+                    Ok((permission == "fixture.sdk",))
+                })
+            },
+        )
+        .expect("player permission");
+    players
         .func_wrap(
             "cooldown-ticks",
             |_, (_player, item): (Resource<PlayerResource>, String)| {

@@ -227,7 +227,7 @@ pub fn unban_ip(ctx: &HostContext<'_>, ip: &str) -> HostResult<bool> {
 
 /// Bans a player's profile or current IP without requiring the guest to look up either.
 /// An IP ban can disconnect all players sharing the address. Simulated players have no IP.
-#[api(blocking)]
+#[api(blocking, method = "ban")]
 pub fn ban_connected(
     ctx: &HostContext<'_>,
     player: &Player,

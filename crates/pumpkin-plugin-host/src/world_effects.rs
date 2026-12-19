@@ -17,13 +17,13 @@ pub type Particle = crate::HostResult<pumpkin_data::particle::Particle>;
 pub type ExplosionInteraction = pumpkin_core::world::explosion::ExplosionInteraction;
 
 /// Sends a reusable text component to this world's players. Overlay targets the action bar.
-#[api]
+#[api(method)]
 pub fn broadcast(world: &World, message: &TextComponent, overlay: bool) {
     world.broadcast_system_message(message, overlay);
 }
 
 /// Plays a built-in sound. Supply a seed to synchronize the sound variant across listeners.
-#[api]
+#[api(method)]
 pub fn play_sound(
     world: &World,
     sound: Sound,
@@ -43,7 +43,7 @@ pub fn play_sound(
 }
 
 /// Plays a named sound supplied by a client resource pack.
-#[api]
+#[api(method)]
 pub fn play_custom_sound(
     world: &World,
     sound_name: &str,
@@ -60,7 +60,7 @@ pub(crate) const fn spread(offset: Position) -> Vector3<f32> {
 }
 
 /// Sends a particle without additional data to Java clients in this world.
-#[api]
+#[api(method)]
 pub fn spawn_particle(
     world: &World,
     particle: Particle,
@@ -74,7 +74,7 @@ pub fn spawn_particle(
 }
 
 /// Sends a Java particle to all players in the world. Data must match the particle's wire format.
-#[api]
+#[api(method)]
 #[expect(clippy::too_many_arguments, reason = "Raw particle packet fields")]
 pub fn spawn_particle_raw(
     world: &World,
@@ -101,13 +101,13 @@ pub fn spawn_particle_raw(
 }
 
 /// Creates an explosion using the world's interaction rules.
-#[api(blocking)]
+#[api(blocking, method)]
 pub fn explode(world: &World, pos: Position, power: f32, interaction: ExplosionInteraction) {
     world.explode(pos, power, interaction);
 }
 
 /// Strikes the given position. Effect-only lightning skips gameplay effects.
-#[api(blocking)]
+#[api(blocking, method)]
 pub fn strike_lightning(world: &World, pos: Position, effect_only: bool) {
     world.strike_lightning(pos, effect_only);
 }

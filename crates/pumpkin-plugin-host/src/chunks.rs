@@ -9,7 +9,7 @@ pub type Chunk = crate::world::Chunk;
 
 /// Returns a view of a loaded chunk without reading from disk or generating terrain.
 /// All coordinates in this interface are chunk coordinates, not block coordinates.
-#[api]
+#[api(method = "find_chunk")]
 #[must_use]
 pub fn find(world: &World, x: i32, z: i32) -> Option<Chunk> {
     world
@@ -20,7 +20,7 @@ pub fn find(world: &World, x: i32, z: i32) -> Option<Chunk> {
 }
 
 /// Returns a snapshot of loaded chunks. The handles do not prevent unloading.
-#[api]
+#[api(method = "loaded_chunks")]
 #[must_use]
 pub fn loaded(world: &World) -> Vec<Chunk> {
     world
@@ -32,28 +32,28 @@ pub fn loaded(world: &World) -> Vec<Chunk> {
 }
 
 /// Counts loaded chunks without allocating handles.
-#[api]
+#[api(method = "loaded_chunk_count")]
 #[must_use]
 pub fn loaded_count(world: &World) -> u32 {
     world.level.loaded_chunk_count() as u32
 }
 
 /// Checks memory without loading the chunk or allocating a handle.
-#[api]
+#[api(method = "is_chunk_loaded")]
 #[must_use]
 pub fn is_loaded(world: &World, x: i32, z: i32) -> bool {
     world.level.is_chunk_loaded(&Vector2::new(x, z))
 }
 
 /// Checks whether the chunk exists in memory or on disk.
-#[api]
+#[api(method = "is_chunk_generated")]
 pub async fn is_generated(world: &World, x: i32, z: i32) -> bool {
     world.level.is_chunk_generated(Vector2::new(x, z)).await
 }
 
 /// Loads a chunk, generating missing terrain only when requested.
 /// Returns none when the chunk is unavailable.
-#[api]
+#[api(method = "load_chunk")]
 pub async fn load(world: &World, x: i32, z: i32, generate: bool) -> Option<Chunk> {
     let pos = Vector2::new(x, z);
     if !generate && !world.level.is_chunk_generated(pos).await {
@@ -67,13 +67,13 @@ pub async fn load(world: &World, x: i32, z: i32, generate: bool) -> Option<Chunk
 }
 
 /// Deletes an unloaded chunk from storage. Returns false for loaded or missing chunks.
-#[api]
+#[api(method = "delete_chunk")]
 pub async fn delete(world: &World, x: i32, z: i32) -> bool {
     world.level.delete_chunk(Vector2::new(x, z)).await
 }
 
 /// Checks whether the world has a force ticket at these coordinates.
-#[api]
+#[api(method = "is_chunk_force_loaded")]
 #[must_use]
 pub fn is_force_loaded(world: &World, x: i32, z: i32) -> bool {
     world
@@ -84,13 +84,13 @@ pub fn is_force_loaded(world: &World, x: i32, z: i32) -> bool {
 }
 
 /// Adds or removes a force ticket without first acquiring a chunk handle.
-#[api]
+#[api(method = "set_chunk_force_loaded")]
 pub fn set_force_loaded(world: &World, x: i32, z: i32, forced: bool) {
     crate::world::set_chunk_force_loaded(world, Vector2::new(x, z), forced);
 }
 
 /// Returns the (x, z) coordinates of force-loaded chunks.
-#[api]
+#[api(method = "force_loaded_chunks")]
 #[must_use]
 pub fn force_loaded(world: &World) -> Vec<(i32, i32)> {
     world

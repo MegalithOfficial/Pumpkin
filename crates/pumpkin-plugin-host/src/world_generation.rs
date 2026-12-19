@@ -40,7 +40,7 @@ fn backend(ctx: &HostContext<'_>) -> HostResult<Arc<dyn GeneratorBackend>> {
 }
 
 /// Uses a generator registered by this plugin for future chunks.
-#[api]
+#[api(method = "set_generator_callback")]
 pub fn set_callback(ctx: &HostContext<'_>, world: &World, generator_id: u32) {
     if let (Ok(backend), Some(context)) = (
         backend(ctx),
@@ -99,7 +99,7 @@ pub fn open(
 }
 
 /// Replaces the base generator for future chunks while keeping existing overlays.
-#[api(blocking)]
+#[api(blocking, method = "set_generator_worker")]
 pub fn set_worker(
     ctx: &HostContext<'_>,
     world: &World,
@@ -130,7 +130,7 @@ pub fn set_worker(
 ///
 /// Overlays belong to the registering plugin and are removed on unload. Flat worlds reject them.
 /// Only future chunks are affected. Structures follow the base terrain and overlays cannot run vanilla.
-#[api(blocking)]
+#[api(blocking, method = "add_generation_overlay")]
 pub fn add_overlay(
     ctx: &HostContext<'_>,
     world: &World,
@@ -191,7 +191,7 @@ pub fn add_overlay(
 }
 
 /// Removes an overlay owned by the calling plugin. Existing chunks are unchanged.
-#[api(blocking)]
+#[api(blocking, method = "remove_generation_overlay")]
 pub fn remove_overlay(ctx: &HostContext<'_>, world: &World, id: u32) -> Result<(), String> {
     let owner = ctx.name.ok_or("the plugin is unloading")?;
     let context = ctx

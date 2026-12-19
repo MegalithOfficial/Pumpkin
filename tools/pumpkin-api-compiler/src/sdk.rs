@@ -2,9 +2,13 @@
 use heck::{ToSnakeCase, ToUpperCamelCase};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
+use std::collections::{BTreeMap, BTreeSet};
 use wit_parser::{Function, FunctionKind, Handle, Resolve, Type, TypeDefKind, WorldItem};
 
-pub(crate) fn generate(package: &Resolve) -> Result<TokenStream, String> {
+pub(crate) fn generate(
+    package: &Resolve,
+    modules: &[crate::api::Interface],
+) -> Result<TokenStream, String> {
     let world = package
         .worlds
         .iter()
@@ -79,7 +83,9 @@ pub(crate) fn generate(package: &Resolve) -> Result<TokenStream, String> {
             WorldItem::Type { .. } => {}
         }
     }
+    let inherent = inherent_methods(package, modules)?;
     Ok(quote! {
+        #inherent
         macro_rules! sdk_exports { #imports }
         macro_rules! sdk_guest_bindings { () => {
             impl<P: Plugin> $crate::wit::Guest for Component<P> { #methods }
@@ -107,11 +113,11 @@ fn guest_method(
     let params = f
         .params
         .iter()
-        .map(|p| guest_type(package, p.ty, &scope))
+        .map(|p| sdk_type(package, p.ty, &scope, false, None))
         .collect::<Result<Vec<_>, _>>()?;
     let result = f
         .result
-        .map(|ty| guest_type(package, ty, &scope))
+        .map(|ty| sdk_type(package, ty, &scope, false, None))
         .transpose()?
         .map(|ty| quote!(-> #ty));
     let asynchronous = f.kind.is_async().then(|| quote!(async));
@@ -123,21 +129,202 @@ fn guest_method(
     })
 }
 
-fn guest_type(package: &Resolve, ty: Type, scope: &TokenStream) -> Result<TokenStream, String> {
+/// Only explicitly marked operations get a second Rust spelling. Use the linked
+/// WIT import to keep argument ownership and async lowering aligned with bindgen.
+pub(crate) fn inherent_methods(
+    package: &Resolve,
+    modules: &[crate::api::Interface],
+) -> Result<TokenStream, String> {
+    let world = package
+        .worlds
+        .iter()
+        .find_map(|(_, w)| (w.name == "plugin").then_some(w))
+        .ok_or("missing plugin world")?;
+    let mut names = BTreeSet::new();
+    let mut implementations = BTreeMap::new();
+    let mut imports = BTreeMap::new();
+    for item in world.imports.values() {
+        if let WorldItem::Interface { id, .. } = item {
+            let interface = &package.interfaces[*id];
+            imports.insert(
+                interface.name.as_deref().ok_or("anonymous SDK import")?,
+                interface,
+            );
+            for f in interface.functions.values() {
+                if let Some(resource) = f.kind.resource() {
+                    let name = if matches!(f.kind, FunctionKind::Constructor(_)) {
+                        "new".into()
+                    } else {
+                        f.item_name().to_snake_case()
+                    };
+                    names.insert((resource, name));
+                }
+            }
+        }
+    }
+    for module in modules {
+        for op in &module.operations {
+            let Some(method) = &op.sdk_method else {
+                continue;
+            };
+            let interface = imports
+                .get(module.name.as_str())
+                .ok_or_else(|| format!("{}: missing SDK interface", op.path))?;
+            let module_name = format_ident!("{}", module.name.to_snake_case());
+            let scope = quote!(crate::host::#module_name);
+            let target = format_ident!("{}", op.name.to_snake_case());
+            let (key, call) = if let Some(resource) = &op.resource {
+                let owner = format_ident!("{}", resource.to_upper_camel_case());
+                (
+                    format!("[static]{resource}.{}", op.name),
+                    quote!(#scope::#owner::#target),
+                )
+            } else {
+                (op.name.clone(), quote!(#scope::#target))
+            };
+            let f = interface
+                .functions
+                .get(&key)
+                .ok_or_else(|| format!("{}: missing SDK import {key}", op.path))?;
+            let Some((first, rest)) = f.params.split_first() else {
+                return Err(format!("{key}: missing receiver"));
+            };
+            let Type::Id(handle) = first.ty else {
+                return Err(format!("{key}: expected a resource receiver"));
+            };
+            let (resource, receiver) = match package.types[handle].kind {
+                TypeDefKind::Handle(Handle::Borrow(id)) => (id, quote!(&self)),
+                TypeDefKind::Handle(Handle::Own(id)) => (id, quote!(self)),
+                _ => return Err(format!("{key}: expected a resource receiver")),
+            };
+            let resource = wit_bindgen_core::dealias(package, resource);
+            let def = &package.types[resource];
+            let wit_parser::TypeOwner::Interface(owner) = def.owner else {
+                return Err(format!("{key}: expected an interface resource"));
+            };
+            let owner = &package.interfaces[owner];
+            let ty = def.name.as_ref().ok_or("anonymous receiver")?;
+            if matches!(
+                method.as_str(),
+                "handle" | "take_handle" | "from_handle" | "drop"
+            ) || !names.insert((resource, method.clone()))
+            {
+                return Err(format!(
+                    "{}: SDK method collision on {ty}::{method}",
+                    op.path
+                ));
+            }
+            let owner = format_ident!(
+                "{}",
+                owner
+                    .name
+                    .as_deref()
+                    .ok_or("anonymous receiver interface")?
+                    .to_snake_case()
+            );
+            let ty = format_ident!("{}", ty.to_upper_camel_case());
+            let name = syn::parse_str::<syn::Ident>(method)
+                .map_err(|_| format!("invalid SDK method {method}"))?;
+            let args = rest
+                .iter()
+                .map(|p| {
+                    let name = p.name.to_snake_case();
+                    syn::parse_str::<syn::Ident>(&name).unwrap_or_else(|_| format_ident!("{name}_"))
+                })
+                .collect::<Vec<_>>();
+            let types = rest
+                .iter()
+                .map(|p| sdk_type(package, p.ty, &scope, !f.kind.is_async(), Some(resource)))
+                .collect::<Result<Vec<_>, _>>()?;
+            let result = f
+                .result
+                .map(|ty| sdk_type(package, ty, &scope, false, Some(resource)))
+                .transpose()?
+                .map(|ty| quote!(-> #ty));
+            let docs = op.docs.as_ref().map(|doc| quote!(#[doc=#doc]));
+            let asynchronous = f.kind.is_async().then(|| quote!(async));
+            let wait = f.kind.is_async().then(|| quote!(.await));
+            let body = implementations
+                .entry((owner, ty))
+                .or_insert_with(TokenStream::new);
+            body.extend(quote! {
+                #docs
+                #[inline]
+                pub #asynchronous fn #name(#receiver, #(#args: #types),*) #result {
+                    #call(self, #(#args),*) #wait
+                }
+            });
+        }
+    }
+    Ok(implementations
+        .into_iter()
+        .map(|((owner, ty), body)| quote! {
+            #[allow(clippy::too_many_arguments, reason = "Forward the complete interface signature")]
+            impl crate::host::#owner::#ty { #body }
+        })
+        .collect())
+}
+
+// Synchronous imports borrow top-level strings, slices and list-containing
+// records. Async imports and export signatures use owned values.
+fn sdk_type(
+    package: &Resolve,
+    ty: Type,
+    scope: &TokenStream,
+    borrow: bool,
+    receiver: Option<wit_parser::TypeId>,
+) -> Result<TokenStream, String> {
     let Type::Id(id) = ty else {
+        if borrow && ty == Type::String {
+            return Ok(quote!(&str));
+        }
         return crate::rust_primitive(ty);
     };
+    if receiver == Some(wit_bindgen_core::dealias(package, id)) {
+        return Ok(quote!(Self));
+    }
     let def = &package.types[id];
     if let Some(name) = &def.name {
         let ident = format_ident!("{}", name.to_upper_camel_case());
+        if borrow {
+            let info = wit_bindgen_core::Types::default().type_info(package, &ty);
+            if info.has_list && !info.has_own_handle {
+                return Ok(quote!(&#scope::#ident));
+            }
+        }
         return Ok(quote!(#scope::#ident));
     }
-    let mapped = |ty| guest_type(package, ty, scope);
+    let mapped = |ty| sdk_type(package, ty, scope, borrow, receiver);
     Ok(match &def.kind {
         TypeDefKind::Handle(Handle::Own(resource)) => mapped(Type::Id(*resource))?,
         TypeDefKind::Handle(Handle::Borrow(resource)) => {
             let inner = mapped(Type::Id(*resource))?;
             quote!(&#inner)
+        }
+        TypeDefKind::Option(t) => {
+            let ty = mapped(*t)?;
+            quote!(::core::option::Option<#ty>)
+        }
+        TypeDefKind::List(t) => {
+            let inner = sdk_type(package, *t, scope, false, receiver)?;
+            if borrow
+                && !wit_bindgen_core::Types::default()
+                    .type_info(package, t)
+                    .has_own_handle
+            {
+                quote!(&[#inner])
+            } else {
+                quote!(::std::vec::Vec<#inner>)
+            }
+        }
+        TypeDefKind::Tuple(t) => {
+            let types = t
+                .types
+                .iter()
+                .copied()
+                .map(mapped)
+                .collect::<Result<Vec<_>, _>>()?;
+            quote!((#(#types,)*))
         }
         TypeDefKind::Result(result) => {
             let ok = result
@@ -152,6 +339,103 @@ fn guest_type(package: &Resolve, ty: Type, scope: &TokenStream) -> Result<TokenS
                 .unwrap_or_else(|| quote!(()));
             quote!(::core::result::Result<#ok,#err>)
         }
-        other => return Err(format!("unsupported guest callback type {other:?}")),
+        other => return Err(format!("unsupported SDK type {other:?}")),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::discover;
+
+    fn fixture(src: &str) -> Result<TokenStream, String> {
+        let module = discover(
+            "actions",
+            &format!(r#"#[api(resource="objects")] pub type Actor=crate::Actor; {src}"#),
+        )?;
+        let mut package = Resolve::default();
+        package
+            .push_str(
+                "sdk.wit",
+                r#"
+            package fixture:sdk;
+            interface objects { resource actor { ping: func(); } }
+            interface actions {
+                use objects.{actor};
+                read: async func(actor: borrow<actor>, key: string) -> option<u32>;
+                send: func(actor: actor, text: string) -> result<u32,string>;
+            }
+            world plugin { import objects; import actions; }
+        "#,
+            )
+            .map_err(|e| e.to_string())?;
+        inherent_methods(&package, &[module])
+    }
+
+    #[test]
+    fn methods_use_guest_ownership_and_names_only_when_requested() -> Result<(), String> {
+        let src = r#"
+            /// Reads one value.
+            #[api(method)] pub async fn read(actor:&Actor,key:&str)->Option<u32>{}
+            #[api(method="deliver")] pub fn send(actor:Actor,text:String)->Result<u32,String>{}
+        "#;
+        let methods = fixture(src)?;
+        let file = syn::parse2::<syn::File>(methods).map_err(|e| e.to_string())?;
+        let [syn::Item::Impl(block)] = file.items.as_slice() else {
+            return Err("expected an inherent implementation".into());
+        };
+        let [syn::ImplItem::Fn(read), syn::ImplItem::Fn(send)] = block.items.as_slice() else {
+            return Err("expected read and deliver".into());
+        };
+        assert_eq!(read.sig.ident, "read");
+        assert!(matches!(
+            read.sig.receiver().unwrap().kind,
+            syn::ReceiverKind::Reference(..)
+        ));
+        assert!(read.attrs.iter().any(|a| a.path().is_ident("doc")));
+        assert_eq!(send.sig.ident, "deliver");
+        assert!(matches!(
+            send.sig.receiver().unwrap().kind,
+            syn::ReceiverKind::Value
+        ));
+        assert!(read.sig.asyncness.is_some());
+        assert!(
+            fixture(
+                &src.replace("(method)", "")
+                    .replace("(method=\"deliver\")", "")
+            )?
+            .is_empty()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_receivers_and_colliding_rust_names_are_rejected() {
+        for input in ["", "id:u32", "actor:Option<Actor>", "n:u32,actor:&Actor"] {
+            let error = fixture(&format!("#[api(method)] pub fn read({input}){{}}")).unwrap_err();
+            assert!(error.contains("first guest parameter"), "{error}");
+        }
+        for name in ["", "two-words", "self", "BadName"] {
+            let error = fixture(&format!(
+                r#"#[api(method="{name}")] pub fn read(actor:&Actor){{}}"#
+            ))
+            .unwrap_err();
+            assert!(error.contains("snake_case"), "{error}");
+        }
+        for name in ["ping", "handle", "from_handle", "take_handle", "drop"] {
+            let error = fixture(&format!(
+                r#"#[api(method="{name}")] pub async fn read(actor:&Actor,key:&str)->Option<u32>{{}}"#
+            ))
+            .unwrap_err();
+            assert!(error.contains("collision"), "{error}");
+        }
+        let error = fixture(
+            r#"
+            #[api(method)] pub async fn read(actor:&Actor,key:&str)->Option<u32>{}
+            #[api(method="read")] pub fn send(actor:Actor,text:String)->Result<u32,String>{}
+        "#,
+        )
+        .unwrap_err();
+        assert!(error.contains("collision"), "{error}");
+    }
 }

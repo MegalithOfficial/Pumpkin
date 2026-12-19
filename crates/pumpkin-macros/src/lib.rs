@@ -1152,6 +1152,12 @@ pub fn translate_java(input: TokenStream) -> TokenStream {
 }
 
 /// Marks a host operation for the plugin API compiler, which reads the source with syn.
+///
+/// On a free or static function, `#[api(method)]` also exposes a Rust SDK method
+/// on the first guest resource parameter. A borrow becomes `&self` and an owned
+/// handle becomes `self`. Host context parameters are not visible to the guest.
+/// Use `#[api(method = "custom_name")]` to override the method name without
+/// changing the interface function or its WIT signature.
 #[proc_macro_attribute]
 pub fn api(_args: TokenStream, item: TokenStream) -> TokenStream {
     item

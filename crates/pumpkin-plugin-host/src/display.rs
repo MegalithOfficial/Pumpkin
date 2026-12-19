@@ -151,6 +151,7 @@ pub struct DisplayEntity(Kind);
 impl DisplayEntity {
     /// Borrows an entity and returns a new handle only for block, item or text displays.
     #[must_use]
+    #[api(method = "as_display")]
     pub fn from_entity(entity: &Entity) -> Option<Self> {
         let kind = if let Some(block) = BlockDisplayEntity::from_entity(entity) {
             Kind::Block(block.0)
@@ -342,6 +343,7 @@ pub struct BlockDisplayEntity(Arc<display::BlockDisplayEntity>);
 impl BlockDisplayEntity {
     /// Returns a typed handle if the borrowed entity is a block display entity.
     #[must_use]
+    #[api(method = "as_block_display")]
     pub fn from_entity(entity: &Entity) -> Option<Self> {
         Arc::downcast(entity.clone()).ok().map(Self)
     }
@@ -383,6 +385,7 @@ impl<'a> From<&'a Arc<display::ItemDisplayEntity>> for &'a ItemDisplayEntity {
 impl ItemDisplayEntity {
     /// Returns a typed handle if the borrowed entity is an item display entity.
     #[must_use]
+    #[api(method = "as_item_display")]
     pub fn from_entity(entity: &Entity) -> Option<Self> {
         Arc::downcast(entity.clone()).ok().map(Self)
     }
@@ -437,6 +440,7 @@ pub struct TextDisplayEntity(Arc<display::TextDisplayEntity>);
 impl TextDisplayEntity {
     /// Returns a typed handle if the borrowed entity is a text display entity.
     #[must_use]
+    #[api(method = "as_text_display")]
     pub fn from_entity(entity: &Entity) -> Option<Self> {
         Arc::downcast(entity.clone()).ok().map(Self)
     }
@@ -547,6 +551,7 @@ pub struct InteractionEntity(Arc<interaction::InteractionEntity>);
 impl InteractionEntity {
     /// Returns a typed handle if the borrowed entity is an interaction entity.
     #[must_use]
+    #[api(method = "as_interaction")]
     pub fn from_entity(entity: &Entity) -> Option<Self> {
         Arc::downcast(entity.clone()).ok().map(Self)
     }

@@ -4,7 +4,9 @@
 //! [`Plugin::on_load`]; [`Plugin::new`] and [`Plugin::metadata`] stay synchronous.
 //!
 //! Generated imports are available through [`host`]. Their signatures follow the WIT:
-//! await async calls. Constructors and event/task registration remain synchronous.
+//! await async calls. Selected functions also have inherent resource methods.
+//! For example, `player.name()` and `players::name(&player)` use the same import.
+//! Constructors and event/task registration remain synchronous.
 //! Recipe and enchantment registration helpers are async, as are the typed methods on
 //! [`PersistentDataHolder`]. Initialization installs the SDK's `tracing` subscriber.
 //!
@@ -140,9 +142,7 @@ sdk_exports!(types potions);
 sdk_exports!(types screens);
 sdk_exports!(types statistics);
 sdk_exports!(types text);
-pub use display::{
-    DisplayEntityExt, EntityDisplayExt, TextDisplayEntityExt, TransformationBuilder,
-};
+pub use display::{DisplayEntityExt, TextDisplayEntityExt, TransformationBuilder};
 pub use enchantment::{
     CustomEnchantmentValue, EnchantmentBuilder, EnchantmentError, RegistrableEnchantment,
 };

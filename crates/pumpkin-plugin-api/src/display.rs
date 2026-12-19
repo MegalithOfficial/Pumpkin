@@ -2,7 +2,7 @@
 
 sdk_exports!(display);
 
-pub use crate::ext::display::{DisplayEntityExt, EntityDisplayExt, TextDisplayEntityExt};
+pub use crate::ext::display::{DisplayEntityExt, TextDisplayEntityExt};
 
 /// Builder for constructing [`DisplayTransformation`].
 #[derive(Clone, Copy, Debug)]

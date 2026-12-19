@@ -29,14 +29,14 @@ fn navigator(mob: &dyn InternalMob) -> MutexGuard<'_, Navigator> {
 }
 
 /// Returns an independent handle to the base entity.
-#[api]
+#[api(method)]
 #[must_use]
 pub fn as_entity(mob: &Mob) -> Entity {
     mob.clone()
 }
 
 /// Returns an independent handle to this mob's living view.
-#[api]
+#[api(method)]
 #[must_use]
 pub fn as_living(mob: &Mob) -> LivingEntity {
     mob.clone()
@@ -54,7 +54,7 @@ pub enum BuiltinAiGoal {
 }
 
 /// Adds a goal to the mob's selector. Lower priority numbers take precedence for conflicting controls.
-#[api]
+#[api(method)]
 pub fn add_ai_goal(mob: &Mob, priority: u8, goal: BuiltinAiGoal) -> HostResult<()> {
     use pumpkin_core::entity::ai::goal::{
         escape_danger::EscapeDangerGoal, look_around::RandomLookAroundGoal,
@@ -134,7 +134,7 @@ impl pumpkin_core::entity::ai::goal::Goal for PluginGoal {
 /// Attaches a goal registered by the calling plugin to this mob.
 /// The mob waits for each callback during its tick. A callback must not wait
 /// for a future tick to complete.
-#[api]
+#[api(method)]
 pub fn add_custom_ai_goal(
     ctx: &HostContext<'_>,
     mob: &Mob,
@@ -158,7 +158,7 @@ pub fn add_custom_ai_goal(
 }
 
 /// Clears the registered goals, stopping any goals currently running.
-#[api(blocking)]
+#[api(blocking, method)]
 pub fn clear_ai_goals(mob: &Mob) -> HostResult<()> {
     let mob = internal(mob)?;
     mob.get_mob_entity().clear_ai_goals(mob);
@@ -166,33 +166,33 @@ pub fn clear_ai_goals(mob: &Mob) -> HostResult<()> {
 }
 
 /// Changes the mob's no-AI flag without deleting its goals.
-#[api]
+#[api(method)]
 pub fn set_ai_disabled(mob: &Mob, disabled: bool) -> HostResult<()> {
     internal(mob)?.get_mob_entity().set_no_ai(disabled);
     Ok(())
 }
 
 /// Returns whether AI is disabled for this mob.
-#[api]
+#[api(method)]
 pub fn is_ai_disabled(mob: &Mob) -> HostResult<bool> {
     Ok(internal(mob)?.get_mob_entity().is_no_ai())
 }
 
 /// Assigns a combat target. Omit the target to clear it. Both handles remain usable.
-#[api]
+#[api(method)]
 pub fn set_target(mob: &Mob, target: Option<&Entity>) -> HostResult<()> {
     internal(mob)?.get_mob_entity().set_target(target.cloned());
     Ok(())
 }
 
 /// Returns a new handle to the current target if it is still available.
-#[api]
+#[api(method)]
 pub fn target(mob: &Mob) -> HostResult<Option<Entity>> {
     Ok(internal(mob)?.get_mob_entity().get_target())
 }
 
 /// Starts navigation to a fixed position. This does not guarantee a route exists.
-#[api]
+#[api(method)]
 pub fn navigate_to(mob: &Mob, pos: Position, speed: f64) -> HostResult<()> {
     navigator(internal(mob)?).set_progress(NavigatorGoal::new(
         entity_state::get_position(mob),
@@ -203,54 +203,54 @@ pub fn navigate_to(mob: &Mob, pos: Position, speed: f64) -> HostResult<()> {
 }
 
 /// Faces the target and navigates to a snapshot of its position. This does not track later movement.
-#[api]
+#[api(method)]
 pub fn navigate_to_entity(mob: &Mob, target: &Entity, speed: f64) -> HostResult<()> {
     navigate_to(mob, entity_state::get_position(target), speed)?;
     look_at_entity(mob, target)
 }
 
 /// Cancels the current navigation goal.
-#[api]
+#[api(method)]
 pub fn stop_navigation(mob: &Mob) -> HostResult<()> {
     navigator(internal(mob)?).stop();
     Ok(())
 }
 
 /// Returns false when navigation is idle, including after cancellation.
-#[api]
+#[api(method)]
 pub fn is_navigating(mob: &Mob) -> HostResult<bool> {
     Ok(!navigator(internal(mob)?).is_idle())
 }
 
 /// Changes the movement speed requested by the navigator.
-#[api]
+#[api(method)]
 pub fn set_navigation_speed(mob: &Mob, speed: f64) -> HostResult<()> {
     navigator(internal(mob)?).set_speed(speed);
     Ok(())
 }
 
 /// Checks reachability within the supplied distance without starting navigation.
-#[api]
+#[api(method)]
 pub fn can_reach(mob: &Mob, pos: Position, max_distance: f32) -> HostResult<bool> {
     let mob = internal(mob)?;
     Ok(navigator(mob).can_reach_within(&mob.get_mob_entity().living_entity, pos, max_distance))
 }
 
 /// Sets this mob's traversal penalty for one path node type.
-#[api]
+#[api(method)]
 pub fn set_pathfinding_malus(mob: &Mob, node_type: PathNodeType, malus: f32) -> HostResult<()> {
     navigator(internal(mob)?).set_pathfinding_malus(node_type, malus);
     Ok(())
 }
 
 /// Reads the traversal penalty for a path node type.
-#[api]
+#[api(method)]
 pub fn pathfinding_malus(mob: &Mob, node_type: PathNodeType) -> HostResult<f32> {
     Ok(navigator(internal(mob)?).get_pathfinding_malus(node_type))
 }
 
 /// Directs the mob's look control toward a position without moving it.
-#[api]
+#[api(method)]
 pub fn look_at(mob: &Mob, pos: Position) -> HostResult<()> {
     let mob = internal(mob)?;
     mob.get_mob_entity()
@@ -262,7 +262,7 @@ pub fn look_at(mob: &Mob, pos: Position) -> HostResult<()> {
 }
 
 /// Directs the mob's look control toward an entity without consuming its handle.
-#[api]
+#[api(method)]
 pub fn look_at_entity(mob: &Mob, target: &Entity) -> HostResult<()> {
     let mob = internal(mob)?;
     mob.get_mob_entity()
@@ -386,7 +386,7 @@ fn dye(id: u8) -> DyeColor {
 }
 
 /// Reads specialized state, falling back to age data only for ageable mobs.
-#[api]
+#[api(method = "mob_data")]
 #[must_use]
 pub fn data(entity: &Mob) -> MobData {
     let any = entity.cast_any();
@@ -505,7 +505,7 @@ pub fn data(entity: &Mob) -> MobData {
 
 /// Updates matching species data. Invalid block IDs and out-of-range experience
 /// return false without changing the mob. Read-only fields are ignored.
-#[api]
+#[api(method = "set_mob_data")]
 #[must_use]
 #[expect(
     clippy::too_many_lines,

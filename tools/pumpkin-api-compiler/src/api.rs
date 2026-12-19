@@ -31,6 +31,7 @@ struct Attr {
     blocking: bool,
     constructor: bool,
     static_method: bool,
+    method: Option<Option<String>>,
     guest_allocation_error: bool,
 }
 
@@ -93,6 +94,19 @@ fn attr(attrs: &[Attribute], names: &Names) -> Result<Option<Attr>, String> {
                             Ok(())
                         })?;
                     }
+                }
+                "method" => {
+                    opts.method = Some(if meta.input.peek(syn::Token![=]) {
+                        let name = meta.value()?.parse::<syn::LitStr>()?.value();
+                        if name != name.to_snake_case()
+                            || syn::parse_str::<syn::Ident>(&name).is_err()
+                        {
+                            return Err(meta.error("expected a Rust method name in snake_case"));
+                        }
+                        Some(name)
+                    } else {
+                        None
+                    });
                 }
                 "mapped" => opts.mapped = true,
                 "skip" => opts.skip = true,
@@ -186,6 +200,9 @@ pub enum Parameter {
 
 #[derive(Debug, Serialize)]
 pub struct Operation {
+    /// Explicit Rust SDK convenience method. Does not change the wire signature.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sdk_method: Option<String>,
     pub path: String,
     pub name: String,
     pub resource: Option<String>,
@@ -1018,7 +1035,23 @@ impl Resolver<'_> {
         if !valid_identifier(&name) {
             return Err(format!("invalid operation name {name}"));
         }
+        let sdk_method = if let Some(custom) = opts.method {
+            if !matches!(kind, Kind::Function | Kind::Static) {
+                return Err("method requires a free or static function".into());
+            }
+            let Some(Parameter::Guest(
+                _,
+                Value::OwnedField { .. } | Value::BorrowedField { .. } | Value::Resource { .. },
+            )) = params.iter().find(|p| matches!(p, Parameter::Guest(..)))
+            else {
+                return Err("method requires a resource as its first guest parameter".into());
+            };
+            Some(custom.unwrap_or_else(|| name.to_snake_case()))
+        } else {
+            None
+        };
         Ok(Operation {
+            sdk_method,
             path: format!("{}::{}", owner.unwrap_or(self.module), sig.ident),
             name,
             resource,
@@ -1115,6 +1148,9 @@ fn analyze(
                 let Some(opts) = attr(&alias.attrs, &resolver.names)? else {
                     continue;
                 };
+                if opts.method.is_some() {
+                    return Err("method requires an operation".into());
+                }
                 if opts.guest_allocation_error {
                     return Err("guest_allocation_error requires an operation".into());
                 }
@@ -1252,6 +1288,7 @@ fn analyze(
                     return Err("impl requires #[api(resource = ...)]".into());
                 };
                 if opts.name.is_some()
+                    || opts.method.is_some()
                     || opts.skip
                     || opts.constructor
                     || opts.static_method
@@ -1304,6 +1341,7 @@ fn analyze(
             || opts.guest_allocation_error
             || opts.constructor
             || opts.name.is_some()
+            || opts.method.is_some()
         {
             return Err(format!("{ident}: expected a public, non-generic API value"));
         }

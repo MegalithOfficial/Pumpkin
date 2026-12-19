@@ -82,7 +82,9 @@ impl events::Contract {
             outputs.insert(self.wit_dir().join(&name), contents.clone());
             files.insert(name, contents);
         }
-        host_glue(&modules, &resolve_package(&files)?)?;
+        let package = resolve_package(&files)?;
+        host_glue(&modules, &package)?;
+        crate::sdk::inherent_methods(&package, &modules)?;
         let mut changes = Vec::new();
         for (path, contents) in outputs {
             if check {
@@ -350,7 +352,9 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
     if !host {
         write_changed(
             &out.join("sdk.rs"),
-            crate::sdk::generate(&package)?.to_string().as_bytes(),
+            crate::sdk::generate(&package, &modules)?
+                .to_string()
+                .as_bytes(),
         )?;
     }
     let registrations = events::bindings::generate(target, &resolved, &package)?;

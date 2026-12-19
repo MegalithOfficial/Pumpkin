@@ -7,7 +7,6 @@ use pumpkin_plugin_api::{
     Context, EventPriority, Plugin, PluginMetadata, Result,
     ai::{AiGoal, register_ai_goal},
     commands::{CommandHandler, CommandSuggestionHandler},
-    display::EntityDisplayExt,
     events::{EventHandler, EventRef, PlayerChatEvent},
     gametest::{register_async_test, register_entity_predicate, register_void_callback},
     host::{
@@ -15,7 +14,7 @@ use pumpkin_plugin_api::{
             Command, CommandError, CommandNode, CommandSender, CommandSuggestion,
             CommandSuggestions, ConsumedArgs, SuggestionRequest,
         },
-        entity_state, ipc, players, scheduler,
+        entity_state, ipc, scheduler,
         world::{ChunkBuffer, Entity},
     },
     register_plugin,
@@ -33,7 +32,7 @@ impl EventHandler<PlayerChatEvent> for ChatGuard {
             return;
         };
         // has_permission is an async import, so the handler suspends here
-        if !players::has_permission(&chat.player, "fixture.chat".to_string()).await {
+        if !chat.player.has_permission("fixture.chat".to_string()).await {
             chat.cancelled = true;
             let _ = event.set(chat);
         }
@@ -133,6 +132,8 @@ impl Plugin for Fixture {
             .await;
         let player =
             pumpkin_plugin_api::players::by_name("fixture").ok_or("missing fixture player")?;
+        assert!(player.has_permission("fixture.sdk".into()).await);
+        assert_eq!(player.cooldown_ticks("minecraft:diamond"), Some(12));
         assert_eq!(player.get_cooldown_ticks("diamond"), Some(12));
         player
             .set_all_ender_chest_items([Some(ItemStack::new("minecraft:diamond", 2))])

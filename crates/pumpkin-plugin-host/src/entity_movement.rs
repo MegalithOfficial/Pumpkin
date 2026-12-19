@@ -11,7 +11,7 @@ pub type Position = crate::world_effects::Position;
 
 /// Moves the entity. Omitted angles keep the current rotation.
 /// Only players can move between worlds. Both handles remain usable.
-#[api(blocking)]
+#[api(blocking, method)]
 pub fn teleport(
     entity: &Entity,
     world: &World,
@@ -27,14 +27,14 @@ pub fn teleport(
 }
 
 /// Opens the current vehicle, if mounted.
-#[api]
+#[api(method)]
 #[must_use]
 pub fn vehicle(entity: &Entity) -> Option<Entity> {
     entity.get_entity().get_vehicle()
 }
 
 /// Returns a snapshot of the direct passengers. Each handle is independently owned.
-#[api]
+#[api(method)]
 #[must_use]
 pub fn passengers(entity: &Entity) -> Vec<Entity> {
     entity
@@ -47,7 +47,7 @@ pub fn passengers(entity: &Entity) -> Vec<Entity> {
 
 /// Attempts to seat a passenger, respecting the vehicle's admission rules.
 /// Returns false when the mount is rejected. Both handles remain usable.
-#[api(blocking)]
+#[api(blocking, method)]
 #[must_use]
 pub fn mount(vehicle: &Entity, passenger: &Entity) -> bool {
     vehicle
@@ -56,7 +56,7 @@ pub fn mount(vehicle: &Entity, passenger: &Entity) -> bool {
 }
 
 /// Removes one direct passenger and reports whether it was removed.
-#[api(blocking)]
+#[api(blocking, method)]
 #[must_use]
 pub fn dismount(vehicle: &Entity, passenger: &Entity) -> bool {
     vehicle
@@ -65,7 +65,7 @@ pub fn dismount(vehicle: &Entity, passenger: &Entity) -> bool {
 }
 
 /// Dismounts the passengers present when the call begins.
-#[api(blocking)]
+#[api(blocking, method)]
 pub fn eject_passengers(entity: &Entity) {
     let ids: Vec<_> = entity
         .get_entity()

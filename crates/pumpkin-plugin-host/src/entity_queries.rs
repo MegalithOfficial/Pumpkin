@@ -27,52 +27,52 @@ pub type NbtInput = crate::item_stack::NbtInput;
 pub type NbtOutput = crate::item_stack::NbtOutput;
 
 /// Returns the current animation pose.
-#[api]
+#[api(method)]
 #[must_use]
 pub fn pose(entity: &Entity) -> EntityPose {
     entity.get_entity().pose.load()
 }
 
 /// Updates the pose and its dimensions.
-#[api(blocking)]
+#[api(blocking, method)]
 pub fn set_pose(entity: &Entity, pose: EntityPose) {
     entity.get_entity().set_pose(pose);
 }
 
 /// Updates swimming state and synchronizes the flag with tracking clients.
-#[api(blocking)]
+#[api(blocking, method)]
 pub fn set_swimming(entity: &Entity, swimming: bool) {
     entity.get_entity().set_swimming(swimming);
 }
 
 /// Returns the effective name, including the default name when no override exists.
-#[api]
+#[api(method)]
 #[must_use]
 pub fn name(entity: &Entity) -> TextComponent {
     entity.get_name()
 }
 
 /// Copies the name. The caller keeps the text handle.
-#[api]
+#[api(method)]
 pub fn set_custom_name(entity: &Entity, name: &TextComponent) {
     entity.set_custom_name(name.clone());
 }
 
 /// Restores the default name.
-#[api]
+#[api(method)]
 pub fn clear_custom_name(entity: &Entity) {
     entity.get_entity().clear_custom_name();
 }
 
 /// Returns an independent copy of the name override, if set.
-#[api]
+#[api(method)]
 #[must_use]
 pub fn custom_name(entity: &Entity) -> Option<TextComponent> {
     entity.get_entity().custom_name.load().as_ref().clone()
 }
 
 /// Returns the current world-space bounds.
-#[api]
+#[api(method)]
 #[must_use]
 pub fn bounds(entity: &Entity) -> Bounds {
     entity.get_entity().bounding_box.load()
@@ -80,7 +80,7 @@ pub fn bounds(entity: &Entity) -> Bounds {
 
 /// Queries a box centered on the entity with half extents in blocks.
 /// Includes players and excludes the calling entity.
-#[api]
+#[api(method)]
 #[must_use]
 pub fn nearby(entity: &Entity, x: f64, y: f64, z: f64) -> Vec<Entity> {
     let pos = entity_state::get_position(entity);
@@ -93,7 +93,7 @@ pub fn nearby(entity: &Entity, x: f64, y: f64, z: f64) -> Vec<Entity> {
 }
 
 /// Finds the first block along the entity's line of sight. The distance is measured from the eyes.
-#[api]
+#[api(method)]
 #[must_use]
 pub fn trace_block(entity: &Entity, max_distance: f64, include_fluids: bool) -> Option<BlockHit> {
     let start = entity.get_eye_pos();
@@ -106,7 +106,7 @@ pub fn trace_block(entity: &Entity, max_distance: f64, include_fluids: bool) -> 
 }
 
 /// Finds the nearest other entity along the view ray. Blocks do not stop this query.
-#[api]
+#[api(method)]
 #[must_use]
 pub fn trace_entity(entity: &Entity, max_distance: f64) -> Option<RayTraceEntityResult> {
     let start = entity.get_eye_pos();
@@ -120,21 +120,21 @@ pub fn trace_entity(entity: &Entity, max_distance: f64) -> Option<RayTraceEntity
 }
 
 /// Opens a living view on the same entity if it has health and attributes.
-#[api]
+#[api(method)]
 #[must_use]
 pub fn as_living(entity: &Entity) -> Option<LivingEntity> {
     entity.get_living_entity().map(|_| Arc::clone(entity))
 }
 
 /// Opens a mob view on the same entity if it is AI controlled.
-#[api]
+#[api(method)]
 #[must_use]
 pub fn as_mob(entity: &Entity) -> Option<Mob> {
     entity.get_mob().map(|_| Arc::clone(entity))
 }
 
 /// Stores a namespaced NBT value. Malformed trees fail before modifying the entity.
-#[api]
+#[api(method = "set_custom_data_sync")]
 pub fn set_custom_data(
     entity: &Entity,
     namespace: &str,
@@ -146,20 +146,20 @@ pub fn set_custom_data(
 }
 
 /// Returns a snapshot of the stored value, if present.
-#[api]
+#[api(method)]
 #[must_use]
 pub fn custom_data(entity: &Entity, namespace: &str, key: &str) -> Option<NbtOutput> {
     entity.get_entity().get_custom_data(namespace, key)
 }
 
 /// Removes a namespaced value if present.
-#[api]
+#[api(method = "remove_custom_data_sync")]
 pub fn remove_custom_data(entity: &Entity, namespace: &str, key: &str) {
     entity.get_entity().remove_custom_data(namespace, key);
 }
 
 /// Tests for a key without copying the stored value.
-#[api]
+#[api(method = "has_custom_data_sync")]
 #[must_use]
 pub fn has_custom_data(entity: &Entity, namespace: &str, key: &str) -> bool {
     entity.get_entity().has_custom_data(namespace, key)
@@ -171,7 +171,7 @@ pub type ItemStack = crate::item_stack::SharedStack;
 pub type EntityType = &'static str;
 
 /// Returns the registered type of this entity.
-#[api]
+#[api(method)]
 #[must_use]
 pub fn kind(entity: &Entity) -> EntityType {
     entity.get_entity().entity_type.resource_name
@@ -192,7 +192,7 @@ pub const fn max_air() -> i32 {
 }
 
 /// Returns the air supply for players. Other entities have no player breath manager.
-#[api]
+#[api(method)]
 #[must_use]
 pub fn remaining_air(entity: &Entity) -> Option<i32> {
     entity.get_player().map(|p| {
@@ -203,7 +203,7 @@ pub fn remaining_air(entity: &Entity) -> Option<i32> {
 }
 
 /// Updates the player's air supply and notifies the client. Returns false for non-players.
-#[api]
+#[api(method)]
 #[must_use]
 pub fn set_remaining_air(entity: &Entity, air: i32) -> bool {
     let Some(player) = entity.get_player() else {
@@ -218,7 +218,7 @@ pub fn set_remaining_air(entity: &Entity, air: i32) -> bool {
 }
 
 /// Copies a dropped item's nonempty stack into a new handle.
-#[api]
+#[api(method)]
 #[must_use]
 pub fn item_stack_copy(entity: &Entity) -> Option<ItemStack> {
     let item = entity.get_item_entity()?;
@@ -231,7 +231,7 @@ pub fn item_stack_copy(entity: &Entity) -> Option<ItemStack> {
 
 /// Copies a stack into a dropped item and synchronizes it with tracking clients.
 /// Returns false for other entity types. The input stack remains usable.
-#[api]
+#[api(method)]
 pub async fn set_item_stack(entity: &Entity, item: &ItemStack) -> bool {
     let Some(dropped) = entity.get_item_entity() else {
         return false;
@@ -246,7 +246,7 @@ pub async fn set_item_stack(entity: &Entity, item: &ItemStack) -> bool {
 }
 
 /// Returns the pickup delay in ticks for dropped items.
-#[api]
+#[api(method)]
 #[must_use]
 pub fn pickup_delay(entity: &Entity) -> Option<u8> {
     entity
@@ -255,7 +255,7 @@ pub fn pickup_delay(entity: &Entity) -> Option<u8> {
 }
 
 /// Sets the pickup delay in ticks. Returns false for entities other than dropped items.
-#[api]
+#[api(method)]
 #[must_use]
 pub fn set_pickup_delay(entity: &Entity, ticks: u8) -> bool {
     let Some(item) = entity.get_item_entity() else {
