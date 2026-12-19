@@ -97,6 +97,9 @@ pub(crate) fn bindings(
 ) -> Result<TokenStream, String> {
     let mut fields = TokenStream::new();
     let mut load = TokenStream::new();
+    let mut calls = TokenStream::new();
+    let current_layout = super::types::Layout::default();
+    let mut defs = super::types::Definitions::new();
     for (path, context) in plans {
         let f = export(current, path)?;
         let name = &f.name;
@@ -112,13 +115,59 @@ pub(crate) fn bindings(
             context.index,
             quote!(wasmtime::component::Resource<#marker>),
         );
-        let result = f
-            .result
-            .map(|ty| super::legacy::wire_type(current, ty))
-            .transpose()?
-            .map(|ty| quote!(#ty,));
-        fields.extend(quote!(pub(super) #field: Callback<(#(#params,)*),(#(#old,)*),(#result)>,));
-        let borrowed = f.params.iter().map(|param|matches!(param.ty,Type::Id(id) if matches!(current.types[canonical(current,id)].kind,TypeDefKind::Handle(Handle::Borrow(_))))).collect::<Vec<_>>();
+        let result = super::legacy::result_type(current, f.result)?;
+        let output = f.result.map(|_| quote!(#result,));
+        fields.extend(quote!(#field: Callback<(#(#params,)*),(#(#old,)*),(#output)>,));
+
+        let args: Vec<_> = (0..params.len())
+            .map(|i| format_ident!("arg_{i}"))
+            .collect();
+        let mut legacy_args = args.clone();
+        legacy_args.insert(context.index, format_ident!("context"));
+        let mut release = TokenStream::new();
+        for (param, arg) in f.params.iter().zip(&args) {
+            release.extend(super::legacy::discard(
+                current,
+                param.ty,
+                quote!(#arg),
+                &current_layout,
+                &mut defs,
+            )?);
+        }
+        let unpack = f.result.map(|_| quote!(.map(|(value,)| value)));
+        let method = format_ident!("call_{field}");
+        calls.extend(quote! {
+            pub(super) async fn #method(
+                &self,
+                guest: &mut crate::concurrent_store::LegacyGuestScope<'_, PluginHostState>,
+                context: Option<wasmtime::component::Resource<#marker>>,
+                (#(#args,)*): (#(#params,)*),
+            ) -> wasmtime::Result<#result> {
+                match (&self.#field, context) {
+                    (Callback::Current(func), None) => guest.call(*func, (#(#args,)*)).await,
+                    (Callback::Legacy(func), Some(context)) => guest.call(*func, (#(#legacy_args,)*)).await,
+                    (_, context) => {
+                        guest.with(|mut store| {
+                            let state = store.data_mut();
+                            #release
+                            if let Some(context) = context { state.discard(context); }
+                        });
+                        Err(wasmtime::Error::msg(concat!("Context does not match callback ABI for ", #name)))
+                    }
+                } #unpack
+            }
+        });
+        let borrowed = f
+            .params
+            .iter()
+            .map(|param| {
+                let Type::Id(id) = param.ty else { return false };
+                matches!(
+                    current.types[canonical(current, id)].kind,
+                    TypeDefKind::Handle(Handle::Borrow(_))
+                )
+            })
+            .collect::<Vec<_>>();
         let mut old_borrowed = borrowed.clone();
         old_borrowed.insert(context.index, false);
         let asynchronous = f.kind.is_async();
@@ -133,17 +182,51 @@ pub(crate) fn bindings(
         return Ok(TokenStream::new());
     }
     Ok(quote! {
-        #[allow(dead_code, reason = "All declared guest exports are checked at load time, including inactive hooks")]
         #[allow(clippy::type_complexity, reason = "Typed callback signatures follow the two WIT contracts")]
         pub struct Callbacks {
             pub(super) legacy: bool,
             #fields
         }
         impl Callbacks {
+            #calls
             pub(super) fn load(store:&mut wasmtime::Store<PluginHostState>, instance:&wasmtime::component::Instance,track:&str)->wasmtime::Result<Self>{
                 let legacy=matches!(track,#(#tracks)|*);
                 Ok(Self{legacy,#load})
             }
         }
     })
+}
+
+#[test]
+fn typed_dispatch_inserts_context_and_releases_only_owned_arguments() -> Result<(), String> {
+    let mut current = Resolve::default();
+    current
+        .push_str(
+            "callback.wit",
+            r"
+        package fixture:callbacks@0.3.0;
+        interface objects { resource item; }
+        world plugin {
+            import objects;
+            use objects.{item};
+            export check: async func(watched: borrow<item>, transferred: item) -> bool;
+        }
+    ",
+        )
+        .map_err(|error| error.to_string())?;
+    let plans = BTreeMap::from([(
+        "fixture:callbacks/world:plugin/export/check".into(),
+        Context {
+            index: 1,
+            marker: "crate::host::OldContext".into(),
+        },
+    )]);
+    let code = bindings(&current, &plans, &["0.2"])?;
+    syn::parse2::<syn::File>(code.clone()).map_err(|error| error.to_string())?;
+    let rust = code.to_string();
+    assert!(rust.contains(&quote!(guest.call(*func, (arg_0, arg_1,))).to_string()));
+    assert!(rust.contains(&quote!(guest.call(*func, (arg_0, context, arg_1,))).to_string()));
+    assert!(rust.contains(&quote!(state.discard(arg_1);).to_string()));
+    assert!(!rust.contains(&quote!(state.discard(arg_0);).to_string()));
+    Ok(())
 }

@@ -1,8 +1,6 @@
-use crate::pumpkin::plugin::forms::{CustomFormElement, Form, Host, ImageType};
+use crate::pumpkin::plugin::forms::{CustomFormElement, Form, ImageType};
 use crate::state::PluginHostState;
 use pumpkin_plugin_host::bedrock_clients::{BedrockForm, ButtonImage, FormButton, FormElement};
-
-impl Host for PluginHostState {}
 
 // A failed conversion still transfers the remaining owned text handles.
 fn take_fields<T, U>(

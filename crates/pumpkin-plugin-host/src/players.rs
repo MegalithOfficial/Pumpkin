@@ -977,9 +977,9 @@ pub fn clear_effects(player: &Player) {
     player.remove_all_effects();
 }
 
-#[api(import = "player", name = "player-abilities")]
+#[api(import = "player", name = "player-abilities", structural)]
 pub type PlayerAbilities = pumpkin_core::entity::player::Abilities;
-#[api(import = "player", name = "player-skin")]
+#[api(import = "player", name = "player-skin", structural)]
 pub type PlayerSkin = Textures;
 #[api(import = "player", name = "skin-parts")]
 pub type SkinParts = u8;

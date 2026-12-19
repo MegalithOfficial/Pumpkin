@@ -4,10 +4,7 @@ use crate::state::PluginHostState;
 use crate::{
     pumpkin::{
         self,
-        plugin::{
-            player::{PlayerSkin, SkinParts},
-            uuid::Uuid,
-        },
+        plugin::{player::SkinParts, uuid::Uuid},
     },
     uuid::UuidExt,
 };
@@ -1067,55 +1064,6 @@ const fn from_wasm_bedrock_disconnect_reason(
         }
         pumpkin::plugin::player::BedrockDisconnectReason::EditorNotAllowed => {
             DisconnectReason::EditorNotAllowed
-        }
-    }
-}
-
-impl pumpkin::plugin::player::Host for PluginHostState {}
-
-impl From<pumpkin::plugin::player::PlayerAbilities>
-    for pumpkin_plugin_host::players::PlayerAbilities
-{
-    fn from(value: pumpkin::plugin::player::PlayerAbilities) -> Self {
-        Self {
-            invulnerable: value.invulnerable,
-            flying: value.flying,
-            allow_flying: value.allow_flying,
-            creative: value.creative,
-            allow_modify_world: value.allow_modify_world,
-            fly_speed: value.fly_speed,
-            walk_speed: value.walk_speed,
-        }
-    }
-}
-impl From<pumpkin_plugin_host::players::PlayerAbilities>
-    for pumpkin::plugin::player::PlayerAbilities
-{
-    fn from(value: pumpkin_plugin_host::players::PlayerAbilities) -> Self {
-        Self {
-            invulnerable: value.invulnerable,
-            flying: value.flying,
-            allow_flying: value.allow_flying,
-            creative: value.creative,
-            allow_modify_world: value.allow_modify_world,
-            fly_speed: value.fly_speed,
-            walk_speed: value.walk_speed,
-        }
-    }
-}
-impl From<PlayerSkin> for pumpkin_plugin_host::players::PlayerSkin {
-    fn from(value: PlayerSkin) -> Self {
-        Self {
-            value: value.value,
-            signature: value.signature,
-        }
-    }
-}
-impl From<pumpkin_plugin_host::players::PlayerSkin> for PlayerSkin {
-    fn from(value: pumpkin_plugin_host::players::PlayerSkin) -> Self {
-        Self {
-            value: value.value,
-            signature: value.signature,
         }
     }
 }

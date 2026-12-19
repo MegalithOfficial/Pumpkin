@@ -15,11 +15,11 @@ pub const API_SINCE: &str = "0.1.0";
 pub type Attribute = &'static pumpkin_data::attributes::Attributes;
 #[api(import = "attributes", name = "attribute-modifier")]
 pub type AttributeModifier = StackModifier;
-#[api(import = "data-components", name = "data-component")]
+#[api(import = "data-components")]
 pub type DataComponent = pumpkin_data::data_component::DataComponent;
 #[api(import = "enchantments", name = "enchantment")]
 pub type Enchantment = &'static pumpkin_data::Enchantment;
-#[api(import = "enchantments", name = "attribute-modifier-slot")]
+#[api(import = "enchantments")]
 pub type AttributeModifierSlot = pumpkin_data::enchantment::AttributeModifierSlot;
 #[api(resource = "text")]
 pub type TextComponent = pumpkin_util::text::TextComponent;
@@ -64,6 +64,8 @@ pub struct DataComponentValue {
 
 pub type SharedStack = Arc<Mutex<pumpkin_data::item_stack::ItemStack>>;
 /// Borrowed handles share the same stack. Copying an item creates a new stack.
+#[repr(transparent)]
+#[derive(ref_cast::RefCast)]
 pub struct ItemStack(pub SharedStack);
 
 /// Returns whether the item with `item-name` (e.g. `"minecraft:diamond_pickaxe"` or `"diamond_pickaxe"`) belongs to `tag` (e.g. `"#minecraft:pickaxes"` or `"c:tools"`).

@@ -21,6 +21,8 @@ use std::sync::{Arc, OnceLock};
 
 pub use registry::LocalBoxFuture;
 
+include!(concat!(env!("OUT_DIR"), "/sdk.rs"));
+
 pub mod block;
 pub mod datapack;
 pub mod enchantment;
@@ -150,20 +152,12 @@ pub use worldgen::{ChunkGenerator, GeneratorManager, register_chunk_generator};
 
 /// Advancement WIT API re-exports.
 pub mod advancement {
-    pub use crate::wit::pumpkin::plugin::advancement::{
-        AdvancementDisplay, AdvancementInfo, AdvancementProgress, FrameType, award,
-        award_criterion, completed_ids, get, is_complete, list_ids, progress, revoke,
-        revoke_criterion, selected_tab, set_selected_tab,
-    };
+    sdk_exports!(advancement);
 }
 
 /// Java dialog WIT API re-exports.
 pub mod java_dialog {
-    pub use crate::wit::pumpkin::plugin::java_dialogs::{
-        Action, ActionButton, AfterAction, CustomClickAction, Dialog, DialogBody, DialogInput,
-        DialogInputBool, DialogInputNumberRange, DialogInputSingleOption, DialogInputText,
-        DialogType, Link, LinkLabel, LinkType,
-    };
+    sdk_exports!(java_dialogs);
 }
 
 // The types most plugins name directly
@@ -304,21 +298,73 @@ pub mod runtime {
     use super::{
         Arc, Context, IpcMessage, PLUGIN, Plugin, PluginId, PluginMetadata, Result, plugin,
     };
-    use crate::{
-        Event, ai, commands, events,
-        host::{
-            command::{
-                CommandError, CommandSender, CommandSuggestions, ConsumedArgs, SuggestionRequest,
-            },
-            world::{ChunkBuffer, Entity, GenerationPhase},
-        },
-        scheduler, worldgen,
-    };
-
     pub use crate::gametest::{
         invoke_async_test, invoke_block_predicate, invoke_entity_predicate, invoke_test,
         invoke_void,
     };
+    pub use crate::{
+        ai::{
+            can_start as handle_ai_goal_can_start,
+            should_continue as handle_ai_goal_should_continue, start as handle_ai_goal_start,
+            stop as handle_ai_goal_stop, tick as handle_ai_goal_tick,
+        },
+        commands::{
+            dispatch_command as handle_command, dispatch_suggestion as handle_command_suggestion,
+        },
+        events::dispatch as handle_event,
+        scheduler::dispatch as handle_task,
+        worldgen::dispatch as handle_generate_phase,
+    };
+
+    pub struct Component<P>(std::marker::PhantomData<P>);
+
+    // Only initialization needs the concrete plugin type. The remaining exports
+    // delegate to the SDK runtime using the name and signature from the world.
+    macro_rules! dispatch {
+        (init_plugin()) => { init_plugin::<P>() };
+        ($method:ident($($arg:expr),*)) => { $method($($arg),*) };
+    }
+
+    impl<P: Plugin> crate::wit::Guest for Component<P> {
+        sdk_guest_methods!();
+    }
+
+    impl<P: Plugin> crate::wit::exports::pumpkin::plugin::metadata::Guest for Component<P> {
+        fn get_metadata() -> crate::wit::exports::pumpkin::plugin::metadata::PluginMetadata {
+            crate::runtime::metadata()
+        }
+    }
+
+    impl<P: Plugin> crate::wit::exports::pumpkin::plugin::gametest_callbacks::Guest for Component<P> {
+        fn invoke_void(callback: crate::gametest::VoidCallbackId) {
+            crate::runtime::invoke_void(&callback);
+        }
+
+        fn invoke_test(callback: crate::gametest::TestCallbackId, test: crate::gametest::Test) {
+            crate::runtime::invoke_test(&callback, test);
+        }
+
+        async fn invoke_async_test(
+            callback: crate::gametest::AsyncTestCallbackId,
+            test: crate::gametest::Test,
+        ) {
+            crate::runtime::invoke_async_test(&callback, test).await;
+        }
+
+        fn invoke_block_predicate(
+            callback: crate::gametest::BlockPredicateCallbackId,
+            permutation: crate::gametest::BlockPermutation,
+        ) -> bool {
+            crate::runtime::invoke_block_predicate(&callback, permutation)
+        }
+
+        fn invoke_entity_predicate(
+            callback: crate::gametest::EntityPredicateCallbackId,
+            entity: &crate::host::world::Entity,
+        ) -> bool {
+            crate::runtime::invoke_entity_predicate(&callback, entity)
+        }
+    }
 
     pub fn init_plugin<P: Plugin>() {
         let _ = tracing::subscriber::set_global_default(crate::logging::WitSubscriber::new());
@@ -338,63 +384,11 @@ pub mod runtime {
         plugin().on_unload(context).await
     }
 
-    pub async fn handle_event(event_id: u32, event: &Event) {
-        events::dispatch(event_id, event).await;
-    }
-
-    pub async fn handle_command(
-        command_id: u32,
-        sender: CommandSender,
-        args: ConsumedArgs,
-    ) -> Result<i32, CommandError> {
-        commands::dispatch_command(command_id, sender, args).await
-    }
-
-    pub async fn handle_command_suggestion(
-        handler_id: u32,
-        sender: CommandSender,
-        request: SuggestionRequest,
-    ) -> CommandSuggestions {
-        commands::dispatch_suggestion(handler_id, sender, request).await
-    }
-
-    pub async fn handle_task(handler_id: u32) {
-        scheduler::dispatch(handler_id).await;
-    }
-
     pub async fn handle_ipc_message(
         sender: PluginId,
         message: IpcMessage,
     ) -> Result<IpcMessage, String> {
         plugin().handle_ipc_message(sender, message).await
-    }
-
-    pub async fn handle_ai_goal_can_start(goal_id: u32, entity: Entity) -> bool {
-        ai::can_start(goal_id, entity).await
-    }
-
-    pub async fn handle_ai_goal_should_continue(goal_id: u32, entity: Entity) -> bool {
-        ai::should_continue(goal_id, entity).await
-    }
-
-    pub async fn handle_ai_goal_start(goal_id: u32, entity: Entity) {
-        ai::start(goal_id, entity).await;
-    }
-
-    pub async fn handle_ai_goal_tick(goal_id: u32, entity: Entity) {
-        ai::tick(goal_id, entity).await;
-    }
-
-    pub async fn handle_ai_goal_stop(goal_id: u32, entity: Entity) {
-        ai::stop(goal_id, entity).await;
-    }
-
-    pub async fn handle_generate_phase(
-        generator_id: u32,
-        phase: GenerationPhase,
-        chunk: ChunkBuffer,
-    ) {
-        worldgen::dispatch(generator_id, phase, chunk).await;
     }
 }
 
@@ -451,12 +445,8 @@ pub mod native_wit_rt {
 ///
 /// # Why this is a macro
 ///
-/// `init-plugin` has to construct your plugin type, and the generated `Guest` traits are
-/// implemented in the crate that exports them
-///
-/// The macro implements the three `Guest` traits of the world (the callbacks, `metadata` and the
-/// `GameTest` callbacks) on a private type and exports it, so no symbol has to be resolved at
-/// link time; each method forwards to this crate's tables and holds no logic of its own
+/// The SDK implements the guest traits once for a generic component. This macro
+/// selects the concrete plugin and exports its symbols from the final crate.
 ///
 /// ```rust,ignore
 /// register_plugin!(MyPlugin);
@@ -465,134 +455,7 @@ pub mod native_wit_rt {
 macro_rules! register_plugin {
     ($plugin_type:ty) => {
         const _: () = {
-            struct PumpkinPluginComponent;
-
-            impl $crate::wit::Guest for PumpkinPluginComponent {
-                fn init_plugin() {
-                    $crate::runtime::init_plugin::<$plugin_type>();
-                }
-
-                async fn on_load(
-                    context: $crate::host::context::Context,
-                ) -> ::core::result::Result<(), ::std::string::String> {
-                    $crate::runtime::on_load(context).await
-                }
-
-                async fn on_unload(
-                    context: $crate::host::context::Context,
-                ) -> ::core::result::Result<(), ::std::string::String> {
-                    $crate::runtime::on_unload(context).await
-                }
-
-                async fn handle_event(event_id: u32, event: &$crate::host::event::Event) {
-                    $crate::runtime::handle_event(event_id, event).await;
-                }
-
-                async fn handle_command(
-                    command_id: u32,
-                    sender: $crate::host::command::CommandSender,
-                    args: $crate::host::command::ConsumedArgs,
-                ) -> ::core::result::Result<i32, $crate::host::command::CommandError> {
-                    $crate::runtime::handle_command(command_id, sender, args).await
-                }
-
-                async fn handle_command_suggestion(
-                    handler_id: u32,
-                    sender: $crate::host::command::CommandSender,
-                    request: $crate::host::command::SuggestionRequest,
-                ) -> $crate::host::command::CommandSuggestions {
-                    $crate::runtime::handle_command_suggestion(handler_id, sender, request).await
-                }
-
-                async fn handle_task(handler_id: u32) {
-                    $crate::runtime::handle_task(handler_id).await;
-                }
-
-                async fn handle_ipc_message(
-                    sender: $crate::host::ipc::PluginId,
-                    message: $crate::host::ipc::IpcMessage,
-                ) -> ::core::result::Result<$crate::host::ipc::IpcMessage, ::std::string::String>
-                {
-                    $crate::runtime::handle_ipc_message(sender, message).await
-                }
-
-                async fn handle_ai_goal_can_start(
-                    goal_id: u32,
-                    entity: $crate::host::world::Entity,
-                ) -> bool {
-                    $crate::runtime::handle_ai_goal_can_start(goal_id, entity).await
-                }
-
-                async fn handle_ai_goal_should_continue(
-                    goal_id: u32,
-                    entity: $crate::host::world::Entity,
-                ) -> bool {
-                    $crate::runtime::handle_ai_goal_should_continue(goal_id, entity).await
-                }
-
-                async fn handle_ai_goal_start(goal_id: u32, entity: $crate::host::world::Entity) {
-                    $crate::runtime::handle_ai_goal_start(goal_id, entity).await;
-                }
-
-                async fn handle_ai_goal_tick(goal_id: u32, entity: $crate::host::world::Entity) {
-                    $crate::runtime::handle_ai_goal_tick(goal_id, entity).await;
-                }
-
-                async fn handle_ai_goal_stop(goal_id: u32, entity: $crate::host::world::Entity) {
-                    $crate::runtime::handle_ai_goal_stop(goal_id, entity).await;
-                }
-
-                async fn handle_generate_phase(
-                    generator_id: u32,
-                    phase: $crate::host::world::GenerationPhase,
-                    chunk: $crate::host::world::ChunkBuffer,
-                ) {
-                    $crate::runtime::handle_generate_phase(generator_id, phase, chunk).await;
-                }
-            }
-
-            impl $crate::wit::exports::pumpkin::plugin::metadata::Guest for PumpkinPluginComponent {
-                fn get_metadata() -> $crate::wit::exports::pumpkin::plugin::metadata::PluginMetadata
-                {
-                    $crate::runtime::metadata()
-                }
-            }
-
-            impl $crate::wit::exports::pumpkin::plugin::gametest_callbacks::Guest
-                for PumpkinPluginComponent
-            {
-                fn invoke_void(callback: $crate::gametest::VoidCallbackId) {
-                    $crate::runtime::invoke_void(&callback);
-                }
-
-                fn invoke_test(
-                    callback: $crate::gametest::TestCallbackId,
-                    test: $crate::gametest::Test,
-                ) {
-                    $crate::runtime::invoke_test(&callback, test);
-                }
-
-                async fn invoke_async_test(
-                    callback: $crate::gametest::AsyncTestCallbackId,
-                    test: $crate::gametest::Test,
-                ) {
-                    $crate::runtime::invoke_async_test(&callback, test).await;
-                }
-
-                fn invoke_block_predicate(
-                    callback: $crate::gametest::BlockPredicateCallbackId,
-                    permutation: $crate::gametest::BlockPermutation,
-                ) -> bool {
-                    $crate::runtime::invoke_block_predicate(&callback, permutation)
-                }
-
-                fn invoke_entity_predicate(
-                    callback: $crate::gametest::EntityPredicateCallbackId,
-                    entity: &$crate::host::world::Entity,
-                ) -> bool {
-                    $crate::runtime::invoke_entity_predicate(&callback, entity)
-                }
-            }
+            type PumpkinPluginComponent = $crate::runtime::Component<$plugin_type>;
 
     $crate::wit::export!(PumpkinPluginComponent with_types_in $crate::wit);
 

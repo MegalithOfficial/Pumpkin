@@ -6,7 +6,7 @@ use pumpkin_world::chunk::ChunkHeightmapType;
 pub type World = crate::worlds::World;
 #[api(import = "common", name = "block-pos")]
 pub type BlockPos = crate::world::BlockPos;
-#[api(import = "world", name = "heightmap-type")]
+#[api(import = "world", name = "heightmap-type", structural)]
 pub type HeightmapType = ChunkHeightmapType;
 
 /// Returns the sea level in world coordinates.

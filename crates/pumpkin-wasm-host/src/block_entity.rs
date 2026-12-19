@@ -1,8 +1,5 @@
 use crate::pumpkin::plugin::common::BlockPos as WitBlockPos;
-use crate::{
-    pumpkin::plugin::block_entity::{self, BlockEntityType},
-    state::{FromResource, PluginHostState},
-};
+use crate::{pumpkin::plugin::block_entity::BlockEntityType, state::PluginHostState};
 use pumpkin_core::block::entities;
 use std::sync::Arc;
 
@@ -16,21 +13,8 @@ impl From<pumpkin_util::math::position::BlockPos> for WitBlockPos {
     }
 }
 
-impl FromResource for block_entity::BlockEntity {
-    type Internal = Arc<dyn entities::BlockEntity>;
-}
-
-impl FromResource for block_entity::ContainerBlockEntity {
-    type Internal = pumpkin_plugin_host::block_entity::Container;
-}
-
-// Keep the table type and the downcast for each WIT variant together.
 macro_rules! block_entities {
     ($($module:ident::$kind:ident),+ $(,)?) => {
-        $(impl FromResource for block_entity::$kind {
-            type Internal = Arc<entities::$module::$kind>;
-        })+
-
         impl BlockEntityType {
             pub fn from_host(
                 state: &mut PluginHostState,

@@ -171,7 +171,7 @@ pub fn has_custom_data(world: &World, namespace: &str, key: &str) -> bool {
 pub type Rule = &'static pumpkin_data::game_rules::GameRule;
 #[api(import = "game-rules", name = "game-rule-value")]
 pub type RuleValue = pumpkin_data::game_rules::GameRuleValue<i64, bool>;
-#[api(import = "world", name = "world-difficulty")]
+#[api(import = "world", name = "world-difficulty", structural)]
 pub type Difficulty = pumpkin_util::Difficulty;
 #[api(import = "world", name = "world-spawn-location")]
 pub type SpawnLocation = (crate::world::BlockPos, f32, f32);

@@ -85,7 +85,8 @@ pub fn register_chunk_generator<G: ChunkGenerator>(generator: G) -> u32 {
     CHUNK_GENERATORS.register(Arc::new(generator))
 }
 
-pub(crate) async fn dispatch(generator_id: u32, phase: GenerationPhase, chunk: ChunkBuffer) {
+#[doc(hidden)]
+pub async fn dispatch(generator_id: u32, phase: GenerationPhase, chunk: ChunkBuffer) {
     // The registry lock is released before the generator runs
     if let Some(generator) = CHUNK_GENERATORS.get(generator_id) {
         generator.generate(phase, chunk).await;

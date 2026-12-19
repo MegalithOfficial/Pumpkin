@@ -9,11 +9,11 @@ pub type TextComponent = pumpkin_util::text::TextComponent;
 pub type Position = Vector3<f64>;
 #[api(import = "sounds", name = "sound")]
 pub type Sound = crate::HostResult<pumpkin_data::sound::Sound, String>;
-#[api(import = "sounds", name = "sound-category")]
+#[api(import = "sounds")]
 pub type SoundCategory = pumpkin_data::sound::SoundCategory;
 #[api(import = "particles", name = "particle")]
 pub type Particle = crate::HostResult<pumpkin_data::particle::Particle>;
-#[api(import = "world", name = "explosion-interaction")]
+#[api(import = "world", name = "explosion-interaction", structural)]
 pub type ExplosionInteraction = pumpkin_core::world::explosion::ExplosionInteraction;
 
 /// Sends a reusable text component to this world's players. Overlay targets the action bar.

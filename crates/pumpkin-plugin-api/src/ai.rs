@@ -110,7 +110,8 @@ pub fn register_ai_goal<G: AiGoal>(goal: G) -> u32 {
 }
 
 // An unknown goal id answers `false`, so that goal never runs
-pub(crate) async fn can_start(goal_id: u32, entity: Entity) -> bool {
+#[doc(hidden)]
+pub async fn can_start(goal_id: u32, entity: Entity) -> bool {
     // The registry lock is released before the goal runs
     match AI_GOALS.get(goal_id) {
         Some(goal) => goal.can_start(entity).await,
@@ -118,26 +119,30 @@ pub(crate) async fn can_start(goal_id: u32, entity: Entity) -> bool {
     }
 }
 
-pub(crate) async fn should_continue(goal_id: u32, entity: Entity) -> bool {
+#[doc(hidden)]
+pub async fn should_continue(goal_id: u32, entity: Entity) -> bool {
     match AI_GOALS.get(goal_id) {
         Some(goal) => goal.should_continue(entity).await,
         None => false,
     }
 }
 
-pub(crate) async fn start(goal_id: u32, entity: Entity) {
+#[doc(hidden)]
+pub async fn start(goal_id: u32, entity: Entity) {
     if let Some(goal) = AI_GOALS.get(goal_id) {
         goal.start(entity).await;
     }
 }
 
-pub(crate) async fn tick(goal_id: u32, entity: Entity) {
+#[doc(hidden)]
+pub async fn tick(goal_id: u32, entity: Entity) {
     if let Some(goal) = AI_GOALS.get(goal_id) {
         goal.tick(entity).await;
     }
 }
 
-pub(crate) async fn stop(goal_id: u32, entity: Entity) {
+#[doc(hidden)]
+pub async fn stop(goal_id: u32, entity: Entity) {
     if let Some(goal) = AI_GOALS.get(goal_id) {
         goal.stop(entity).await;
     }

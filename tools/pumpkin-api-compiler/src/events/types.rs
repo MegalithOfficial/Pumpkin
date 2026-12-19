@@ -1,6 +1,6 @@
 use quote::ToTokens;
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use syn::{GenericArgument, Item, PathArguments, TypeParamBound, UseTree};
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -39,13 +39,14 @@ impl Type {
 pub(crate) struct Names {
     root: String,
     imports: HashMap<String, String>,
+    ambiguous: HashSet<String>,
 }
 
 impl Names {
     pub(crate) fn new(module: &str, items: &[Item]) -> Self {
         let mut names = Self {
             root: module.split("::").next().unwrap_or(module).into(),
-            imports: HashMap::new(),
+            ..Self::default()
         };
         names.imports.insert("self".into(), module.into());
         if let Some((parent, _)) = module.rsplit_once("::") {
@@ -54,7 +55,10 @@ impl Names {
         for item in items {
             let ident = match item {
                 Item::Use(import) => {
-                    names.import("", &import.tree);
+                    let conditional = import.attrs.iter().any(|attr| {
+                        attr.path().is_ident("cfg") || attr.path().is_ident("cfg_attr")
+                    });
+                    names.import("", &import.tree, conditional);
                     continue;
                 }
                 Item::Enum(e) => &e.ident,
@@ -62,14 +66,18 @@ impl Names {
                 Item::Type(t) => &t.ident,
                 _ => continue,
             };
-            names
-                .imports
-                .insert(ident.to_string(), format!("{module}::{ident}"));
+            names.bind(ident.to_string(), format!("{module}::{ident}"), false);
         }
         names
     }
 
-    fn import(&mut self, prefix: &str, tree: &UseTree) {
+    fn bind(&mut self, name: String, path: String, conditional: bool) {
+        if self.imports.insert(name.clone(), path).is_some() || conditional {
+            self.ambiguous.insert(name);
+        }
+    }
+
+    fn import(&mut self, prefix: &str, tree: &UseTree, conditional: bool) {
         match tree {
             UseTree::Path(p) => {
                 let name = p.ident.to_string();
@@ -78,30 +86,39 @@ impl Names {
                     (true, "super" | "self") => self.imports.get(&name).unwrap_or(&name),
                     _ => &name,
                 };
-                self.import(&format!("{prefix}{root}::"), &p.tree);
+                self.import(&format!("{prefix}{root}::"), &p.tree, conditional);
             }
             UseTree::Group(g) => {
                 for child in &g.items {
-                    self.import(prefix, child);
+                    self.import(prefix, child, conditional);
                 }
             }
             UseTree::Name(n) if n.ident == "self" => {
                 let module = prefix.trim_end_matches("::");
                 if let Some(name) = module.rsplit("::").next() {
-                    self.imports.insert(name.into(), module.into());
+                    self.bind(name.into(), module.into(), conditional);
                 }
             }
             UseTree::Name(n) => {
-                self.imports
-                    .insert(n.ident.to_string(), format!("{prefix}{}", n.ident));
+                self.bind(
+                    n.ident.to_string(),
+                    format!("{prefix}{}", n.ident),
+                    conditional,
+                );
             }
             UseTree::Rename(r) if r.ident == "self" => {
-                self.imports
-                    .insert(r.rename.to_string(), prefix.trim_end_matches("::").into());
+                self.bind(
+                    r.rename.to_string(),
+                    prefix.trim_end_matches("::").into(),
+                    conditional,
+                );
             }
             UseTree::Rename(r) => {
-                self.imports
-                    .insert(r.rename.to_string(), format!("{prefix}{}", r.ident));
+                self.bind(
+                    r.rename.to_string(),
+                    format!("{prefix}{}", r.ident),
+                    conditional,
+                );
             }
             UseTree::Glob(_) => {}
         }
@@ -122,6 +139,9 @@ impl Names {
         let mut name = match first.as_str() {
             "crate" => self.root.clone(),
             _ if path.leading_colon.is_some() => first,
+            _ if self.ambiguous.contains(&first) => {
+                return Err(format!("conditional or ambiguous Rust name {first}"));
+            }
             _ => self.imports.get(&first).cloned().unwrap_or(first),
         };
         for segment in segments {

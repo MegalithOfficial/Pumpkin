@@ -14,6 +14,7 @@ pumpkin-api-compiler.workspace = true
 
 [dependencies]
 pumpkin-core.workspace = true
+ref-cast.workspace = true
 pumpkin-gametest.workspace = true
 pumpkin-native-wit.workspace = true
 pumpkin-plugin-host.workspace = true

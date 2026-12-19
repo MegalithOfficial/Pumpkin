@@ -198,24 +198,7 @@ fn method(
 }
 pub(super) fn wire_type(resolve: &Resolve, ty: Type) -> Result<TokenStream, String> {
     let Type::Id(id) = ty else {
-        let rust = match ty {
-            Type::String => "String",
-            Type::Bool => "bool",
-            Type::Char => "char",
-            Type::U8 => "u8",
-            Type::U16 => "u16",
-            Type::U32 => "u32",
-            Type::U64 => "u64",
-            Type::S8 => "i8",
-            Type::S16 => "i16",
-            Type::S32 => "i32",
-            Type::S64 => "i64",
-            Type::F32 => "f32",
-            Type::F64 => "f64",
-            _ => return Err(format!("unsupported historical type {ty:?}")),
-        };
-        let ident = format_ident!("{rust}");
-        return Ok(quote!(#ident));
+        return crate::rust_primitive(ty);
     };
     let def = &resolve.types[canonical(resolve, id)];
     if let (TypeOwner::Interface(owner), Some(name)) = (def.owner, &def.name) {

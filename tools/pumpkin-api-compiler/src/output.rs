@@ -219,7 +219,7 @@ fn host_glue(
     modules: &[api::Interface],
     package: &wit_parser::Resolve,
 ) -> Result<proc_macro2::TokenStream> {
-    let mut glue = operations::opaque_handles(modules, package);
+    let mut glue = operations::opaque_handles(modules, package)?;
     for module in modules {
         glue.extend(operations::imported_enums(module, package)?);
         glue.extend(operations::host(module)?);
@@ -289,6 +289,8 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
         outputs.push(out.join("api_host.rs"));
         outputs.push(out.join("runtime_tracks.rs"));
         outputs.push(out.join("legacy_managers.rs"));
+    } else {
+        outputs.push(out.join("sdk.rs"));
     }
     outputs.extend(files.keys().map(|p| dir.join(p)));
     for path in &outputs {
@@ -312,6 +314,12 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
     files.extend(api_files(&modules, &files)?);
     let package = resolve_package(&files)?;
     let glue = host.then(|| host_glue(&modules, &package)).transpose()?;
+    if !host {
+        write_changed(
+            &out.join("sdk.rs"),
+            crate::sdk::generate(&package)?.to_string().as_bytes(),
+        )?;
+    }
     let registrations = events::bindings::generate(target, &resolved, &package)?;
     fs::create_dir_all(&dir)?;
     for (name, contents) in &files {

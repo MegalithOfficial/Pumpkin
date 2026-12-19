@@ -118,7 +118,8 @@ impl<H: CommandSuggestionHandler> ErasedSuggestionHandler for H {
 
 // A command id with no handler is a plugin bug, but trapping would take the whole plugin down, so
 // the sender gets a failure message instead
-pub(crate) async fn dispatch_command(
+#[doc(hidden)]
+pub async fn dispatch_command(
     command_id: u32,
     sender: CommandSender,
     args: ConsumedArgs,
@@ -133,7 +134,8 @@ pub(crate) async fn dispatch_command(
 }
 
 // An unknown suggestion id answers with an empty list for the same reason
-pub(crate) async fn dispatch_suggestion(
+#[doc(hidden)]
+pub async fn dispatch_suggestion(
     handler_id: u32,
     sender: CommandSender,
     request: SuggestionRequest,

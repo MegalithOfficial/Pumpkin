@@ -63,7 +63,8 @@ impl TaskIds {
 
 static TASK_IDS: Mutex<TaskIds> = Mutex::new(TaskIds::new());
 
-pub(crate) async fn dispatch(handler_id: u32) {
+#[doc(hidden)]
+pub async fn dispatch(handler_id: u32) {
     let Some(handler) = TASK_HANDLERS.get(handler_id) else {
         return;
     };

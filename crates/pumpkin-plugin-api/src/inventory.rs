@@ -29,4 +29,4 @@
 //! }
 //! ```
 
-pub use crate::wit::pumpkin::plugin::inventory::{Inventory, PlayerInventory};
+sdk_exports!(inventory);

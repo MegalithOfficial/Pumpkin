@@ -10,7 +10,7 @@ use std::sync::Arc;
 pub type World = crate::worlds::World;
 #[api(import = "server", name = "dimension")]
 pub type Dimension = crate::worlds::Dimension;
-#[api(import = "world", name = "generator-phases")]
+#[api(import = "world", name = "generator-phases", structural)]
 pub type GeneratorPhases = pumpkin_world::generation::generator::GeneratorPhases;
 #[api(import = "world", name = "overlay-phases")]
 pub type OverlayPhases = pumpkin_world::generation::generator::OverlayPhases;

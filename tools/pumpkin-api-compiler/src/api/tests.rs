@@ -440,6 +440,8 @@ fn synchronous_transfers_reject_ambiguous_cleanup_and_error_policies() {
 #[test]
 fn mapped_resource_aliases_keep_distinct_receivers() {
     let source = r#"
+        #[repr(transparent)]
+        #[derive(ref_cast::RefCast)]
         pub struct View<T>(pub T);
         pub type Left = View<u32>;
         pub type Right = View<String>;
@@ -452,6 +454,11 @@ fn mapped_resource_aliases_keep_distinct_receivers() {
     let (resolve, id, host) = render(&api);
     assert!(host.contains("views :: View (receiver)"));
     assert!(host.contains("views :: Left :: value"));
+    for alias in ["Left", "Right"] {
+        assert!(host.contains(&format!(
+            "views :: {alias} as ref_cast :: RefCast > :: From"
+        )));
+    }
     let interface = &resolve.interfaces[id];
     for name in ["left", "right"] {
         let method = &interface.functions[&format!("[method]{name}.value")];
@@ -462,4 +469,160 @@ fn mapped_resource_aliases_keep_distinct_receivers() {
     for invalid in ["type Left", "pub type Left<T>"] {
         assert!(discover("views", &source.replace("pub type Left", invalid)).is_err());
     }
+}
+
+#[test]
+fn opaque_resource_uses_one_backing_alias_regardless_of_import_order() {
+    let mut resolve = Resolve::default();
+    resolve
+        .push_str(
+            "fixture.wit",
+            "package test:fixture;
+        interface storage { resource file; }
+        world plugin { import storage; }",
+        )
+        .unwrap();
+    let source = r#"
+        #[api(resource = "storage")] pub type File = std::sync::Arc<FileData>;
+        #[api] pub fn size(file: &File) -> u64 { 1 }
+    "#;
+    let mut services = [
+        discover("writes", source).unwrap(),
+        discover("reads", source).unwrap(),
+    ];
+    let render = |apis: &[Interface]| {
+        operations::opaque_handles(apis, &resolve)
+            .unwrap()
+            .to_string()
+    };
+    let output = render(&services);
+    services.reverse();
+    assert_eq!(output, render(&services));
+    assert_eq!(output.matches("impl FromResource").count(), 1);
+    assert!(output.contains("pumpkin_plugin_host :: reads :: File"));
+}
+
+#[test]
+fn workspace_values_round_trip_through_a_reexport() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let api = dir.path().join("host/src");
+    let model = dir.path().join("model/src");
+    fs::create_dir_all(&api)?;
+    fs::create_dir_all(&model)?;
+    fs::write(
+        dir.path().join("Cargo.toml"),
+        "[workspace.dependencies]\nexample-model={path='model'}",
+    )?;
+    fs::write(api.join("lib.rs"), "pub mod history;")?;
+    fs::write(
+        api.join("history.rs"),
+        r#"
+        use example_model::History as Input;
+        #[api] pub fn echo(value: Input) -> example_model::model::History { value }
+    "#,
+    )?;
+    fs::write(
+        model.join("lib.rs"),
+        "pub mod model; pub use model::History;",
+    )?;
+    let values = r#"
+        pub type Entries = Vec<Option<Entry>>;
+        pub enum Mode { Full, Brief }
+        pub enum Entry { Snapshot(Mode), Message(String), Deleted }
+        pub struct History { pub entries: Entries }
+        pub struct Internal { pub ignored: usize }
+    "#;
+    fs::write(model.join("model.rs"), values)?;
+    let interfaces = collect(&api)?;
+    let history = &interfaces[0];
+    let _ = render(history);
+    let wit = operations::wit(history);
+    assert!(wit.contains("entries: list<option<entry>>"));
+    assert!(!wit.contains("internal"));
+    let conversions = operations::value_conversions(history)?;
+    let program = format!(
+        r#"
+        extern crate self as example_model;
+        pub mod model {{ {values} }}
+        pub use model::History;
+        mod pumpkin {{ pub mod plugin {{ pub mod history {{
+            pub enum Mode {{ Full, Brief }}
+            pub enum Entry {{ Snapshot(Mode), Message(String), Deleted }}
+            pub struct History {{ pub entries: Vec<Option<Entry>> }}
+        }} }} }}
+        {conversions}
+        fn main() {{
+            use model::{{Entry,Mode}};
+            let input=History{{entries:vec![None,Some(Entry::Snapshot(Mode::Brief)),Some(Entry::Message("hello".into())),Some(Entry::Deleted)]}};
+            let wire:pumpkin::plugin::history::History=input.into();
+            let output:History=wire.into();
+            assert!(matches!(output.entries.as_slice(),[None,Some(Entry::Snapshot(Mode::Brief)),Some(Entry::Message(s)),Some(Entry::Deleted)] if s=="hello"));
+        }}
+    "#
+    );
+    let source = dir.path().join("probe.rs");
+    let bin = dir.path().join("probe");
+    fs::write(&source, program)?;
+    assert!(
+        std::process::Command::new("rustc")
+            .arg("--edition=2024")
+            .arg(&source)
+            .arg("-o")
+            .arg(&bin)
+            .status()?
+            .success()
+    );
+    assert!(std::process::Command::new(bin).status()?.success());
+    fs::write(
+        model.join("model.rs"),
+        "pub struct History { pub nested: Vec<History> }",
+    )?;
+    assert!(collect(&api).unwrap_err().contains("recursive WIT value"));
+    fs::write(
+        model.join("lib.rs"),
+        "pub mod model; #[cfg(feature = \"foo\")] pub use model::History;",
+    )?;
+    assert!(
+        collect(&api)
+            .unwrap_err()
+            .contains("conditional or ambiguous Rust name History")
+    );
+    Ok(())
+}
+
+#[test]
+fn structural_imports_check_field_order_before_emitting_glue()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let api = dir.path();
+    fs::write(api.join("lib.rs"), "pub mod history; pub mod values;")?;
+    fs::write(
+        api.join("values.rs"),
+        "pub struct Bounds { pub low: u32, pub high: u32 }",
+    )?;
+    fs::write(
+        api.join("history.rs"),
+        r#"
+        #[api(import = "limits", name = "bounds", structural)]
+        pub type Range = crate::values::Bounds;
+        #[api] pub fn echo(value: Range) -> Range { value }
+    "#,
+    )?;
+    let interfaces = collect(api)?;
+    for (fields, valid) in [
+        ("low: u32, high: u32", true),
+        ("high: u32, low: u32", false),
+        ("low: u64, high: u32", false),
+    ] {
+        let mut package = Resolve::default();
+        package.push_str(
+            "limits.wit",
+            &format!("package test:fixture; interface limits {{ record bounds {{ {fields} }} }}"),
+        )?;
+        assert_eq!(
+            operations::imported_enums(&interfaces[0], &package).is_ok(),
+            valid
+        );
+    }
+    Ok(())
 }

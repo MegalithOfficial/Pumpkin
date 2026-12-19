@@ -32,8 +32,6 @@ pub mod world;
 
 pub use cleanup::*;
 
-impl pumpkin::plugin::event::Host for PluginHostState {}
-
 fn map_event_resources<I: Iterator, T: CleanupEvent>(
     state: &mut PluginHostState,
     values: I,

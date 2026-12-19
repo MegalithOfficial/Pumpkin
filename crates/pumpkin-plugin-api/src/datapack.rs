@@ -11,7 +11,4 @@
 //! }
 //! ```
 
-pub use crate::wit::pumpkin::plugin::datapack::{
-    DatapackInfo, EnablePosition, disable_pack, enable_pack, execute_function, get_pack,
-    is_enabled, list_all_packs, list_available_packs, list_enabled_packs, reload,
-};
+sdk_exports!(datapack);

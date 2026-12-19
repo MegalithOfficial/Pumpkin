@@ -11,7 +11,7 @@ pub type LivingEntity = Entity;
 pub type Mob = Entity;
 #[api(resource = "text")]
 pub type TextComponent = pumpkin_util::text::TextComponent;
-#[api(import = "common", name = "entity-pose")]
+#[api(import = "common")]
 pub type EntityPose = pumpkin_data::entity::EntityPose;
 #[api(import = "world", name = "bounding-box")]
 pub type Bounds = BoundingBox;

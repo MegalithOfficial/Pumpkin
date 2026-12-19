@@ -1,9 +1,6 @@
 //! Display resources and transformation builders.
 
-pub use crate::wit::pumpkin::plugin::display::{
-    BillboardMode, BlockDisplayEntity, DisplayEntity, DisplayTransformation, InteractionEntity,
-    ItemDisplayEntity, ItemDisplayMode, Quaternionf, TextAlignment, TextDisplayEntity, Vector3f,
-};
+sdk_exports!(display);
 
 pub use crate::ext::display::{DisplayEntityExt, EntityDisplayExt, TextDisplayEntityExt};
 

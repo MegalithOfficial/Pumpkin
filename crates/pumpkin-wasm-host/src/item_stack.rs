@@ -3,25 +3,10 @@ use crate::pumpkin::plugin::attributes::{
     Attribute as WitAttribute, AttributeModifier as WitAttributeModifier,
     ModifierOperation as WitModifierOperation,
 };
-use crate::pumpkin::plugin::data_components::DataComponent as WitDataComponent;
-use crate::pumpkin::plugin::enchantments::AttributeModifierSlot as WitSlot;
 use crate::pumpkin::plugin::enchantments::Enchantment as WitEnchantment;
-use pumpkin_data::{
-    Enchantment, attributes::Attributes, data_component::DataComponent,
-    data_component_impl::combat::Operation, enchantment::AttributeModifierSlot,
-};
+use pumpkin_data::{Enchantment, attributes::Attributes, data_component_impl::combat::Operation};
 use pumpkin_nbt::tag::NbtTag;
 use pumpkin_plugin_host::item_stack::StackModifier;
-
-pub(crate) fn to_wit_data_component(id: DataComponent) -> WitDataComponent {
-    // SAFETY: WIT enum is generated in the same order as the internal enum
-    unsafe { std::mem::transmute(id as u8) }
-}
-
-pub(crate) fn from_wit_data_component(id: WitDataComponent) -> DataComponent {
-    // SAFETY: WIT enum is generated in the same order as the internal enum
-    unsafe { std::mem::transmute(id as u8) }
-}
 
 pub(crate) fn to_wit_enchantment(id: &Enchantment) -> WitEnchantment {
     // SAFETY: WIT enum is generated in the same order as the internal enum
@@ -88,17 +73,6 @@ impl From<StackModifier> for WitAttributeModifier {
     }
 }
 
-impl From<WitDataComponent> for DataComponent {
-    fn from(value: WitDataComponent) -> Self {
-        from_wit_data_component(value)
-    }
-}
-impl From<DataComponent> for WitDataComponent {
-    fn from(value: DataComponent) -> Self {
-        to_wit_data_component(value)
-    }
-}
-
 impl From<WitEnchantment> for &'static Enchantment {
     fn from(value: WitEnchantment) -> Self {
         from_wit_enchantment(value)
@@ -118,17 +92,6 @@ impl From<WitAttribute> for &'static Attributes {
 impl From<&'static Attributes> for WitAttribute {
     fn from(value: &'static Attributes) -> Self {
         to_wit_attribute(value)
-    }
-}
-
-impl From<WitSlot> for AttributeModifierSlot {
-    fn from(value: WitSlot) -> Self {
-        super::enchantment::to_data_slot(value)
-    }
-}
-impl From<AttributeModifierSlot> for WitSlot {
-    fn from(value: AttributeModifierSlot) -> Self {
-        super::enchantment::to_wit_slot(&value)
     }
 }
 

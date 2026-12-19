@@ -4,7 +4,6 @@ use pumpkin_data::BlockDirection as InternalBlockDirection;
 use pumpkin_data::block_properties::NoteblockInstrument as InternalNoteblockInstrument;
 use pumpkin_data::block_state::PistonBehavior;
 use pumpkin_util::math::position::BlockPos;
-use pumpkin_world::chunk::ChunkHeightmapType;
 use pumpkin_world::world::BlockFlags;
 use std::sync::{Arc, Mutex as StdMutex};
 
@@ -18,10 +17,9 @@ use crate::pumpkin::plugin::world::{
     BoundingBox as WitBoundingBox, Flammable as WitFlammable,
     NoteblockInstrument as WitNoteblockInstrument, PistonBehavior as WitPistonBehavior,
     RayTraceBlockResult as WitRayTraceBlockResult, RayTraceEntityResult as WitRayTraceEntityResult,
-    WorldDifficulty, WorldSpawnLocation as WitWorldSpawnLocation,
+    WorldSpawnLocation as WitWorldSpawnLocation,
 };
 use crate::state::PluginHostState;
-use pumpkin_core::world::explosion::ExplosionInteraction;
 use pumpkin_data::game_rules::{GameRule, GameRuleValue};
 use pumpkin_plugin_host::world::{BiomeId, ChunkBuffer, ChunkPhase};
 
@@ -64,28 +62,6 @@ impl From<pumpkin_plugin_host::worlds::SpawnLocation> for WitWorldSpawnLocation 
             pos: pos.into(),
             yaw,
             pitch,
-        }
-    }
-}
-
-impl From<WorldDifficulty> for pumpkin_util::Difficulty {
-    fn from(value: WorldDifficulty) -> Self {
-        match value {
-            WorldDifficulty::Peaceful => Self::Peaceful,
-            WorldDifficulty::Easy => Self::Easy,
-            WorldDifficulty::Normal => Self::Normal,
-            WorldDifficulty::Hard => Self::Hard,
-        }
-    }
-}
-
-impl From<pumpkin_util::Difficulty> for WorldDifficulty {
-    fn from(value: pumpkin_util::Difficulty) -> Self {
-        match value {
-            pumpkin_util::Difficulty::Peaceful => Self::Peaceful,
-            pumpkin_util::Difficulty::Easy => Self::Easy,
-            pumpkin_util::Difficulty::Normal => Self::Normal,
-            pumpkin_util::Difficulty::Hard => Self::Hard,
         }
     }
 }
@@ -273,9 +249,6 @@ impl From<pumpkin_plugin_host::blocks::BlockStateInfo> for WitBlockStateInfo {
     }
 }
 
-impl pumpkin::plugin::particles::Host for PluginHostState {}
-impl pumpkin::plugin::sounds::Host for PluginHostState {}
-
 impl pumpkin_plugin_host::world_generation::GeneratorBackend for crate::plugin::WasmPlugin {
     fn callback(
         self: Arc<Self>,
@@ -320,17 +293,6 @@ impl From<pumpkin::plugin::entity_types::EntityType>
     }
 }
 
-impl From<pumpkin::plugin::world::HeightmapType> for ChunkHeightmapType {
-    fn from(value: pumpkin::plugin::world::HeightmapType) -> Self {
-        use pumpkin::plugin::world::HeightmapType;
-        match value {
-            HeightmapType::WorldSurface => Self::WorldSurface,
-            HeightmapType::MotionBlocking => Self::MotionBlocking,
-            HeightmapType::MotionBlockingNoLeaves => Self::MotionBlockingNoLeaves,
-        }
-    }
-}
-
 impl From<pumpkin_plugin_host::terrain::StateAt> for WitBlockState {
     fn from(value: pumpkin_plugin_host::terrain::StateAt) -> Self {
         to_wit_block_state(value.0, Some(&value.1))
@@ -343,28 +305,9 @@ impl From<pumpkin::plugin::sounds::Sound> for pumpkin_plugin_host::world_effects
     }
 }
 
-impl From<pumpkin::plugin::sounds::SoundCategory> for pumpkin_data::sound::SoundCategory {
-    fn from(value: pumpkin::plugin::sounds::SoundCategory) -> Self {
-        from_wit_sound_category(value)
-    }
-}
-
 impl From<pumpkin::plugin::particles::Particle> for pumpkin_plugin_host::world_effects::Particle {
     fn from(value: pumpkin::plugin::particles::Particle) -> Self {
         pumpkin_data::particle::Particle::from_id(value as u16).ok_or("Invalid particle ID")
-    }
-}
-
-impl From<pumpkin::plugin::world::ExplosionInteraction> for ExplosionInteraction {
-    fn from(value: pumpkin::plugin::world::ExplosionInteraction) -> Self {
-        use pumpkin::plugin::world::ExplosionInteraction as Interaction;
-        match value {
-            Interaction::None => Self::None,
-            Interaction::Block => Self::Block,
-            Interaction::Mob => Self::Mob,
-            Interaction::Tnt => Self::Tnt,
-            Interaction::Trigger => Self::Trigger,
-        }
     }
 }
 
@@ -561,64 +504,6 @@ pub(crate) fn from_wit_sound(
         .get(index)
         .copied()
         .ok_or_else(|| wasmtime::Error::msg(format!("Invalid sound index: {index}")))
-}
-
-#[must_use]
-pub const fn from_wit_sound_category(
-    category: pumpkin::plugin::sounds::SoundCategory,
-) -> pumpkin_data::sound::SoundCategory {
-    match category {
-        pumpkin::plugin::sounds::SoundCategory::Master => {
-            pumpkin_data::sound::SoundCategory::Master
-        }
-        pumpkin::plugin::sounds::SoundCategory::Music => pumpkin_data::sound::SoundCategory::Music,
-        pumpkin::plugin::sounds::SoundCategory::Records => {
-            pumpkin_data::sound::SoundCategory::Records
-        }
-        pumpkin::plugin::sounds::SoundCategory::Weather => {
-            pumpkin_data::sound::SoundCategory::Weather
-        }
-        pumpkin::plugin::sounds::SoundCategory::Blocks => {
-            pumpkin_data::sound::SoundCategory::Blocks
-        }
-        pumpkin::plugin::sounds::SoundCategory::Hostile => {
-            pumpkin_data::sound::SoundCategory::Hostile
-        }
-        pumpkin::plugin::sounds::SoundCategory::Neutral => {
-            pumpkin_data::sound::SoundCategory::Neutral
-        }
-        pumpkin::plugin::sounds::SoundCategory::Players => {
-            pumpkin_data::sound::SoundCategory::Players
-        }
-        pumpkin::plugin::sounds::SoundCategory::Ambient => {
-            pumpkin_data::sound::SoundCategory::Ambient
-        }
-        pumpkin::plugin::sounds::SoundCategory::Voice => pumpkin_data::sound::SoundCategory::Voice,
-        pumpkin::plugin::sounds::SoundCategory::Ui => pumpkin_data::sound::SoundCategory::Ui,
-    }
-}
-
-impl From<pumpkin::plugin::world::GeneratorPhases>
-    for pumpkin_world::generation::generator::GeneratorPhases
-{
-    fn from(phases: pumpkin::plugin::world::GeneratorPhases) -> Self {
-        use pumpkin::plugin::world::PhaseMode as WitPhaseMode;
-        use pumpkin_world::generation::generator::PhaseMode;
-
-        let convert_mode = |mode: WitPhaseMode| match mode {
-            WitPhaseMode::Vanilla => PhaseMode::Vanilla,
-            WitPhaseMode::Custom => PhaseMode::Custom,
-            WitPhaseMode::Skip => PhaseMode::Skip,
-        };
-        Self {
-            biomes: convert_mode(phases.biomes),
-            noise: convert_mode(phases.noise),
-            surface: convert_mode(phases.surface),
-            carvers: convert_mode(phases.carvers),
-            features: convert_mode(phases.features),
-            vanilla_structures: phases.vanilla_structures,
-        }
-    }
 }
 
 impl From<pumpkin::plugin::world::OverlayPhases>

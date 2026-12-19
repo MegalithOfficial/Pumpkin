@@ -98,6 +98,8 @@ impl Drop for SharedBar {
     }
 }
 
+#[repr(transparent)]
+#[derive(ref_cast::RefCast)]
 pub struct BossBar(pub Arc<SharedBar>);
 
 #[api(resource = "boss-bar", mapped)]

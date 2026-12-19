@@ -1,7 +1,4 @@
-use crate::pumpkin::{self, plugin::server::Dimension};
-use crate::state::PluginHostState;
-
-impl pumpkin::plugin::server::Host for PluginHostState {}
+use crate::pumpkin::plugin::server::Dimension;
 
 /// Resource identity used only by plugins with the original server handle ABI.
 pub struct Server;

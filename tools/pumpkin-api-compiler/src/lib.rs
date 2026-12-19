@@ -5,6 +5,7 @@ pub mod coverage;
 pub mod events;
 mod operations;
 mod output;
+mod sdk;
 pub mod versions;
 pub use output::{BindingTarget, prepare_bindings};
 
@@ -60,6 +61,31 @@ fn primitive(path: &str) -> Option<wit_encoder::Type> {
         "f64" => Wit::F64,
         _ => return None,
     })
+}
+
+/// Scalar types have the same Rust representation in guest and host signatures.
+fn rust_primitive(ty: wit_parser::Type) -> Result<proc_macro2::TokenStream, String> {
+    use quote::{format_ident, quote};
+    use wit_parser::Type;
+
+    let rust = match ty {
+        Type::String => "String",
+        Type::Bool => "bool",
+        Type::Char => "char",
+        Type::U8 => "u8",
+        Type::U16 => "u16",
+        Type::U32 => "u32",
+        Type::U64 => "u64",
+        Type::S8 => "i8",
+        Type::S16 => "i16",
+        Type::S32 => "i32",
+        Type::S64 => "i64",
+        Type::F32 => "f32",
+        Type::F64 => "f64",
+        _ => return Err(format!("unsupported WIT primitive {ty:?}")),
+    };
+    let ident = format_ident!("{rust}");
+    Ok(quote!(#ident))
 }
 
 const MARKER: &str = "    // Generated declarations\n";

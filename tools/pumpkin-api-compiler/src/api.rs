@@ -1,10 +1,13 @@
 //! Opt-in Rust operations. Rust execution and the exposed WIT call kind are separate.
+mod sources;
 use crate::{
     events::{Type, types::Names},
     extract_doc_comments,
 };
 use heck::{ToKebabCase, ToSnakeCase, ToUpperCamelCase};
 use serde::Serialize;
+use sources::Sources;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::{fs, path::Path};
 use syn::{Attribute, FnArg, ImplItem, Item, Pat, ReturnType, Signature, Visibility};
@@ -17,6 +20,7 @@ fn valid_identifier(name: &str) -> bool {
 
 #[derive(Default)]
 struct Attr {
+    structural: bool,
     mapped: bool,
     import: Option<String>,
     resource: Option<String>,
@@ -65,6 +69,7 @@ fn attr(attrs: &[Attribute], names: &Names) -> Result<Option<Attr>, String> {
                         opts.resource = Some(value)
                     }
                 }
+                "structural" => opts.structural = true,
                 "mapped" => opts.mapped = true,
                 "skip" => opts.skip = true,
                 "guest_allocation_error" => opts.guest_allocation_error = true,
@@ -76,9 +81,13 @@ fn attr(attrs: &[Attribute], names: &Names) -> Result<Option<Attr>, String> {
             Ok(())
         })
         .map_err(|e| e.to_string())?;
-        let mapping = seen.len() == 2
-            && ((opts.mapped && (opts.resource.is_some() || opts.import.is_some()))
-                || (opts.import.is_some() && opts.name.is_some()));
+        if opts.structural && (opts.import.is_none() || opts.name.is_none() || seen.len() != 3) {
+            return Err("structural requires a named WIT import".into());
+        }
+        let mapping = opts.structural
+            || seen.len() == 2
+                && ((opts.mapped && (opts.resource.is_some() || opts.import.is_some()))
+                    || (opts.import.is_some() && opts.name.is_some()));
         if ((opts.skip || opts.mapped || opts.import.is_some()) && seen.len() != 1 && !mapping)
             || (opts.constructor && (opts.static_method || opts.name.is_some()))
         {
@@ -167,6 +176,7 @@ pub struct Field {
 
 #[derive(Debug, Serialize)]
 pub struct Definition {
+    pub rust: Option<String>,
     pub name: String,
     pub docs: Option<String>,
     pub variant: bool,
@@ -175,6 +185,7 @@ pub struct Definition {
 
 #[derive(Debug, Serialize)]
 pub struct Interface {
+    pub structural: Vec<(String, Definition)>,
     pub external_wit: bool,
     pub aliases: Vec<Field>,
     pub mapped_imports: BTreeSet<(String, String)>,
@@ -211,6 +222,7 @@ pub fn collect(root: &Path) -> Result<Vec<Interface>, String> {
     let read =
         |path: &Path| fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()));
     let file = syn::parse_file(&read(&root.join("lib.rs"))?).map_err(|e| e.to_string())?;
+    let sources = RefCell::new(Sources::new(root)?);
     let mut interfaces = Vec::new();
     let mut seen = BTreeSet::new();
     let names = Names::new("pumpkin_plugin_host", &file.items);
@@ -227,11 +239,12 @@ pub fn collect(root: &Path) -> Result<Vec<Interface>, String> {
         }
         let path = root.join(format!("{name}.rs"));
         let interface = if let Some((_, items)) = module.content {
-            analyze(&name, &items)
+            analyze(&name, &items, Some(&sources))
         } else {
             let dir = root.join(&name).join("mod.rs");
             let path = if path.is_file() { path } else { dir };
-            discover(&name, &read(&path)?)
+            let file = syn::parse_file(&read(&path)?).map_err(|e| e.to_string())?;
+            analyze(&name, &file.items, Some(&sources))
         }
         .map_err(|e| format!("{}: {e}", name))?;
         if interface.operations.is_empty()
@@ -280,15 +293,23 @@ pub fn collect(root: &Path) -> Result<Vec<Interface>, String> {
             }
         }
     }
+    if std::env::var_os("OUT_DIR").is_some() {
+        for path in sources.into_inner().files {
+            println!("cargo::rerun-if-changed={}", path.display());
+        }
+    }
     Ok(interfaces)
 }
 
 pub fn discover(name: &str, src: &str) -> Result<Interface, String> {
     let file = syn::parse_file(src).map_err(|e| e.to_string())?;
-    analyze(name, &file.items)
+    analyze(name, &file.items, None)
 }
 
 struct Resolver<'a> {
+    sources: Option<&'a RefCell<Sources>>,
+    reached: RefCell<BTreeMap<String, Definition>>,
+    visiting: RefCell<BTreeSet<String>>,
     names: Names,
     module: &'a str,
     values: BTreeMap<String, String>,
@@ -413,6 +434,100 @@ impl Value {
 }
 
 impl Resolver<'_> {
+    fn definition(&self, item: &Item, names: &Names) -> Result<Definition, String> {
+        match item {
+            Item::Struct(s) => {
+                let mut fields = Vec::new();
+                for field in &s.fields {
+                    unconditional(&field.attrs)?;
+                    let Some(id) = &field.ident else {
+                        return Err("expected a named field".into());
+                    };
+                    if !valid_identifier(&id.to_string()) {
+                        return Err(format!("{}.{id}: unsupported API field name", s.ident));
+                    }
+                    if !matches!(field.vis, Visibility::Public(_)) {
+                        return Err(format!("{}.{id}: private API field", s.ident));
+                    }
+                    fields.push(Field {
+                        name: id.to_string(),
+                        docs: extract_doc_comments(&field.attrs),
+                        ty: self.value(&names.lower(&field.ty)?, None)?,
+                    });
+                }
+                Ok(Definition {
+                    rust: None,
+                    name: s.ident.to_string(),
+                    docs: extract_doc_comments(&s.attrs),
+                    variant: false,
+                    fields,
+                })
+            }
+            Item::Enum(e) => {
+                let mut fields = Vec::new();
+                for case in &e.variants {
+                    unconditional(&case.attrs)?;
+                    let payload = match &case.fields {
+                        syn::Fields::Unit => Value::Unit,
+                        syn::Fields::Unnamed(f) if f.unnamed.len() == 1 => {
+                            let field = &f.unnamed[0];
+                            unconditional(&field.attrs)?;
+                            let value = self.value(&names.lower(&field.ty)?, None)?;
+                            if value == Value::Unit {
+                                return Err(format!(
+                                    "{}: use a unit variant without a payload",
+                                    case.ident
+                                ));
+                            }
+                            value
+                        }
+                        _ => {
+                            return Err(format!(
+                                "{}: expected unit or single-value variant",
+                                case.ident
+                            ));
+                        }
+                    };
+                    fields.push(Field {
+                        name: case.ident.to_string(),
+                        docs: extract_doc_comments(&case.attrs),
+                        ty: payload,
+                    });
+                }
+                Ok(Definition {
+                    rust: None,
+                    name: e.ident.to_string(),
+                    docs: extract_doc_comments(&e.attrs),
+                    variant: true,
+                    fields,
+                })
+            }
+            _ => Err("expected a record, enum or variant".into()),
+        }
+    }
+
+    fn reachable(&self, path: &str) -> Result<Value, String> {
+        let sources = self.sources.ok_or("type discovery requires a workspace")?;
+        let (canonical, module, item) = sources.borrow_mut().lookup(path)?;
+        if let Some(def) = self.reached.borrow().get(&canonical) {
+            return Ok(Value::Named(def.name.clone()));
+        }
+        if !self.visiting.borrow_mut().insert(canonical.clone()) {
+            return Err(format!("{path}: recursive WIT value"));
+        }
+        let result = if let Item::Type(alias) = item {
+            self.value(&module.names.lower(&alias.ty)?, None)?
+        } else {
+            let mut def = self.definition(&item, &module.names)?;
+            def.rust = Some(path.into());
+            let value = Value::Named(def.name.clone());
+            self.reached.borrow_mut().insert(canonical.clone(), def);
+            value
+        };
+        self.visiting.borrow_mut().remove(&canonical);
+        Ok(result)
+    }
+
     fn value(&self, ty: &Type, owner: Option<&str>) -> Result<Value, String> {
         let lower = |inner: &Type| self.value(inner, owner).map(Box::new);
         match ty {
@@ -462,6 +577,12 @@ impl Resolver<'_> {
                 } else {
                     path
                 };
+                // Imports such as `use core::f32` name both the numeric module and the primitive.
+                let path = path
+                    .strip_prefix("core::")
+                    .or_else(|| path.strip_prefix("std::"))
+                    .filter(|name| crate::primitive(name).is_some())
+                    .unwrap_or(path);
                 match (path, args.as_slice()) {
                     ("Vec" | "std::vec::Vec", [inner]) => return Ok(Value::List(lower(inner)?)),
                     ("Option" | "std::option::Option" | "core::option::Option", [inner]) => {
@@ -529,6 +650,9 @@ impl Resolver<'_> {
                                 name: name.clone(),
                                 borrowed: false,
                             });
+                        }
+                        if self.sources.is_some() && path.contains("::") {
+                            return self.reachable(path);
                         }
                     }
                     _ => {}
@@ -848,14 +972,22 @@ fn reject_unsupported(item: &Item, names: &Names, root: bool) -> Result<(), Stri
     Ok(())
 }
 
-fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
+fn analyze(
+    name: &str,
+    items: &[Item],
+    sources: Option<&RefCell<Sources>>,
+) -> Result<Interface, String> {
     if !valid_identifier(name) {
         return Err(format!("invalid interface name {name}"));
     }
     let module = format!("pumpkin_plugin_host::{name}");
     let names = Names::new(&module, items);
     let mut external_wit = false;
+    let mut structural = Vec::new();
     let mut resolver = Resolver {
+        sources,
+        reached: RefCell::default(),
+        visiting: RefCell::default(),
         names,
         module: &module,
         values: BTreeMap::new(),
@@ -908,6 +1040,22 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
                     return Err("expected public non-generic API type alias".into());
                 }
                 let id = alias.ident.to_string();
+                if let (true, Some(source), Some(wire)) =
+                    (opts.structural, &opts.import, &opts.name)
+                {
+                    let Type::Named { path, args } = resolver.names.lower(&alias.ty)? else {
+                        return Err(format!("{id}: expected a concrete Rust type"));
+                    };
+                    if !args.is_empty() {
+                        return Err(format!("{id}: generic structural import"));
+                    }
+                    structural.push((
+                        source.clone(),
+                        wire.to_upper_camel_case(),
+                        path,
+                        format!("{module}::{id}"),
+                    ));
+                }
                 if let (Some(source), Some(wire)) = (&opts.import, &opts.name) {
                     resolver.mapped_imports.insert(
                         format!("{module}::{id}"),
@@ -1174,74 +1322,38 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
                     .values
                     .contains_key(&format!("{module}::{}", s.ident)) =>
             {
-                let mut fields = Vec::new();
-                for field in &s.fields {
-                    unconditional(&field.attrs)?;
-                    let Some(id) = &field.ident else {
-                        return Err("expected a named field".into());
-                    };
-                    if !valid_identifier(&id.to_string()) {
-                        return Err(format!("{}.{id}: unsupported API field name", s.ident));
-                    }
-                    if !matches!(field.vis, Visibility::Public(_)) {
-                        return Err(format!("{}.{id}: private API field", s.ident));
-                    }
-                    fields.push(Field {
-                        name: id.to_string(),
-                        docs: extract_doc_comments(&field.attrs),
-                        ty: resolver.value(&resolver.names.lower(&field.ty)?, None)?,
-                    });
-                }
-                types.push(Definition {
-                    name: s.ident.to_string(),
-                    docs: extract_doc_comments(&s.attrs),
-                    variant: false,
-                    fields,
-                });
+                types.push(resolver.definition(item, &resolver.names)?)
             }
             Item::Enum(e)
                 if resolver
                     .values
                     .contains_key(&format!("{module}::{}", e.ident)) =>
             {
-                let mut fields = Vec::new();
-                for case in &e.variants {
-                    unconditional(&case.attrs)?;
-                    let payload = match &case.fields {
-                        syn::Fields::Unit => Value::Unit,
-                        syn::Fields::Unnamed(f) if f.unnamed.len() == 1 => {
-                            let field = &f.unnamed[0];
-                            unconditional(&field.attrs)?;
-                            let value = resolver.value(&resolver.names.lower(&field.ty)?, None)?;
-                            if value == Value::Unit {
-                                return Err(format!(
-                                    "{}: use a unit variant without a payload",
-                                    case.ident
-                                ));
-                            }
-                            value
-                        }
-                        _ => {
-                            return Err(format!(
-                                "{}: expected unit or single-value variant",
-                                case.ident
-                            ));
-                        }
-                    };
-                    fields.push(Field {
-                        name: case.ident.to_string(),
-                        docs: extract_doc_comments(&case.attrs),
-                        ty: payload,
-                    });
-                }
-                types.push(Definition {
-                    name: e.ident.to_string(),
-                    docs: extract_doc_comments(&e.attrs),
-                    variant: true,
-                    fields,
-                });
+                types.push(resolver.definition(item, &resolver.names)?)
             }
             _ => {}
+        }
+    }
+    for (_, def) in resolver.reached.take() {
+        if !seen.insert(def.name.to_kebab_case()) {
+            return Err(format!("ambiguous reachable type {}", def.name));
+        }
+        types.push(def);
+    }
+    let mut imported = Vec::new();
+    let mut projections = BTreeSet::new();
+    for (source, wire, path, alias) in structural {
+        let (_, owner, item) = sources
+            .ok_or("structural import requires a workspace")?
+            .borrow_mut()
+            .lookup(&path)?;
+        let mut def = resolver.definition(&item, &owner.names)?;
+        def.name = wire;
+        def.rust = Some(alias);
+        for nested in resolver.reached.take().into_values().chain([def]) {
+            if projections.insert((source.clone(), nested.name.clone(), nested.rust.clone())) {
+                imported.push((source.clone(), nested));
+            }
         }
     }
     // Another API may use a public enum alias through this interface.
@@ -1322,6 +1434,7 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
     }
 
     Ok(Interface {
+        structural: imported,
         external_wit,
         aliases: resolver.aliases,
         mapped_resources: resolver.mapped_resources,

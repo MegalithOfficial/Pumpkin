@@ -369,22 +369,20 @@ fn owned_conversions(
 fn conversions(
     api: &Interface,
     def: &Definition,
-    source: &syn::Path,
+    host: &TokenStream,
     module: &syn::Ident,
 ) -> TokenStream {
-    let name = format_ident!("{}", def.name);
     let wire = format_ident!("{}", def.name.to_upper_camel_case());
-    let host = quote!(#source::#name);
-    let guest = quote!(#module::#wire);
+    let guest = quote!(crate::pumpkin::plugin::#module::#wire);
     if def
         .fields
         .iter()
         .any(|f| matches!(f.ty, Value::OwnedField { .. }))
     {
-        return owned_conversions(api, def, &host, &guest);
+        return owned_conversions(api, def, host, &guest);
     }
     let mut output = TokenStream::new();
-    for (from, to, to_guest) in [(&host, &guest, true), (&guest, &host, false)] {
+    for (from, to, to_guest) in [(host, &guest, true), (&guest, host, false)] {
         let body = if def.variant {
             let arms = def.fields.iter().map(|Field { name: case, ty, .. }| {
                 let rust_case = format_ident!("{case}");
@@ -674,14 +672,17 @@ fn resource_drop(ty: TokenStream) -> TokenStream {
 
 /// Handles declared in WIT can outlive the last method moved to a shared API.
 /// Bind their destructor once at the definition, even if several services import it.
-pub fn opaque_handles(apis: &[Interface], package: &wit_parser::Resolve) -> TokenStream {
+pub fn opaque_handles(
+    apis: &[Interface],
+    package: &wit_parser::Resolve,
+) -> Result<TokenStream, String> {
     let mut code = TokenStream::new();
     let Some((_, world)) = package
         .worlds
         .iter()
         .find(|(_, world)| world.name == "plugin")
     else {
-        return code;
+        return Ok(code);
     };
     for item in world.imports.values() {
         let wit_parser::WorldItem::Interface { id, .. } = item else {
@@ -695,6 +696,15 @@ pub fn opaque_handles(apis: &[Interface], package: &wit_parser::Resolve) -> Toke
             continue;
         };
         let api = apis.iter().find(|api| &api.name == owner);
+        let module = format_ident!("{}", owner.to_snake_case());
+        if api.is_none()
+            && interface
+                .functions
+                .values()
+                .all(|f| f.kind.resource().is_some())
+        {
+            code.extend(quote!(impl crate::pumpkin::plugin::#module::Host for PluginHostState {}));
+        }
         for (name, id) in &interface.types {
             if !matches!(package.types[*id].kind, wit_parser::TypeDefKind::Resource)
                 || api.is_some_and(|api| api.resources.values().any(|r| r == name))
@@ -705,25 +715,63 @@ pub fn opaque_handles(apis: &[Interface], package: &wit_parser::Resolve) -> Toke
             {
                 continue;
             }
-            let module = format_ident!("{}", owner.to_snake_case());
             let ty = format_ident!("{}", name.to_upper_camel_case());
             let host = format_ident!("Host{ty}");
-            let drop = resource_drop(quote!(crate::pumpkin::plugin::#module::#ty));
+            let wire = quote!(crate::pumpkin::plugin::#module::#ty);
+            // A resource alias is its table type. Other consumers must agree
+            // with it at their generated Rust call sites.
+            let backing = apis
+                .iter()
+                .flat_map(|api| {
+                    api.handle_imports
+                        .iter()
+                        .filter_map(move |(source, alias)| {
+                            (source == owner && alias.to_kebab_case() == *name)
+                                .then_some((&api.module, alias))
+                        })
+                })
+                .min();
+            if let Some((module, alias)) = backing {
+                let path = syn::parse_str::<syn::Path>(&format!("{module}::{alias}"))
+                    .map_err(|e| e.to_string())?;
+                code.extend(quote!(impl FromResource for #wire { type Internal = #path; }));
+            }
+            let drop = resource_drop(wire);
             code.extend(quote! {
                 impl crate::pumpkin::plugin::#module::#host for PluginHostState { #drop }
             });
         }
     }
-    code
+    Ok(code)
+}
+
+pub(crate) fn value_conversions(api: &Interface) -> Result<TokenStream, String> {
+    let mut code = TokenStream::new();
+    let source = syn::parse_str::<syn::Path>(&api.module).map_err(|e| e.to_string())?;
+    for (owner, def) in api
+        .types
+        .iter()
+        .map(|d| (&api.name, d))
+        .chain(api.structural.iter().map(|(owner, d)| (owner, d)))
+    {
+        let ty = format_ident!("{}", def.name);
+        let path = def
+            .rust
+            .as_deref()
+            .map(syn::parse_str::<syn::Path>)
+            .transpose()
+            .map_err(|e| e.to_string())?;
+        let rust = path.map_or_else(|| quote!(#source::#ty), |path| quote!(#path));
+        let wire = format_ident!("{}", owner.to_snake_case());
+        code.extend(conversions(api, def, &rust, &wire));
+    }
+    Ok(code)
 }
 
 pub fn host(api: &Interface) -> Result<TokenStream, String> {
     let module = format_ident!("{}", api.name.to_snake_case());
-    let source = syn::parse_str::<syn::Path>(&api.module).map_err(|e| e.to_string())?;
     let mut code = TokenStream::new();
-    for def in &api.types {
-        code.extend(conversions(api, def, &source, &module));
-    }
+    code.extend(value_conversions(api)?);
     for resource in std::iter::once(None).chain(api.resources.iter().map(Some)) {
         let label = resource
             .map(|(_, name)| name.to_upper_camel_case())
@@ -752,9 +800,14 @@ pub fn host(api: &Interface) -> Result<TokenStream, String> {
         if let Some((owner, _)) = resource {
             let owner = syn::parse_str::<syn::Path>(owner).map_err(|e| e.to_string())?;
             let id = format_ident!("{label}");
-            if mapped.is_none() {
-                code.extend(quote!(impl FromResource for #module::#id {type Internal=#owner;}));
-            }
+            // Use the concrete alias, not its generic tuple constructor, so Rust
+            // resolves the same field type that backs the borrowed view.
+            let internal = if mapped.is_some() {
+                quote!(<#owner as ref_cast::RefCast>::From)
+            } else {
+                quote!(#owner)
+            };
+            code.extend(quote!(impl FromResource for #module::#id {type Internal=#internal;}));
             direct.extend(resource_drop(quote!(#module::#id)));
         }
         code.extend(quote! {impl #module::#sync for PluginHostState {#direct}});
@@ -773,6 +826,9 @@ pub(crate) fn imported_enums(
 ) -> Result<TokenStream, String> {
     let mut code = TokenStream::new();
     let source = syn::parse_str::<syn::Path>(&api.module).map_err(|e| e.to_string())?;
+    for (owner, def) in &api.structural {
+        check_structural(package, owner, def)?;
+    }
     for (name, module) in &api.imported_enums {
         let iface = package
             .interfaces
@@ -805,4 +861,74 @@ pub(crate) fn imported_enums(
         });
     }
     Ok(code)
+}
+// A retained interface can own a Rust value used by another interface. Validate
+// its exact field order and payloads before generating either conversion.
+fn check_structural(
+    package: &wit_parser::Resolve,
+    owner: &str,
+    def: &Definition,
+) -> Result<(), String> {
+    use wit_parser::{Type, TypeDefKind as Kind};
+    fn matches_type(resolve: &wit_parser::Resolve, value: &Value, ty: Option<Type>) -> bool {
+        let Some(ty) = ty else {
+            return matches!(value, Value::Unit);
+        };
+        let Type::Id(id) = ty else {
+            return matches!(value,Value::Scalar(s) if crate::rust_primitive(ty).is_ok_and(|rust|rust.to_string()==*s));
+        };
+        let actual = &resolve.types[id];
+        match (&actual.kind, value) {
+            (Kind::List(t), Value::List(v)) | (Kind::Option(t), Value::Option(v)) => {
+                matches_type(resolve, v, Some(*t))
+            }
+            (Kind::Result(r), Value::Result(ok, err)) => {
+                matches_type(resolve, ok, r.ok) && matches_type(resolve, err, r.err)
+            }
+            (Kind::Tuple(t), Value::Pair(a, b)) => {
+                t.types.len() == 2
+                    && matches_type(resolve, a, Some(t.types[0]))
+                    && matches_type(resolve, b, Some(t.types[1]))
+            }
+            (Kind::Type(t), _) => matches_type(resolve, value, Some(*t)),
+            (_, Value::Named(name)) => actual.name.as_ref() == Some(&name.to_kebab_case()),
+            _ => false,
+        }
+    }
+    let name = def.name.to_kebab_case();
+    let mismatch =
+        || format!("{owner}.{name}: Rust declaration differs from the retained WIT layout");
+    let interface = package
+        .interfaces
+        .iter()
+        .find_map(|(_, i)| (i.name.as_deref() == Some(owner)).then_some(i))
+        .ok_or_else(mismatch)?;
+    let id = *interface.types.get(&name).ok_or_else(mismatch)?;
+    let fields = &def.fields;
+    let ok = match &package.types[id].kind {
+        Kind::Enum(e) if def.variant => {
+            e.cases.len() == fields.len()
+                && e.cases
+                    .iter()
+                    .zip(fields)
+                    .all(|(c, f)| c.name == f.name.to_kebab_case() && f.ty == Value::Unit)
+        }
+        Kind::Record(r) if !def.variant => {
+            r.fields.len() == fields.len()
+                && r.fields.iter().zip(fields).all(|(c, f)| {
+                    c.name == f.name.to_kebab_case() && matches_type(package, &f.ty, Some(c.ty))
+                })
+        }
+        Kind::Variant(v) if def.variant => {
+            v.cases.len() == fields.len()
+                && v.cases.iter().zip(fields).all(|(c, f)| {
+                    c.name == f.name.to_kebab_case() && matches_type(package, &f.ty, c.ty)
+                })
+        }
+        _ => false,
+    };
+    if !ok {
+        return Err(mismatch());
+    }
+    Ok(())
 }

@@ -18,6 +18,8 @@ pub type ItemStack = crate::item_stack::SharedStack;
 #[api(resource = "player")]
 pub type Player = crate::players::Player;
 
+#[repr(transparent)]
+#[derive(ref_cast::RefCast)]
 pub struct Gui(pub Arc<Mutex<PluginGui>>);
 
 #[api(resource = "gui", mapped)]

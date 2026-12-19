@@ -189,7 +189,8 @@ impl<E: EventKind, H: EventHandler<E>> ErasedEventHandler for HandlerWrapper<E, 
     }
 }
 
-pub(crate) async fn dispatch(event_id: u32, event: &Event) {
+#[doc(hidden)]
+pub async fn dispatch(event_id: u32, event: &Event) {
     // The registry lock is released before the handler runs
     if let Some(handler) = EVENT_HANDLERS.get(event_id) {
         handler.handle_erased(event).await;
