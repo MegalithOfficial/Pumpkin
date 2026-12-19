@@ -327,7 +327,10 @@ pub(super) fn discard(
                 resolve.types[canonical(resolve, id)].kind,
                 TypeDefKind::Option(_)
             ) {
-                Ok(quote!(if let Some(item)=#value{#code}))
+                Ok(quote!(
+                    #[allow(clippy::possible_missing_else, reason = "Independent handle cleanups render on the same line")]
+                    if let Some(item) = #value { #code }
+                ))
             } else {
                 Ok(quote!(for item in #value{#code}))
             }

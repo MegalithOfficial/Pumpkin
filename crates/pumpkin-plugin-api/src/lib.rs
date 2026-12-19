@@ -86,14 +86,15 @@ pub use wit::pumpkin::plugin::{
     boss_bar, chunks, command as command_wit, common,
     context::{self, MarketplaceMetadata},
     damage_types as damage_types_wit, data_components, datapack as datapack_wit,
-    display as display_wit, enchantments as enchantments_wit, entity,
+    display as display_wit, enchantments as enchantments_wit, entity, entity_state,
     entity_statuses as entity_statuses_wit,
     entity_types::EntityType,
     event as events_wit, game_events as game_events_wit, gui, i18n, inventory as inventory_wit,
     ipc, item_stack, java_dialogs, java_packets, messages, operators, particles, permission,
     player, players, potions as potions_wit, recipe as recipe_wit, scoreboard,
     screens as screens_wit, server, server_control, server_status, statistics as statistics_wit,
-    tags, terrain, uuid, weather, whitelist, world, worlds,
+    tags, terrain, uuid, weather, whitelist, world, world_block_entities, world_blocks,
+    world_effects, world_generation, world_queries, world_spawns, worlds,
 };
 
 // Convenience re-exports of commonly-used plugin types so plugin authors can

@@ -889,17 +889,14 @@ fn block_entity_views_share_state_and_drop_independently() -> wasmtime::Result<(
     use pumpkin_core::block::entities::shulker_box::ShulkerBoxBlockEntity;
     use pumpkin_inventory::Inventory;
     use pumpkin_util::math::position::BlockPos;
-    use pumpkin_wasm_host::{
-        pumpkin::plugin::block_entity::{
-            BlockEntityType, HostBlockEntity, HostContainerBlockEntity, HostShulkerBoxBlockEntity,
-        },
-        world::WorldHostStateExt,
+    use pumpkin_wasm_host::pumpkin::plugin::block_entity::{
+        BlockEntityType, HostBlockEntity, HostContainerBlockEntity, HostShulkerBoxBlockEntity,
     };
     let pos = BlockPos::new(-2, 60, 8);
     let shulker = Arc::new(ShulkerBoxBlockEntity::new(pos));
     let mut state = PluginHostState::new();
     let Some(BlockEntityType::ShulkerBoxBlockEntity(handle)) =
-        state.get_wit_block_entity(shulker.clone())?
+        BlockEntityType::from_host(&mut state, shulker.clone())?
     else {
         wasmtime::bail!("world returned the wrong block entity type");
     };

@@ -14,6 +14,7 @@ pub mod context;
 pub mod datapack;
 pub mod display;
 pub mod enchantments;
+pub mod entity_state;
 pub mod gui;
 pub mod i18n;
 pub mod inventory;
@@ -36,6 +37,12 @@ pub mod uuid;
 pub mod weather;
 pub mod whitelist;
 pub mod world;
+pub mod world_block_entities;
+pub mod world_blocks;
+pub mod world_effects;
+pub mod world_generation;
+pub mod world_queries;
+pub mod world_spawns;
 pub mod worlds;
 
 /// Failure to access the host traps the call. Guest-visible errors stay inside the result.
@@ -45,6 +52,8 @@ pub struct HostContext<'a> {
     pub server: Option<&'a Arc<Server>>,
     pub name: Option<&'a str>,
     pub commands: Option<std::sync::Weak<dyn command::CommandCallbacks>>,
+    pub generators: Option<std::sync::Weak<dyn world_generation::GeneratorBackend>>,
+    pub plugin_context: Option<&'a std::sync::Weak<pumpkin_core::plugin::Context>>,
     pub task_owner: Option<std::sync::Weak<dyn scheduler::TaskOwner>>,
     pub permissions: &'a [String],
 }

@@ -390,6 +390,11 @@ impl Value {
                 }
                 Ok(())
             }
+            Self::List(inner)
+                if execution == Execution::Sync && matches!(**inner, Self::Mapped { .. }) =>
+            {
+                Ok(())
+            }
             Self::Mapped { .. } if execution != Execution::Blocking => Ok(()),
             Self::Option(t) if matches!(**t, Self::Mapped { .. } | Self::OwnedRecord(_)) => {
                 t.check_output(execution)
@@ -732,6 +737,9 @@ impl Resolver<'_> {
                         }
                         owned = true;
                     }
+                    Value::Option(inner)
+                        if matches!(**inner, Value::BorrowedField { .. })
+                            && receiver != Some(true) => {}
                     Value::BorrowedField { .. } if receiver != Some(true) => {}
                     Value::BorrowedField { .. } => {
                         return Err(format!(
@@ -1279,6 +1287,10 @@ fn analyze(name: &str, items: &[Item]) -> Result<Interface, String> {
         {
             let imported = match ty {
                 Value::BorrowedField { module, name } => Some((module, name)),
+                Value::Option(inner) => match inner.as_ref() {
+                    Value::BorrowedField { module, name } => Some((module, name)),
+                    _ => ty.owned_handle(),
+                },
                 Value::Result(ok, _) if matches!(**ok, Value::OwnedField { .. }) => {
                     ok.owned_handle()
                 }

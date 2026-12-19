@@ -1,4 +1,4 @@
-use pumpkin_plugin_host::scheduler::TaskOwner;
+use pumpkin_plugin_host::{scheduler::TaskOwner, world_generation::GeneratorBackend};
 use std::{
     future::Future,
     sync::{Arc, Weak},
@@ -33,13 +33,14 @@ pub struct PluginHostState {
     pub marketplace_metadata: Option<crate::signature::PumpkinMetadata>,
     /// Host filesystem data folder path for native WIT plugins (which do not run inside a WASI preopen).
     pub native_data_folder: Option<String>,
-    /// Where the runtime caches compiled Wasm, for modules the plugin hands to the server.
-    pub cache_dir: Option<std::path::PathBuf>,
+    pub plugin_context: Option<Weak<pumpkin_core::plugin::Context>>,
 }
 
 /// Only owned values can cross the blocking task boundary.
 pub(crate) struct ApiSnapshot {
     commands: Option<Weak<dyn CommandCallbacks>>,
+    generators: Option<Weak<dyn GeneratorBackend>>,
+    plugin_context: Option<Weak<pumpkin_core::plugin::Context>>,
     task_owner: Option<Weak<dyn TaskOwner>>,
     server: Option<Arc<Server>>,
     name: Option<String>,
@@ -51,6 +52,8 @@ impl ApiSnapshot {
         HostContext {
             commands: self.commands.clone(),
             task_owner: self.task_owner.clone(),
+            generators: self.generators.clone(),
+            plugin_context: self.plugin_context.as_ref(),
             server: self.server.as_ref(),
             name: self.name.as_deref(),
             permissions: &self.permissions,
@@ -71,6 +74,18 @@ impl PluginHostState {
             .map(|plugin| plugin as Weak<dyn TaskOwner>)
     }
 
+    /// A mapped variant can have no guest representation even when the host value exists.
+    pub(crate) fn map_optional<T, U: Into<Option<R>>, R>(
+        &mut self,
+        value: Option<T>,
+        convert: impl FnOnce(&mut Self, T) -> wasmtime::Result<U>,
+    ) -> wasmtime::Result<Option<R>> {
+        value
+            .map(|item| convert(self, item))
+            .transpose()
+            .map(|item| item.and_then(Into::into))
+    }
+
     pub(crate) fn api_context(&self) -> HostContext<'_> {
         HostContext {
             commands: self
@@ -78,6 +93,11 @@ impl PluginHostState {
                 .clone()
                 .map(|plugin| plugin as Weak<dyn CommandCallbacks>),
             task_owner: self.task_owner(),
+            generators: self
+                .plugin
+                .clone()
+                .map(|plugin| plugin as Weak<dyn GeneratorBackend>),
+            plugin_context: self.plugin_context.as_ref(),
             server: self.server.as_ref(),
             name: self.name.as_deref(),
             permissions: &self.permissions,
@@ -91,6 +111,11 @@ impl PluginHostState {
                 .clone()
                 .map(|plugin| plugin as Weak<dyn CommandCallbacks>),
             task_owner: self.task_owner(),
+            generators: self
+                .plugin
+                .clone()
+                .map(|plugin| plugin as Weak<dyn GeneratorBackend>),
+            plugin_context: self.plugin_context.clone(),
             server: self.server.clone(),
             name: self.name.clone(),
             permissions: self.permissions.clone(),
@@ -115,7 +140,7 @@ impl PluginHostState {
             name: None,
             marketplace_metadata: None,
             native_data_folder: None,
-            cache_dir: None,
+            plugin_context: None,
         }
     }
 

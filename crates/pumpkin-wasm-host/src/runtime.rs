@@ -167,13 +167,8 @@ impl PluginRuntime {
             let plugin_pre =
                 crate::prepare_plugin(&instance_pre).map_err(PluginInitError::ApiMismatch)?;
 
-            let (plugin, store, metadata) = crate::init_plugin(
-                engine,
-                plugin_pre,
-                &self.legacy_sync_reentry,
-                &self.cache_dir,
-            )
-            .await?;
+            let (plugin, store, metadata) =
+                crate::init_plugin(engine, plugin_pre, &self.legacy_sync_reentry).await?;
             (
                 Arc::new(plugin) as Arc<dyn Any + Send + Sync>,
                 store,
@@ -189,6 +184,7 @@ impl PluginRuntime {
         .await
         .map_err(PluginInitError::InstantiationFailed)?;
         let wasm_plugin = Arc::new(WasmPlugin {
+            cache_dir: Some(self.cache_dir.clone()),
             plugin_instance,
             api_version,
             binding_language,
@@ -276,6 +272,7 @@ pub async fn init_native_plugin<P: AsRef<Path>>(
         plugin.attach_concurrent_store(Arc::new(StoreHandleConcurrentRunner(store.handle())));
 
         let wasm_plugin = Arc::new(WasmPlugin {
+            cache_dir: None,
             plugin_instance: Arc::clone(&plugin) as Arc<dyn Any + Send + Sync>,
             api_version,
             binding_language: Some("native-wit".to_string()),
@@ -550,6 +547,7 @@ pub async fn on_load(
                     store.data_mut().wasi_ctx = wasi_ctx;
                     store.data_mut().wasi_http_hooks.allow_outbound = allow_http_outbound;
                     store.data_mut().server = Some(server);
+                    store.data_mut().plugin_context = Some(Arc::downgrade(&context));
                     store.data_mut().name = Some(name);
                     store.data_mut().native_data_folder = native_data_folder;
                 });

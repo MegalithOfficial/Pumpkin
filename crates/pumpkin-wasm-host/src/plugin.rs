@@ -218,6 +218,7 @@ impl LanguageDetector {
 }
 
 pub struct WasmPlugin {
+    pub(crate) cache_dir: Option<std::path::PathBuf>,
     /// The guest exports of the plugin, as generated for `api_version`.
     pub plugin_instance: Arc<dyn Any + Send + Sync>,
     pub api_version: String,

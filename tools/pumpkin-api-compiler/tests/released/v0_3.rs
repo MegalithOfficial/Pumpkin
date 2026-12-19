@@ -4,9 +4,17 @@ use pumpkin_plugin_api::{
         biomes::Biome,
         chunks,
         common::{BlockPos, NbtTag, NbtTree},
-        datapack, logging, server_status, terrain, weather,
+        datapack, entity_state,
+        item_stack::ItemStack,
+        logging, server_status,
+        sounds::{Sound, SoundCategory},
+        terrain,
+        text::TextComponent,
+        weather,
+        world::BlockFlags,
         world::WorldDifficulty,
-        worlds,
+        world_block_entities, world_blocks, world_effects, world_generation, world_queries,
+        world_spawns, worlds,
     },
     register_plugin,
 };
@@ -70,7 +78,7 @@ impl Plugin for Probe {
         if signed != -1 {
             return Err("signed world clock did not round-trip".into());
         }
-        let id = worlds::unique_id(world);
+        let world_id = worlds::unique_id(world);
         let rain = weather::rain_ticks(world);
         let dimension = worlds::dimension_key(world);
         let ns = "currentprobe";
@@ -136,6 +144,79 @@ impl Plugin for Probe {
         {
             return Err("invalid light position or level accepted".into());
         }
+        let point = (-47.5, 200.0, 16.5);
+        let message = TextComponent::text("world probe");
+        world_effects::broadcast(world, &message, false);
+        world_effects::broadcast(world, &message, true);
+        world_effects::play_sound(
+            world,
+            Sound::AmbientCave,
+            SoundCategory::Master,
+            point,
+            0.5,
+            1.,
+            Some(17),
+        );
+        drop(world_queries::shared_scoreboard(world));
+        // A valid empty module reaches worker export validation before installation.
+        let error = world_generation::add_overlay(
+            world,
+            0,
+            b"\0asm\x01\0\0\0".to_vec(),
+            Vec::new(),
+            pumpkin_plugin_api::host::world::OverlayPhases::NOISE,
+        )
+        .await
+        .unwrap_err();
+        if !error.contains("exports no memory")
+            || world_generation::remove_overlay(world, u32::MAX)
+                .await
+                .is_ok()
+        {
+            return Err(format!("incorrect overlay validation: {error}").into());
+        }
+        if world_block_entities::find(world, outside).is_some()
+            || world_block_entities::read_nbt(world, outside).is_some()
+            || world_blocks::set_state(world, pos, u16::MAX, BlockFlags::empty())
+                .await
+                .is_ok()
+        {
+            return Err("invalid block operation succeeded".into());
+        }
+        let stack = ItemStack::new("minecraft:stone", 2);
+        let item = world_spawns::drop_item(world, point, &stack, false)
+            .await
+            .ok_or("item spawn rejected")?;
+        let id = entity_state::id(&item);
+        let drops = world_blocks::drops(world, outside, Some(&stack), Some(&item)).await;
+        if !drops.is_empty()
+            || stack.get_count().await != 2
+            || world_queries::by_id(world, id)
+                .is_none_or(|found| entity_state::get_uuid(&found) != entity_state::get_uuid(&item))
+            || world_queries::by_uuid(world, entity_state::get_uuid(&item))
+                .is_none_or(|found| entity_state::id(&found) != id)
+            || !world_queries::entities(world)
+                .iter()
+                .any(|entity| entity_state::id(entity) == id)
+        {
+            return Err("borrowed stack or entity lost during query".into());
+        }
+        let hits = world_queries::trace_entities(world, (-47.5, 210., 16.5), (-47.5, 175., 16.5));
+        if !hits.iter().any(|hit| entity_state::id(&hit.entity) == id) {
+            return Err("missing owned ray hit".into());
+        }
+        entity_state::set_visual_fire(&item, true);
+        if !entity_state::has_visual_fire(&item)
+            || !entity_state::add_scoreboard_tag(&item, "probe")
+            || !entity_state::has_scoreboard_tag(&item, "probe")
+            || !entity_state::remove_scoreboard_tag(&item, "probe")
+        {
+            return Err("entity state did not persist".into());
+        }
+        entity_state::remove(&item);
+        if entity_state::is_alive(&item) {
+            return Err("removed entity still alive".into());
+        }
         drop(worlds);
         let x = chunk.x();
         let z = chunk.z();
@@ -145,7 +226,7 @@ impl Plugin for Probe {
             logging::Level::Info,
             &format!(
                 "currentprobe limit={limit} vanilla={enabled} diameter={size} chunk={x},{z} world={dimension}/{}/{} rain={rain}",
-                id.high, id.low
+                world_id.high, world_id.low
             ),
         );
         Ok(())

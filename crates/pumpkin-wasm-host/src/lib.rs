@@ -695,7 +695,6 @@ pub(crate) trait AccessorExt {
         T::Internal: Clone;
     fn take_res<T: FromResource>(&self, res: Resource<T>) -> wasmtime::Result<T::Internal>;
     fn add_res<T: FromResource>(&self, item: T::Internal) -> wasmtime::Result<Resource<T>>;
-    fn server(&self) -> wasmtime::Result<std::sync::Arc<pumpkin_core::server::Server>>;
 }
 
 impl AccessorExt for Accessor<PluginHostState, HasSelf<PluginHostState>> {
@@ -712,10 +711,6 @@ impl AccessorExt for Accessor<PluginHostState, HasSelf<PluginHostState>> {
 
     fn add_res<T: FromResource>(&self, item: T::Internal) -> wasmtime::Result<Resource<T>> {
         self.with(|mut host| host.get().add(item))
-    }
-
-    fn server(&self) -> wasmtime::Result<std::sync::Arc<pumpkin_core::server::Server>> {
-        self.with(|mut host| host.get().require_server().cloned())
     }
 }
 
@@ -903,15 +898,8 @@ pub async fn init_plugin(
     engine: &Engine,
     plugin_pre: PluginPre<PluginHostState>,
     legacy_sync_reentry: &LegacySyncReentry,
-    cache_dir: &std::path::Path,
 ) -> Result<(Plugin, Store<PluginHostState>, PluginMetadata), PluginInitError> {
-    let mut store = Store::new(
-        engine,
-        PluginHostState {
-            cache_dir: Some(cache_dir.to_owned()),
-            ..PluginHostState::new()
-        },
-    );
+    let mut store = Store::new(engine, PluginHostState::new());
     store.limiter(|state| &mut state.limits);
     let plugin = legacy_sync_reentry
         .scope_bootstrap(plugin_pre.instantiate_async(&mut store))

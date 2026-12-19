@@ -1,6 +1,4 @@
-use super::{AccessorExt, run_blocking};
-
-use wasmtime::component::{Accessor, HasSelf, Resource};
+use wasmtime::component::Resource;
 
 use crate::pumpkin::{
     self,
@@ -13,43 +11,6 @@ impl pumpkin::plugin::server::Host for PluginHostState {}
 impl pumpkin::plugin::server::HostServer for PluginHostState {
     fn drop(&mut self, rep: Resource<Server>) -> wasmtime::Result<()> {
         self.drop(rep)
-    }
-}
-
-impl pumpkin::plugin::server::HostServerWithStore<PluginHostState> for HasSelf<PluginHostState> {
-    async fn create_world_with_worker(
-        accessor: &Accessor<PluginHostState, Self>,
-        _rep: Resource<Server>,
-        name: String,
-        dimension: Dimension,
-        seed: Option<i64>,
-        wasm_bytes: Vec<u8>,
-        config: Vec<u8>,
-        phases: pumpkin::plugin::world::GeneratorPhases,
-    ) -> wasmtime::Result<Result<Resource<pumpkin::plugin::world::World>, String>> {
-        let server = accessor.server()?;
-        let internal_dim = dimension.into();
-        let cache_dir = accessor.with(|mut host| host.get().cache_dir.clone());
-
-        let world = run_blocking(accessor, move || {
-            server.create_world_with_generator(name, internal_dim, seed, |generator| {
-                crate::world::build_hybrid_generator(
-                    &wasm_bytes,
-                    config,
-                    cache_dir.as_deref(),
-                    phases,
-                    generator,
-                )
-            })
-        })
-        .await?;
-
-        match world {
-            Ok(world) => Ok(Ok(accessor
-                .add_res(world)
-                .map_err(|_| wasmtime::Error::msg("failed to add world resource"))?)),
-            Err(err) => Ok(Err(err)),
-        }
     }
 }
 

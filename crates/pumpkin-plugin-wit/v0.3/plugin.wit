@@ -45,6 +45,7 @@ world plugin {
     import context;
     import datapack;
     import display;
+    import entity-state;
     import gui;
     import i18n;
     import inventory;
@@ -66,6 +67,12 @@ world plugin {
     import uuid;
     import weather;
     import whitelist;
+    import world-block-entities;
+    import world-blocks;
+    import world-effects;
+    import world-generation;
+    import world-queries;
+    import world-spawns;
     import worlds;
     /// Provides custom enchantment registration and management.
     import enchantments;

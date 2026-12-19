@@ -3,27 +3,55 @@ use crate::{
     AccessorExt, LockIgnorePoison, RequireServer,
     pumpkin::plugin::{
         bans::{BanOptions, HostWithStore},
+        block_entity::BlockEntityType,
         blocks,
         boss_bar::BossBar,
         chunks,
         common::{BlockPos, Position},
         gui::{Gui, HostGui},
+        item_stack::ItemStack,
         player::{BanIpOptions, BanPlayerOptions, Player},
         screens::Screen,
         server::Dimension,
+        sounds::{Sound, SoundCategory},
         terrain,
         text::TextComponent,
         uuid::Uuid,
         world::{
-            Block, BlockEntityType, BlockState, BlockStateInfo, Chunk, HostChunk, HostWorldBorder,
-            World, WorldBorder,
+            Block, BlockFlags, BlockState, BlockStateInfo, Chunk, Entity, HostChunk,
+            HostWorldBorder, World, WorldBorder,
         },
-        worlds,
+        world_blocks, world_effects, worlds,
     },
     run_blocking,
     state::PluginHostState,
 };
+use pumpkin_plugin_host::world_spawns;
 use wasmtime::component::{Accessor, HasSelf, Resource};
+
+// The old getter exposed the signed server ID as an unsigned bit pattern.
+pub(super) fn entity_id(
+    state: &mut PluginHostState,
+    entity: Resource<Entity>,
+) -> wasmtime::Result<u32> {
+    crate::pumpkin::plugin::entity_state::Host::id(state, entity).map(i32::cast_unsigned)
+}
+
+// Both legacy setters changed only the visual fire flag, never the burn timer.
+pub(super) fn entity_set_on_fire(
+    state: &mut PluginHostState,
+    entity: Resource<Entity>,
+    on_fire: bool,
+) -> wasmtime::Result<()> {
+    crate::pumpkin::plugin::entity_state::Host::set_visual_fire(state, entity, on_fire)
+}
+
+pub(super) fn entity_is_dead(
+    state: &mut PluginHostState,
+    entity: Resource<Entity>,
+) -> wasmtime::Result<bool> {
+    crate::pumpkin::plugin::entity_state::Host::is_alive(state, entity).map(|alive| !alive)
+}
 
 // The original constructor named the screen parameter `type`.
 pub(super) fn create_gui(
@@ -362,6 +390,320 @@ pub(super) fn delete_by_id(state: &PluginHostState, id: i32) -> wasmtime::Result
         &pumpkin_protocol::java::client::play::CDeleteChat::from_cache_id(id),
     );
     Ok(())
+}
+
+// Released calls transfer the component even when the world is invalid.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "The generated adapter passes resource handles by value"
+)]
+pub(super) fn world_broadcast(
+    state: &mut PluginHostState,
+    world: Resource<World>,
+    message: Resource<TextComponent>,
+    overlay: bool,
+) -> wasmtime::Result<()> {
+    let message = state.take(message)?;
+    pumpkin_plugin_host::world_effects::broadcast(state.get(&world)?, &message, overlay);
+    Ok(())
+}
+
+pub(super) fn play_world_sound(
+    state: &mut PluginHostState,
+    world: Resource<World>,
+    sound: Sound,
+    category: SoundCategory,
+    pos: Position,
+    volume: f32,
+    pitch: f32,
+) -> wasmtime::Result<()> {
+    world_effects::Host::play_sound(state, world, sound, category, pos, volume, pitch, None)
+}
+
+#[expect(clippy::too_many_arguments, reason = "Released sound signature")]
+pub(super) fn play_seeded_world_sound(
+    state: &mut PluginHostState,
+    world: Resource<World>,
+    sound: Sound,
+    category: SoundCategory,
+    pos: Position,
+    volume: f32,
+    pitch: f32,
+    seed: i64,
+) -> wasmtime::Result<()> {
+    world_effects::Host::play_sound(
+        state,
+        world,
+        sound,
+        category,
+        pos,
+        volume,
+        pitch,
+        Some(seed),
+    )
+}
+
+// The released implementation ignored create-fire.
+pub(super) async fn world_explosion(
+    accessor: &Accessor<PluginHostState, HasSelf<PluginHostState>>,
+    world: Resource<World>,
+    pos: Position,
+    power: f32,
+    _create_fire: bool,
+    interaction: crate::pumpkin::plugin::world::ExplosionInteraction,
+) -> wasmtime::Result<()> {
+    <HasSelf<PluginHostState> as world_effects::HostWithStore<PluginHostState>>::explode(
+        accessor,
+        world,
+        pos,
+        power,
+        interaction,
+    )
+    .await
+}
+
+type Store<'a> = &'a Accessor<PluginHostState, HasSelf<PluginHostState>>;
+
+// The released signatures return a handle even for a cancelled spawn.
+pub(super) async fn spawn_world_entity(
+    accessor: Store<'_>,
+    world: Resource<World>,
+    kind: crate::pumpkin::plugin::entity_types::EntityType,
+    pos: Position,
+) -> wasmtime::Result<Resource<Entity>> {
+    let world = accessor.get_res(&world)?;
+    let kind = crate::entity::from_wit_entity_type(kind)?;
+    let entity = run_blocking(accessor, move || {
+        world_spawns::spawn_candidate(&world, kind, pos.into()).0
+    })
+    .await?;
+    accessor.add_res(entity)
+}
+
+async fn drop_candidate(
+    accessor: Store<'_>,
+    world: Resource<World>,
+    pos: Position,
+    item: Resource<ItemStack>,
+    scatter: bool,
+) -> wasmtime::Result<Resource<Entity>> {
+    let item = accessor.take_res(item)?;
+    let world = accessor.get_res(&world)?;
+    let entity = run_blocking(accessor, move || {
+        world_spawns::drop_candidate(&world, pos.into(), &item, scatter).0
+    })
+    .await?;
+    accessor.add_res(entity)
+}
+
+pub(super) async fn drop_world_item(
+    accessor: Store<'_>,
+    world: Resource<World>,
+    pos: Position,
+    item: Resource<ItemStack>,
+) -> wasmtime::Result<Resource<Entity>> {
+    drop_candidate(accessor, world, pos, item, false).await
+}
+
+pub(super) async fn scatter_world_item(
+    accessor: Store<'_>,
+    world: Resource<World>,
+    pos: Position,
+    item: Resource<ItemStack>,
+) -> wasmtime::Result<Resource<Entity>> {
+    drop_candidate(accessor, world, pos, item, true).await
+}
+
+pub(super) async fn drop_world_stack(
+    accessor: Store<'_>,
+    world: Resource<World>,
+    pos: BlockPos,
+    item: Resource<ItemStack>,
+) -> wasmtime::Result<()> {
+    let item = accessor.take_res(item)?;
+    let world = accessor.get_res(&world)?;
+    run_blocking(accessor, move || {
+        world_spawns::drop_stack(&world, pos.into(), &item);
+    })
+    .await
+}
+
+pub(super) async fn spawn_world_item(
+    accessor: Store<'_>,
+    world: Resource<World>,
+    pos: Position,
+    item: Resource<ItemStack>,
+    id: Uuid,
+    yaw: f32,
+    pitch: f32,
+) -> wasmtime::Result<Option<Resource<Entity>>> {
+    let item = accessor.take_res(item)?;
+    let world = accessor.get_res(&world)?;
+    let result = run_blocking(accessor, move || {
+        world_spawns::spawn_item_with_uuid(&world, pos.into(), &item, id.into(), yaw, pitch)
+    })
+    .await?;
+    result.map(|entity| accessor.add_res(entity)).transpose()
+}
+
+pub(super) async fn set_world_state(
+    accessor: Store<'_>,
+    world: Resource<World>,
+    pos: BlockPos,
+    state: u16,
+    flags: BlockFlags,
+) -> wasmtime::Result<()> {
+    <HasSelf<PluginHostState> as world_blocks::HostWithStore<PluginHostState>>::set_state(
+        accessor, world, pos, state, flags,
+    )
+    .await?
+    .map(|_| ())
+    .map_err(wasmtime::Error::msg)
+}
+
+pub(super) async fn set_world_block(
+    accessor: Store<'_>,
+    world: Resource<World>,
+    pos: BlockPos,
+    block: Block,
+    flags: BlockFlags,
+) -> wasmtime::Result<()> {
+    set_world_block_id(
+        accessor,
+        world,
+        pos,
+        pumpkin_data::BlockId::new_or_air(block.id).as_u16(),
+        flags,
+    )
+    .await
+}
+
+pub(super) async fn set_world_block_id(
+    accessor: Store<'_>,
+    world: Resource<World>,
+    pos: BlockPos,
+    id: u16,
+    flags: BlockFlags,
+) -> wasmtime::Result<()> {
+    let id =
+        pumpkin_data::BlockId::new(id).ok_or_else(|| wasmtime::Error::msg("Invalid BlockId"))?;
+    let state = pumpkin_data::Block::from_id(id).default_state.id.as_u16();
+    set_world_state(accessor, world, pos, state, flags).await
+}
+
+pub(super) async fn set_world_block_name(
+    accessor: Store<'_>,
+    world: Resource<World>,
+    pos: BlockPos,
+    name: String,
+    flags: BlockFlags,
+) -> wasmtime::Result<bool> {
+    let Some(block) = pumpkin_data::Block::from_name(&name) else {
+        return Ok(false);
+    };
+    set_world_state(accessor, world, pos, block.default_state.id.as_u16(), flags).await?;
+    Ok(true)
+}
+
+pub(super) async fn break_world_block(
+    accessor: Store<'_>,
+    world: Resource<World>,
+    pos: BlockPos,
+    drop_items: bool,
+    mut flags: BlockFlags,
+) -> wasmtime::Result<bool> {
+    if !drop_items {
+        flags |= BlockFlags::SKIP_DROPS;
+    }
+    <HasSelf<PluginHostState> as world_blocks::HostWithStore<PluginHostState>>::break_block(
+        accessor, world, pos, None, flags,
+    )
+    .await
+}
+
+// Released calls transfer these optional handles. Take all of them before
+// validating the world so a failed lookup cannot strand another argument.
+fn take_optional<T: crate::state::FromResource>(
+    accessor: Store<'_>,
+    handle: Option<Resource<T>>,
+) -> wasmtime::Result<Option<T::Internal>> {
+    handle
+        .map(|resource| accessor.take_res(resource))
+        .transpose()
+}
+
+pub(super) async fn break_world_block_as(
+    accessor: Store<'_>,
+    world: Resource<World>,
+    pos: BlockPos,
+    cause: Option<Resource<Entity>>,
+    flags: BlockFlags,
+) -> wasmtime::Result<bool> {
+    let cause = take_optional(accessor, cause)?;
+    let world = accessor.get_res(&world)?;
+    run_blocking(accessor, move || {
+        pumpkin_plugin_host::world_blocks::break_block(
+            &world,
+            pos.into(),
+            cause.as_ref(),
+            flags.into(),
+        )
+    })
+    .await
+}
+
+pub(super) async fn break_world_block_naturally(
+    accessor: Store<'_>,
+    world: Resource<World>,
+    pos: BlockPos,
+    tool: Option<Resource<ItemStack>>,
+    effect: bool,
+    flags: BlockFlags,
+) -> wasmtime::Result<bool> {
+    let tool = take_optional(accessor, tool)?;
+    let world = accessor.get_res(&world)?;
+    run_blocking(accessor, move || {
+        pumpkin_plugin_host::world_blocks::break_naturally(
+            &world,
+            pos.into(),
+            tool.as_ref(),
+            effect,
+            flags.into(),
+        )
+    })
+    .await
+}
+
+pub(super) async fn world_block_drops(
+    accessor: Store<'_>,
+    world: Resource<World>,
+    pos: BlockPos,
+    tool: Option<Resource<ItemStack>>,
+    entity: Option<Resource<Entity>>,
+) -> wasmtime::Result<Vec<Resource<ItemStack>>> {
+    let tool = take_optional(accessor, tool);
+    let entity = take_optional(accessor, entity);
+    let (tool, entity) = (tool?, entity?);
+    let world = accessor.get_res(&world)?;
+    let stacks = run_blocking(accessor, move || {
+        pumpkin_plugin_host::world_blocks::drops(&world, pos.into(), tool.as_ref(), entity.as_ref())
+    })
+    .await?;
+    accessor.with(|mut host| host.get().add_many(stacks))
+}
+
+pub(super) async fn world_preferred_tool(
+    accessor: Store<'_>,
+    world: Resource<World>,
+    pos: BlockPos,
+    tool: Option<Resource<ItemStack>>,
+) -> wasmtime::Result<bool> {
+    let tool = take_optional(accessor, tool)?;
+    let world = accessor.get_res(&world)?;
+    run_blocking(accessor, move || {
+        pumpkin_plugin_host::world_blocks::is_preferred_tool(&world, pos.into(), tool.as_ref())
+    })
+    .await
 }
 
 // The old setter did not expose whether the rule change was accepted.

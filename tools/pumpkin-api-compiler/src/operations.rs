@@ -535,6 +535,14 @@ fn method(
                         );
                         quote!(#id)
                     }
+                    Value::Option(inner) if matches!(**inner, Value::BorrowedField { .. }) => {
+                        if op.execution == Execution::Sync {
+                            quote!(#id.as_ref().map(|handle| self.get(handle)).transpose()?)
+                        } else {
+                            borrow.extend(quote!(let #id = #id.as_ref().map(|handle| accessor.get_res(handle)).transpose()?;));
+                            quote!(#id.as_ref())
+                        }
+                    }
                     Value::BorrowedField { .. } if op.execution != Execution::Sync => {
                         // Clone the backing value after owned transfers and before suspension.
                         borrow.extend(quote!(let #id=accessor.get_res(&#id)?;));
@@ -617,6 +625,11 @@ fn method(
         {
             quote!(let value=#value;value.map(|item|self.add(item.0)).transpose())
         }
+        Value::List(inner) if matches!(**inner, Value::Mapped { .. }) => {
+            // The mapper owns rollback if a later element fails to allocate.
+            let ty = inner.rust(module);
+            quote! {let value=#value; #ty::from_host_many(self,value)}
+        }
         Value::Mapped { .. } | Value::OwnedRecord(_) if op.execution == Execution::Sync => {
             quote! {let value=#value; #ty::from_host(self,value)}
         }
@@ -626,7 +639,7 @@ fn method(
         Value::Option(inner) if matches!(**inner, Value::Mapped { .. } | Value::OwnedRecord(_)) => {
             let ty = inner.rust(module);
             if op.execution == Execution::Sync {
-                quote! {let value=#value; value.map(|item|#ty::from_host(self,item)).transpose()}
+                quote! {let value=#value; self.map_optional(value, #ty::from_host)}
             } else {
                 quote! {let value=#value; value.map(|item|accessor.with(|mut host| #ty::from_host(host.get(),item))).transpose()}
             }

@@ -1,0 +1,25 @@
+// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+interface world-blocks {
+    use common.{block-pos};
+    use %world.{block-flags};
+    use item-stack.{item-stack};
+    use %world.{entity};
+    use %world.{%world};
+
+    /// Places a registry state. Returns the previous state ID or an error for an unknown state.
+    /// Outside the build limits no block changes and the returned state is air.
+    set-state: async func(%world: borrow<%world>, pos: block-pos, state: u16, update-flags: block-flags) -> result<u16, string>;
+
+    /// Breaks a block on behalf of a player, or without a player when omitted.
+    /// Use the skip-drops flag to suppress drops.
+    break-block: async func(%world: borrow<%world>, pos: block-pos, cause: option<borrow<entity>>, update-flags: block-flags) -> bool;
+
+    /// Uses a snapshot of the tool for loot and optionally plays the break effect.
+    break-naturally: async func(%world: borrow<%world>, pos: block-pos, tool: option<borrow<item-stack>>, trigger-effect: bool, update-flags: block-flags) -> bool;
+
+    /// Computes loot without breaking the block. The caller owns each returned stack.
+    drops: async func(%world: borrow<%world>, pos: block-pos, tool: option<borrow<item-stack>>, entity: option<borrow<entity>>) -> list<item-stack>;
+
+    /// Checks whether the block needs a tool and whether this tool qualifies for drops.
+    is-preferred-tool: async func(%world: borrow<%world>, pos: block-pos, tool: option<borrow<item-stack>>) -> bool;
+}

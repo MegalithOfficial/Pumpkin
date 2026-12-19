@@ -1,0 +1,19 @@
+// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+interface world-block-entities {
+    use block-entity.{block-entity-type};
+    use common.{block-pos};
+    use %world.{%world};
+
+    /// Opens a supported block entity, loading it from pending NBT when necessary.
+    find: func(%world: borrow<%world>, pos: block-pos) -> option<block-entity-type>;
+
+    /// Reads unnamed Java NBT, including persistent custom data, from a live or pending block entity.
+    read-nbt: func(%world: borrow<%world>, pos: block-pos) -> option<list<u8>>;
+
+    /// Restores unnamed Java NBT at the destination, overriding the stored coordinates.
+    /// Replacing a live inventory closes its open screens. Malformed NBT traps the call.
+    write-nbt: func(%world: borrow<%world>, pos: block-pos, nbt-data: list<u8>) -> result<_, string>;
+
+    /// Removes the block entity and closes screens backed by its inventory.
+    remove: func(%world: borrow<%world>, pos: block-pos);
+}

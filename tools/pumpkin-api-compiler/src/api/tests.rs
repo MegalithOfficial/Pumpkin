@@ -387,12 +387,32 @@ fn imported_handle_borrows_cannot_escape_the_store_call() {
     for signature in [
         "pub fn leak() -> &Item { unreachable!() }",
         "pub fn nested(items: Vec<&Item>) {}",
+        "pub fn leak_optional() -> Option<&Item> { None }",
+        "pub fn nested_optional(items: Vec<Option<&Item>>) {}",
     ] {
         let source = format!(
             r#"#[api(resource = "items")] pub type Item = std::sync::Arc<ItemData>; #[api] {signature}"#
         );
         assert!(discover("inventory", &source).is_err(), "{signature}");
     }
+}
+
+#[test]
+fn optional_borrow_is_resolved_before_blocking_work() {
+    let api = discover(
+        "storage",
+        r#"
+        #[api(resource = "items")] pub type Item = std::sync::Arc<ItemData>;
+        #[api(blocking)] pub fn inspect(item: Option<&Item>) -> bool { item.is_some() }
+        "#,
+    )
+    .unwrap();
+    let host = operations::host(&api).unwrap().to_string();
+    assert!(host.find("get_res").unwrap() < host.find("run_blocking").unwrap());
+    assert!(!host.contains("take_res"));
+    let wit = operations::wit(&api);
+    assert!(wit.contains("use items.{item}"));
+    assert!(wit.contains("option<borrow<item>>"));
 }
 
 #[test]

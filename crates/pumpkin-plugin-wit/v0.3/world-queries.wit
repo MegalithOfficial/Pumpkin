@@ -1,0 +1,37 @@
+// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+interface world-queries {
+    use common.{position};
+    use uuid.{uuid};
+    use %world.{ray-trace-block-result};
+    use %world.{ray-trace-entity-result};
+    use scoreboard.{scoreboard};
+    use %world.{entity};
+    use %world.{%world};
+
+    /// Opens the shared scoreboard for this world.
+    shared-scoreboard: func(%world: borrow<%world>) -> scoreboard;
+
+    /// Returns a snapshot of players followed by other entities. Each handle is owned by the caller.
+    entities: func(%world: borrow<%world>) -> list<entity>;
+
+    /// Finds a player or other entity by its runtime ID.
+    by-id: func(%world: borrow<%world>, id: s32) -> option<entity>;
+
+    /// Looks up a UUID in this world only.
+    by-uuid: func(%world: borrow<%world>, id: uuid) -> option<entity>;
+
+    /// Finds entities intersecting the box between two corners, in either order.
+    in-box: func(%world: borrow<%world>, min: position, max: position) -> list<entity>;
+
+    /// Returns the first non-air outline hit as block coordinates.
+    first-block-pos: func(%world: borrow<%world>, start: position, end: position) -> option<position>;
+
+    /// Traces block outlines and optionally fluids, returning the face and exact hit position.
+    trace-block: func(%world: borrow<%world>, start: position, end: position, include-fluids: bool) -> option<ray-trace-block-result>;
+
+    /// Returns the nearest entity hit on the segment, without testing block occlusion.
+    trace-entity: func(%world: borrow<%world>, start: position, end: position) -> option<ray-trace-entity-result>;
+
+    /// Returns entity hits ordered by distance. Each hit owns its entity handle.
+    trace-entities: func(%world: borrow<%world>, start: position, end: position) -> list<ray-trace-entity-result>;
+}

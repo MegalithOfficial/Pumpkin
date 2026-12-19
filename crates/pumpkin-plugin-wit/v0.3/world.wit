@@ -1,11 +1,8 @@
 @since(version = 0.1.0)
 interface %world {
     use common.{position, entity-pose, block-pos, nbt-tree, hand};
-    use block-entity.{block-entity, command-block-entity, block-entity-type};
+    use block-entity.{block-entity, command-block-entity};
     use text.{text-component};
-    use scoreboard.{scoreboard};
-    use particles.{particle};
-    use sounds.{sound, sound-category};
     use entity-types.{entity-type};
     use biomes.{biome};
     use attributes.{attribute, modifier-operation, attribute-modifier};
@@ -404,85 +401,20 @@ interface %world {
     }
 
     resource entity {
-        get-id: func() -> u32;
-        get-uuid: func() -> uuid;
         get-type: func() -> entity-type;
-
-        get-position: func() -> position;
-        get-world: func() -> %world;
-
-        get-yaw: func() -> f32;
-        get-pitch: func() -> f32;
-        get-head-yaw: func() -> f32;
-        /// The direction the body faces, which can lag behind the head and movement yaw.
-        /// Entities that aren't living have no body rotation and return their yaw.
-        /// The server does not track it for players, so it is not meaningful for them.
-        get-body-yaw: func() -> f32;
 
         teleport: async func(pos: position, world-ref: %world);
         teleport-with-rotation: async func(pos: position, yaw: f32, pitch: f32, world-ref: %world);
-        set-velocity: func(velocity: position);
-        get-velocity: func() -> position;
-
         get-pose: func() -> entity-pose;
         set-pose: async func(pose: entity-pose);
         get-name: func() -> text-component;
         set-custom-name: func(name: text-component);
         clear-custom-name: func();
         get-custom-name: func() -> option<text-component>;
-        set-custom-name-visible: func(visible: bool);
-        is-custom-name-visible: func() -> bool;
-
-        is-invulnerable: func() -> bool;
-        set-invulnerable: func(invulnerable: bool);
-
-        get-fire-ticks: func() -> s32;
-        set-fire-ticks: func(ticks: s32);
-
-        get-fall-distance: func() -> f32;
-        set-fall-distance: func(distance: f32);
-
-        get-ticks-lived: func() -> s32;
-        set-ticks-lived: func(ticks: s32);
-
-        is-sneaking: func() -> bool;
-        set-sneaking: func(sneaking: bool);
-        is-sprinting: func() -> bool;
-        set-sprinting: func(sprinting: bool);
-        is-swimming: func() -> bool;
         set-swimming: async func(swimming: bool);
-        is-invisible: func() -> bool;
-        set-invisible: func(invisible: bool);
-        is-glowing: func() -> bool;
-        set-glowing: func(glowing: bool);
-        is-fall-flying: func() -> bool;
-        set-fall-flying: func(fall-flying: bool);
-
-        is-silent: func() -> bool;
-        set-silent: func(silent: bool);
-        has-gravity: func() -> bool;
-        set-has-gravity: func(gravity: bool);
-
-        get-width: func() -> f32;
-        get-height: func() -> f32;
-
-        set-rotation: func(yaw: f32, pitch: f32);
-
-        is-on-ground: func() -> bool;
-        is-on-fire: func() -> bool;
-        set-on-fire: func(on-fire: bool);
-        has-visual-fire: func() -> bool;
-        set-visual-fire: func(visual-fire: bool);
-
-        get-portal-cooldown: func() -> u32;
-        set-portal-cooldown: func(cooldown: u32);
-
         get-remaining-air: func() -> s32;
         set-remaining-air: func(air: s32);
         get-max-air: func() -> s32;
-
-        get-eye-height: func() -> f32;
-        get-eye-position: func() -> position;
 
         get-nearby-entities: func(x: f64, y: f64, z: f64) -> list<entity>;
 
@@ -495,35 +427,9 @@ interface %world {
 
         get-bounding-box: func() -> bounding-box;
 
-        is-in-water: func() -> bool;
-        is-in-lava: func() -> bool;
-        is-in-water-or-rain: func() -> bool;
 
-        /// Returns whether this entity is still valid (alive and not removed from the world).
-        is-valid: func() -> bool;
-        /// Returns whether this entity has died or been removed from the world.
-        is-dead: func() -> bool;
-
-        /// Returns the number of ticks this entity has been frozen in powder snow (0 to 140).
-        get-freeze-ticks: func() -> s32;
-        /// Sets the number of ticks this entity has been frozen in powder snow (0 to 140).
-        set-freeze-ticks: func(ticks: s32);
         /// Returns the maximum number of freeze ticks before this entity is fully frozen (140).
         get-max-freeze-ticks: func() -> s32;
-        /// Returns whether this entity is currently fully frozen (`freeze-ticks >= max-freeze-ticks`).
-        is-frozen: func() -> bool;
-
-        /// Adds a scoreboard tag to this entity (`/tag` parity). Returns false if already present or at capacity.
-        add-scoreboard-tag: func(tag: string) -> bool;
-        /// Removes a scoreboard tag from this entity. Returns false if the tag was not present.
-        remove-scoreboard-tag: func(tag: string) -> bool;
-        /// Returns all scoreboard tags attached to this entity.
-        get-scoreboard-tags: func() -> list<string>;
-        /// Returns whether this entity carries the specified scoreboard tag.
-        has-scoreboard-tag: func(tag: string) -> bool;
-
-        remove: func();
-
         /// Performs a raycast from the entity's eye position in its looking direction.
         raycast: func(max-distance: f64, fluid-handling: bool) -> option<raycast-result>;
 
@@ -759,157 +665,7 @@ interface %world {
     }
 
     /// Represents a Minecraft world (dimension).
-    resource %world {
-        /// Sets the block state at the specified position.
-        set-block-state: async func(pos: block-pos, state: u16, update-flags: block-flags);
-
-        /// Breaks the block at the specified position, playing break particles/sounds and optionally dropping its loot.
-        break-block: async func(pos: block-pos, drop-items: bool, update-flags: block-flags) -> bool;
-
-        /// Breaks the block at the specified position with an optional player/entity cause (`World::break_block`),
-        /// firing `BlockBreakEvent` and dropping vanilla loot using the player's held tool (including Fortune and Silk Touch)
-        /// unless `skip-drops` is set in `update-flags`.
-        break-block-as: async func(pos: block-pos, cause: option<entity>, update-flags: block-flags) -> bool;
-
-        /// Breaks the block at the specified position naturally and drops its vanilla loot as if mined with `tool`
-        /// (respecting `tool-required`, Fortune, and Silk Touch), optionally playing break particles/sounds.
-        break-block-naturally: async func(pos: block-pos, tool: option<item-stack>, trigger-effect: bool, update-flags: block-flags) -> bool;
-
-        /// Calculates and returns the vanilla loot table drops for the block at the specified position as if mined with `tool`,
-        /// without breaking the block or spawning item entities.
-        get-block-drops: async func(pos: block-pos, tool: option<item-stack>, entity: option<entity>) -> list<item-stack>;
-
-        /// Returns whether the given tool (or an empty hand if `none`) is an appropriate tool to harvest drops from the block at `pos`.
-        is-preferred-tool: async func(pos: block-pos, tool: option<item-stack>) -> bool;
-
-        /// Sets the block at the specified position using its default state.
-        set-block: async func(pos: block-pos, block: block, update-flags: block-flags);
-
-        /// Sets the block at the specified position by numerical block ID using its default state.
-        set-block-by-id: async func(pos: block-pos, block-id: u16, update-flags: block-flags);
-
-        /// Sets the block at the specified position by namespaced name using its default state.
-        /// Returns true if the block was recognized and set.
-        set-block-by-name: async func(pos: block-pos, name: string, update-flags: block-flags) -> bool;
-
-        /// Broadcasts a system message to all players in this world.
-        broadcast-system-message: func(message: text-component, overlay: bool);
-
-        /// Returns the scoreboard associated with this world.
-        get-scoreboard: func() -> scoreboard;
-
-        /// Plays a sound at the specified position for all players in the world.
-        play-sound: func(sound: sound, category: sound-category, pos: position, volume: f32, pitch: f32);
-
-        /// Plays a custom resource pack sound identifier at the specified position for all players in the world.
-        play-custom-sound: func(sound-name: string, category: sound-category, pos: position, volume: f32, pitch: f32);
-
-        /// Spawns particles at the specified position.
-        spawn-particle: func(particle: particle, pos: position, offset: position, max-speed: f32, count: s32);
-
-        /// Creates an explosion at the specified position.
-        create-explosion: async func(pos: position, power: f32, create-fire: bool, interaction: explosion-interaction);
-
-        /// Spawns an entity of the specified type at the given position.
-        spawn-entity: async func(entity-type: entity-type, pos: position) -> entity;
-
-        /// Spawns a dropped item entity with the given item stack at the exact position with zero initial velocity.
-        drop-item: async func(pos: position, item: item-stack) -> entity;
-
-        /// Spawns a dropped item entity with natural random block-drop velocity and offset around the given position.
-        drop-item-naturally: async func(pos: position, item: item-stack) -> entity;
-
-        /// Drops an item stack at the center of the given block position with natural random offset and velocity (`World::drop_stack`).
-        drop-stack: async func(pos: block-pos, item: item-stack);
-
-        /// Spawns one or more experience orbs totaling `amount` XP at the given position.
-        spawn-experience-orb: async func(pos: position, amount: u32);
-
-        /// Returns a list of all entities in this world.
-        get-entities: func() -> list<entity>;
-
-        /// Finds an entity in this world by its runtime entity ID.
-        get-entity-by-id: func(id: s32) -> option<entity>;
-
-        /// Finds an entity in this world by its UUID.
-        get-entity-by-uuid: func(id: uuid) -> option<entity>;
-
-        /// Returns all entities (including players) within the axis-aligned bounding box defined by `min` and `max`.
-        get-entities-in-box: func(min: position, max: position) -> list<entity>;
-
-        /// Spawns a lightning bolt at the specified position.
-        strike-lightning: async func(pos: position, effect-only: bool);
-
-        /// Performs a raycast from start position to end position to hit blocks.
-        ray-trace-blocks: func(start: position, end: position) -> option<position>;
-
-        /// Performs a raycast from start position to end position to hit blocks, with optional fluid handling.
-        ray-trace-block: func(start: position, end: position, include-fluids: bool) -> option<ray-trace-block-result>;
-
-        /// Performs a raycast from start position to end position to find the closest entity hit.
-        ray-trace-entity: func(start: position, end: position) -> option<ray-trace-entity-result>;
-
-        /// Performs a raycast from start position to end position to find all entities hit along the ray.
-        ray-trace-entities: func(start: position, end: position) -> list<ray-trace-entity-result>;
-
-        /// Returns the block entity at the specified position, if any.
-        get-block-entity: func(pos: block-pos) -> option<block-entity-type>;
-
-        /// Returns the raw NBT bytes of the block entity at the given position, if any.
-        get-block-entity-nbt: func(pos: block-pos) -> option<list<u8>>;
-
-        /// Restores a block entity from raw NBT bytes at the given position.
-        /// The NBT must contain a valid "id" field (e.g. "minecraft:chest").
-        set-block-entity-nbt: func(pos: block-pos, nbt-data: list<u8>) -> result<_, string>;
-
-        /// Sets a custom chunk generator for this world using a registered generator ID.
-        set-chunk-generator: func(generator-id: u32);
-
-        /// Sets a dedicated synchronous worldgen worker module with per-phase vanilla/custom routing.
-        /// It replaces the world's base generator and keeps its overlays.
-        /// Chunks that are already generated keep their terrain. Chunks still generating run their
-        /// remaining phases on the new worker, on top of what earlier phases wrote. Prefer
-        /// `server.create-world-with-worker` for new worlds.
-        @since(version = 0.3.0)
-        set-worldgen-worker: async func(wasm-bytes: list<u8>, config: list<u8>, phases: generator-phases) -> result<_, string>;
-
-        /// Adds a worldgen worker as an overlay and returns its ID.
-        /// The world's base generator still decides every phase, including vanilla ones. Overlays
-        /// run after it in the phases they pick, lowest `priority` first, ties in the order added.
-        /// Their `run-vanilla` always returns false. Fails on flat worlds.
-        /// Vanilla structures are placed on the base generator's terrain and biomes, not on what
-        /// overlays change. Chunks that are already generated don't get the overlay. Overlays are removed when the
-        /// plugin that added them unloads.
-        @since(version = 0.3.0)
-        add-worldgen-worker: async func(
-            priority: s32,
-            wasm-bytes: list<u8>,
-            config: list<u8>,
-            phases: overlay-phases,
-        ) -> result<u32, string>;
-
-        /// Removes an overlay this plugin added with `add-worldgen-worker`.
-        @since(version = 0.3.0)
-        remove-worldgen-worker: async func(id: u32) -> result<_, string>;
-
-        /// Removes the block entity at the specified position, if any.
-        remove-block-entity: func(pos: block-pos);
-
-        /// Plays a sound with an explicit random seed for audible players in the world (Java Edition only).
-        play-sound-with-seed: func(sound: sound, category: sound-category, pos: position, volume: f32, pitch: f32, seed: s64);
-
-        /// Spawns particles with Java `CParticle` extra data bytes and long-distance force flag (Java Edition only).
-        spawn-particle-raw: func(particle: particle, force: bool, pos: position, offset: position, max-speed: f32, count: s32, data: list<u8>);
-
-        /// Spawns an entity of the specified type at the given position and rotation using an explicit UUID.
-        spawn-entity-with-uuid: async func(entity-type: entity-type, pos: position, id: uuid, yaw: f32, pitch: f32) -> option<entity>;
-
-        /// Spawns a dropped item entity with an explicit UUID, position, and rotation.
-        spawn-item-with-uuid: async func(pos: position, item: item-stack, id: uuid, yaw: f32, pitch: f32) -> option<entity>;
-
-        /// Spawns an experience orb entity with an explicit UUID, XP value, position, and rotation.
-        spawn-experience-orb-with-uuid: async func(pos: position, amount: u32, id: uuid, yaw: f32, pitch: f32) -> option<entity>;
-    }
+    resource %world {}
 
     /// Controls how a chunk generation stage is executed.
     @since(version = 0.3.0)

@@ -2,7 +2,10 @@ use pumpkin_plugin_api::{
     Context, GameRule, Plugin, PluginMetadata, Result,
     host::{
         common::{BlockPos, NbtTag, NbtTree},
+        item_stack::ItemStack,
         logging,
+        sounds::{Sound, SoundCategory},
+        world::BlockFlags,
         world::HeightmapType,
     },
     register_plugin,
@@ -68,7 +71,7 @@ impl Plugin for Probe {
         if restored_bits != u64::MAX {
             return Err("legacy clock lost its high bit".into());
         }
-        let id = world.get_uuid();
+        let world_id = world.get_uuid();
         let rain = world.get_weather_duration();
         let dimension = world.get_dimension();
         let border = worlds[0].get_world_border();
@@ -102,6 +105,42 @@ impl Plugin for Probe {
         {
             return Err("legacy terrain adapters disagree".into());
         }
+        let point = (-47.5, 200., 16.5);
+        world.play_sound_with_seed(
+            Sound::AmbientCave,
+            SoundCategory::Master,
+            point,
+            0.5,
+            1.,
+            17,
+        );
+        let item = world
+            .drop_item(point, ItemStack::new("minecraft:stone", 2))
+            .await;
+        let id = item.get_id();
+        let found = world
+            .get_entity_by_id(id as i32)
+            .ok_or("missing legacy drop")?;
+        let drops = world
+            .get_block_drops(pos, Some(ItemStack::new("minecraft:stone", 1)), Some(found))
+            .await;
+        if !drops.is_empty()
+            || item.get_id() != id
+            || world
+                .set_block_by_name(pos, "pumpkin:missing".into(), BlockFlags::empty())
+                .await
+        {
+            return Err("legacy block or item transfer failed".into());
+        }
+        item.set_on_fire(true);
+        if !item.has_visual_fire() || item.is_dead() {
+            return Err("legacy entity state failed".into());
+        }
+        item.set_visual_fire(false);
+        item.remove();
+        if item.has_visual_fire() || !item.is_dead() {
+            return Err("legacy entity removal failed".into());
+        }
         drop(loaded);
         drop(worlds);
         let x = chunk.get_x();
@@ -112,7 +151,7 @@ impl Plugin for Probe {
             logging::Level::Info,
             &format!(
                 "releasedprobe limit={limit} vanilla={enabled} diameter={size} chunk={x},{z} world={dimension}/{}/{} rain={rain}",
-                id.high, id.low
+                world_id.high, world_id.low
             ),
         );
         Ok(())

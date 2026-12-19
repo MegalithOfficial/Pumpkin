@@ -32,7 +32,7 @@ macro_rules! block_entities {
         })+
 
         impl BlockEntityType {
-            pub(crate) fn from_host(
+            pub fn from_host(
                 state: &mut PluginHostState,
                 entity: Arc<dyn entities::BlockEntity>,
             ) -> wasmtime::Result<Option<Self>> {
