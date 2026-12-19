@@ -32,6 +32,7 @@ struct Attr {
     blocking: bool,
     constructor: bool,
     static_method: bool,
+    resource_method: bool,
     method: Option<Option<String>>,
     guest_allocation_error: bool,
 }
@@ -101,6 +102,7 @@ fn attr(attrs: &[Attribute], names: &Names) -> Result<Option<Attr>, String> {
                         })?;
                     }
                 }
+                "resource_method" => opts.resource_method = true,
                 "method" => {
                     opts.method = Some(if meta.input.peek(syn::Token![=]) {
                         let name = meta.value()?.parse::<syn::LitStr>()?.value();
@@ -125,6 +127,16 @@ fn attr(attrs: &[Attribute], names: &Names) -> Result<Option<Attr>, String> {
             Ok(())
         })
         .map_err(|e| e.to_string())?;
+        if opts.resource_method
+            && seen.iter().any(|option| {
+                !matches!(
+                    option.as_str(),
+                    "resource_method" | "name" | "blocking" | "guest_allocation_error"
+                )
+            })
+        {
+            return Err("conflicting resource method options".into());
+        }
         if opts.structural
             && seen.len() != 1
             && (opts.import.is_none() || opts.name.is_none() || seen.len() != 3)
@@ -209,6 +221,7 @@ pub struct Operation {
     /// Explicit Rust SDK convenience method. Does not change the wire signature.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sdk_method: Option<String>,
+    pub resource_method: Option<(String, String)>,
     pub path: String,
     pub name: String,
     pub resource: Option<String>,
@@ -1068,7 +1081,24 @@ impl Resolver<'_> {
         } else {
             None
         };
+        let resource_method = if opts.resource_method {
+            let Some(Parameter::Guest(_, Value::BorrowedField { module, name })) =
+                params.iter().find(|p| matches!(p, Parameter::Guest(..)))
+            else {
+                return Err(
+                    "resource_method requires a borrowed resource as the first guest parameter"
+                        .into(),
+                );
+            };
+            if kind != Kind::Function {
+                return Err("resource_method requires a free Rust function".into());
+            }
+            Some((module.clone(), name.to_kebab_case()))
+        } else {
+            None
+        };
         Ok(Operation {
+            resource_method,
             sdk_method,
             path: format!("{}::{}", owner.unwrap_or(self.module), sig.ident),
             name,
@@ -1171,7 +1201,7 @@ fn analyze(
                 let Some(opts) = attr(&alias.attrs, &resolver.names)? else {
                     continue;
                 };
-                if opts.method.is_some() {
+                if opts.method.is_some() || opts.resource_method {
                     return Err("method requires an operation".into());
                 }
                 if opts.guest_allocation_error {
@@ -1312,7 +1342,7 @@ fn analyze(
                     return Err("impl requires #[api(resource = ...)]".into());
                 };
                 if opts.name.is_some()
-                    || opts.method.is_some()
+                    || (opts.method.is_some() || opts.resource_method)
                     || opts.skip
                     || opts.constructor
                     || opts.static_method
@@ -1365,7 +1395,7 @@ fn analyze(
             || opts.guest_allocation_error
             || opts.constructor
             || opts.name.is_some()
-            || opts.method.is_some()
+            || (opts.method.is_some() || opts.resource_method)
         {
             return Err(format!("{ident}: expected a public, non-generic API value"));
         }
@@ -1484,7 +1514,7 @@ fn analyze(
         } else {
             &op.name
         };
-        if op.resource.is_some()
+        if (op.resource.is_some() || op.resource_method.is_some())
             && matches!(binding, "drop" | "handle" | "take-handle" | "from-handle")
         {
             return Err(format!("{binding} is reserved for resource cleanup"));

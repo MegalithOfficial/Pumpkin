@@ -32,6 +32,7 @@ impl Signature {
 
     pub fn moves_receiver(&self, new: &Self) -> bool {
         self.method_to_function(new)
+            || new.method_to_function(self)
             || (!self.callback
                 && !new.callback
                 && matches!(

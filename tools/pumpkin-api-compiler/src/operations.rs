@@ -4,7 +4,11 @@ use crate::compat::{ResourceInput, Route};
 use heck::{ToKebabCase, ToSnakeCase, ToUpperCamelCase};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
-use std::{collections::BTreeMap, fmt::Write};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write,
+    path::PathBuf,
+};
 use wit_encoder::Ident;
 
 fn wire_name(name: &str) -> String {
@@ -18,6 +22,28 @@ impl Field {
 }
 
 impl Value {
+    fn dependencies(&self, deps: &mut BTreeSet<String>) {
+        match self {
+            Self::OwnedField { module, .. }
+            | Self::BorrowedField { module, .. }
+            | Self::Mapped {
+                module: Some(module),
+                ..
+            }
+            | Self::Imported { module, .. } => {
+                deps.insert(module.clone());
+            }
+            Self::Option(inner) | Self::List(inner) | Self::Slice(inner) => {
+                inner.dependencies(deps)
+            }
+            Self::Pair(a, b) | Self::Result(a, b) => {
+                a.dependencies(deps);
+                b.dependencies(deps);
+            }
+            _ => {}
+        }
+    }
+
     fn wire(&self) -> String {
         match self {
             Self::Unit => "_".into(),
@@ -257,7 +283,7 @@ pub(super) fn structural_types(
 }
 
 fn signature(wit: &mut String, op: &Operation) {
-    let indent = if op.resource.is_some() {
+    let indent = if op.resource.is_some() || op.resource_method.is_some() {
         "        "
     } else {
         "    "
@@ -270,6 +296,7 @@ fn signature(wit: &mut String, op: &Operation) {
             Parameter::Context { .. } => None,
             Parameter::Guest(name, ty) => Some(format!("{}: {}", wire_name(name), ty.wire())),
         })
+        .skip(usize::from(op.resource_method.is_some()))
         .collect::<Vec<_>>()
         .join(", ");
     if op.kind == Kind::Constructor {
@@ -314,6 +341,122 @@ pub fn wit(api: &Interface) -> String {
     append_declarations(api, wit)
 }
 
+fn check_dependencies<'a>(
+    owner: &'a str,
+    graph: &'a BTreeMap<String, BTreeSet<String>>,
+    stack: &mut Vec<&'a str>,
+    done: &mut BTreeSet<&'a str>,
+) -> Result<(), String> {
+    if let Some(start) = stack.iter().position(|node| *node == owner) {
+        return Err(format!(
+            "interface dependency cycle: {} -> {owner}",
+            stack[start..].join(" -> ")
+        ));
+    }
+    if done.insert(owner)
+        && let Some(deps) = graph.get(owner)
+    {
+        stack.push(owner);
+        for dep in deps {
+            check_dependencies(dep, graph, stack, done)?;
+        }
+        stack.pop();
+    }
+    Ok(())
+}
+
+/// A retained resource owns its methods even when several Rust modules implement them.
+pub(crate) fn resource_methods(
+    modules: &[Interface],
+    inputs: &BTreeMap<PathBuf, String>,
+    files: &mut BTreeMap<PathBuf, String>,
+) -> Result<(), String> {
+    let mut methods = BTreeMap::<_, Vec<_>>::new();
+    for op in modules.iter().flat_map(|m| &m.operations) {
+        if let Some(key) = &op.resource_method {
+            methods.entry(key).or_default().push(op);
+        }
+    }
+    let mut graph = BTreeMap::<String, BTreeSet<String>>::new();
+    let mut slots = 0;
+    for (path, source) in inputs
+        .iter()
+        .filter(|(p, _)| !files.contains_key(*p))
+        .chain(files.iter())
+    {
+        let owner = path
+            .file_stem()
+            .and_then(|n| n.to_str())
+            .ok_or("invalid WIT filename")?;
+        for line in source.lines().map(str::trim) {
+            if line == "// Generated resource methods" {
+                slots += 1;
+            }
+            if let Some((dep, _)) = line.strip_prefix("use ").and_then(|s| s.split_once(".{")) {
+                graph
+                    .entry(owner.into())
+                    .or_default()
+                    .insert(dep.trim_start_matches('%').into());
+            }
+        }
+    }
+    for ((owner, _), ops) in &methods {
+        let deps = graph.entry(owner.clone()).or_default();
+        for op in ops {
+            for ty in op
+                .params
+                .iter()
+                .filter_map(|p| match p {
+                    Parameter::Guest(_, ty) => Some(ty),
+                    Parameter::Context { .. } => None,
+                })
+                .chain([&op.result])
+            {
+                ty.dependencies(deps);
+            }
+        }
+        deps.remove(owner);
+    }
+    let mut done = BTreeSet::new();
+    for owner in graph.keys() {
+        check_dependencies(owner, &graph, &mut Vec::new(), &mut done)?;
+    }
+    for ((owner, resource), ops) in methods {
+        let path = PathBuf::from(format!("{owner}.wit"));
+        let source = files
+            .get(&path)
+            .or_else(|| inputs.get(&path))
+            .ok_or_else(|| format!("missing owner {owner}.{resource}"))?;
+        let name = wire_name(resource);
+        let empty = format!("    resource {name};");
+        let start = format!("    resource {name} {{\n        // Generated resource methods\n");
+        let mut block = start.clone();
+        for op in ops {
+            signature(&mut block, op);
+        }
+        block.push_str("    }");
+        let old = if let Some((_, rest)) = source.split_once(&start) {
+            slots -= 1;
+            let (body, _) = rest
+                .split_once("\n    }")
+                .ok_or_else(|| format!("unterminated {owner}.{resource}"))?;
+            format!("{start}{body}\n    }}")
+        } else {
+            empty
+        };
+        if source.matches(&old).count() != 1 {
+            return Err(format!(
+                "{owner}.{resource}: expected one retained opaque resource"
+            ));
+        }
+        files.insert(path, source.replacen(&old, &block, 1));
+    }
+    if slots != 0 {
+        return Err("stale generated resource methods without a Rust owner".into());
+    }
+    Ok(())
+}
+
 pub(crate) fn append_declarations(api: &Interface, mut wit: String) -> String {
     for alias in &api.aliases {
         docs(&mut wit, "    ", &alias.docs);
@@ -343,7 +486,11 @@ pub(crate) fn append_declarations(api: &Interface, mut wit: String) -> String {
         }
         wit.push_str("    }\n\n");
     }
-    for op in api.operations.iter().filter(|o| o.kind == Kind::Function) {
+    for op in api
+        .operations
+        .iter()
+        .filter(|o| o.kind == Kind::Function && o.resource_method.is_none())
+    {
         signature(&mut wit, op);
         wit.push('\n');
     }
@@ -508,10 +655,6 @@ fn operation<'a>(
 ) -> Result<(&'a Interface, &'a Operation), String> {
     let (_, target) = path.split_once('/').ok_or("missing operation owner")?;
     let (module, item) = target.split_once('/').ok_or("missing operation name")?;
-    let api = modules
-        .iter()
-        .find(|api| api.name == module)
-        .ok_or_else(|| format!("{path}: missing Rust interface"))?;
     let is_static = item.starts_with("[static]");
     let (owner, name) = match item
         .strip_prefix("[method]")
@@ -523,6 +666,23 @@ fn operation<'a>(
         }
         None => (None, item),
     };
+    if !is_static && let Some(owner) = owner {
+        for api in modules {
+            if let Some(op) = api.operations.iter().find(|op| {
+                op.name == name
+                    && op
+                        .resource_method
+                        .as_ref()
+                        .is_some_and(|(m, r)| m == module && r == owner)
+            }) {
+                return Ok((api, op));
+            }
+        }
+    }
+    let api = modules
+        .iter()
+        .find(|api| api.name == module)
+        .ok_or_else(|| format!("{path}: missing Rust interface"))?;
     let op = api
         .operations
         .iter()
@@ -629,10 +789,19 @@ fn method(
     let mut borrow = TokenStream::new();
     if let Kind::Method { mutable } = op.kind {
         let res = format_ident!("{}", op.resource.as_ref().unwrap().to_upper_camel_case());
-        if let Some(input) = adaptation(0) {
-            let ResourceInput::Project(project) = input else {
-                return Err("cannot consume a method receiver".into());
+        if let Some(ResourceInput::Take) = adaptation(0) {
+            params.push(quote!(receiver: Resource<#module::#res>));
+            let take = with_state(op.execution, quote!(state.take(receiver)));
+            transfers.extend(quote!(let receiver = #take;));
+            let value = if let Some(owner) = mapped {
+                quote!(#owner(receiver?))
+            } else {
+                quote!(receiver?)
             };
+            let mutability = mutable.then(|| quote!(mut));
+            checked.extend(quote!(let #mutability receiver = #value;));
+            args.push(quote!(&#mutability receiver));
+        } else if let Some(ResourceInput::Project(project)) = adaptation(0) {
             if mutable {
                 return Err("cannot project a mutable method receiver".into());
             }
@@ -987,12 +1156,24 @@ pub fn opaque_handles(
             code.extend(quote!(impl crate::pumpkin::plugin::#module::Host for PluginHostState {}));
         }
         for (name, id) in &interface.types {
+            let methods = apis
+                .iter()
+                .flat_map(|api| {
+                    api.operations.iter().filter_map(move |op| {
+                        op.resource_method
+                            .as_ref()
+                            .filter(|(m, r)| m == owner && r == name)
+                            .map(|_| (api, op))
+                    })
+                })
+                .collect::<Vec<_>>();
             if !matches!(package.types[*id].kind, wit_parser::TypeDefKind::Resource)
                 || api.is_some_and(|api| api.resources.values().any(|r| r == name))
-                || interface
-                    .functions
-                    .values()
-                    .any(|f| f.kind.resource() == Some(*id))
+                || (methods.is_empty()
+                    && interface
+                        .functions
+                        .values()
+                        .any(|f| f.kind.resource() == Some(*id)))
             {
                 continue;
             }
@@ -1024,9 +1205,23 @@ pub fn opaque_handles(
                 let path = syn::parse_str::<syn::Path>(&path).map_err(|e| e.to_string())?;
                 code.extend(quote!(impl FromResource for #wire { type Internal = #path; }));
             }
-            let drop = resource_drop(wire);
+            let mut direct = resource_drop(wire);
+            let mut deferred = TokenStream::new();
+            for (api, op) in methods {
+                let source = format_ident!("{}", api.name.to_snake_case());
+                let body = method(op, &source, None, &api.mapped_resources, apis, None)?;
+                if op.execution == Execution::Sync {
+                    direct.extend(body);
+                } else {
+                    deferred.extend(body);
+                }
+            }
+            if !deferred.is_empty() {
+                let concurrent = format_ident!("{host}WithStore");
+                code.extend(quote!(impl crate::pumpkin::plugin::#module::#concurrent<PluginHostState> for HasSelf<PluginHostState> {#deferred}));
+            }
             code.extend(quote! {
-                impl crate::pumpkin::plugin::#module::#host for PluginHostState { #drop }
+                impl crate::pumpkin::plugin::#module::#host for PluginHostState { #direct }
             });
         }
     }
@@ -1073,11 +1268,9 @@ pub fn host(api: &Interface) -> Result<TokenStream, String> {
             .map_err(|e| e.to_string())?;
         let mut direct = TokenStream::new();
         let mut deferred = TokenStream::new();
-        for op in api
-            .operations
-            .iter()
-            .filter(|o| o.resource.as_ref() == resource.map(|(_, n)| n))
-        {
+        for op in api.operations.iter().filter(|o| {
+            o.resource_method.is_none() && o.resource.as_ref() == resource.map(|(_, n)| n)
+        }) {
             let tokens = method(
                 op,
                 &module,

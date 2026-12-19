@@ -425,7 +425,7 @@ fn typed_method(
     };
     let params = quote!((handle,#(#args,)*):(Resource<#handle>,#(#types,)*));
     let inputs = args.iter().map(|arg| quote!(#arg)).collect::<Vec<_>>();
-    let args = if route.adapter.is_some() || !route.resources.is_empty() {
+    let args = if route.adapter.is_some() {
         inputs
     } else {
         bindings.arguments(route, &inputs)?

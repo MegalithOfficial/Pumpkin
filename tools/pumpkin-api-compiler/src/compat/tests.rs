@@ -1382,3 +1382,34 @@ fn blocking_service_rejects_nested_handle_transfers() -> Result<(), String> {
     assert!(error.contains("explicit adapter"), "{error}");
     Ok(())
 }
+
+#[test]
+fn moving_a_free_function_to_a_method_preserves_owned_world() -> Result<(), String> {
+    let old = contract(
+        2,
+        "interface worlds { resource realm; players: func(world-ref: realm) -> list<u32>; }",
+    )?;
+    let new = contract(
+        3,
+        "interface worlds { resource realm { players: func() -> list<u32>; } }",
+    )?;
+    let source = "fixture:api/worlds/players";
+    let mut rules = Rules::default();
+    rules.renames.insert(
+        source.into(),
+        "fixture:api/worlds/[method]realm.players".into(),
+    );
+    assert!(plan(&[&old, &new], &[rules.clone()]).is_err());
+    rules.take_inputs.insert(format!("{source}/world-ref"));
+    let routes = plan(&[&old, &new], &[rules])?;
+    assert_eq!(routes[0].resources.get(&0), Some(&ResourceInput::Take));
+    let module = crate::api::discover(
+        "worlds",
+        r#"
+        pub struct Realm;
+        #[api(resource="realm")] impl Realm { pub fn players(&self) -> Vec<u32> { vec![] } }
+    "#,
+    )?;
+    crate::operations::resource_adapter(&[module], &routes[0], &syn::parse_quote!(old_players))?;
+    Ok(())
+}

@@ -791,3 +791,22 @@ fn explicit_reexports_preserve_skips() {
         .is_err()
     );
 }
+
+#[test]
+fn resource_methods_require_a_direct_borrow() {
+    let api = |receiver: &str| {
+        discover(
+            "actions",
+            &format!(
+                r#"
+        #[api(resource="actors")] pub type Actor = crate::Actor;
+        #[api(resource_method)] pub async fn ping(actor: {receiver}, visible: bool) -> Result<(), String> {{ Ok(()) }}
+    "#
+            ),
+        )
+    };
+    assert!(api("&Actor").is_ok());
+    for invalid in ["Actor", "Option<&Actor>", "u32"] {
+        assert!(api(invalid).is_err());
+    }
+}

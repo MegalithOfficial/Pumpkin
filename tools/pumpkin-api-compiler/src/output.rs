@@ -259,6 +259,7 @@ fn api_files(
     if let Some(path) = by_owner.keys().next() {
         return Err(format!("missing structural owner {}", path.display()).into());
     }
+    operations::resource_methods(modules, inputs, &mut files)?;
     files.insert("plugin.wit".into(), world);
     Ok(files)
 }
@@ -500,4 +501,30 @@ fn record_cannot_use_automatic_enum_mapping() -> Result<()> {
             .contains("common.Position must be an enum")
     );
     Ok(())
+}
+
+#[test]
+fn resource_method_cycle_reports_both_owners() {
+    let api = api::discover(
+        "actions",
+        r#"
+        #[api(resource="actors")] pub type Actor = crate::Actor;
+        #[api(resource="levels")] pub type Level = crate::Level;
+        #[api(resource_method)] pub fn level(actor: &Actor) -> Level {}
+        #[api(resource_method)] pub fn actors(level: &Level) -> Vec<Actor> {}
+    "#,
+    )
+    .unwrap();
+    let inputs = BTreeMap::from([
+        (
+            "actors.wit".into(),
+            "interface actors {\n    resource actor;\n}".into(),
+        ),
+        (
+            "levels.wit".into(),
+            "interface levels {\n    resource level;\n}".into(),
+        ),
+    ]);
+    let err = operations::resource_methods(&[api], &inputs, &mut BTreeMap::new()).unwrap_err();
+    assert!(err.contains("actors -> levels -> actors"), "{err}");
 }
