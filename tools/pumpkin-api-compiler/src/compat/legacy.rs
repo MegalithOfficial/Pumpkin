@@ -102,9 +102,6 @@ fn method(
 ) -> Result<TokenStream, String> {
     let (owner, legacy) = route.source.rsplit_once('/').ok_or("missing source")?;
     let source = interface_fn(old, owner, legacy)?;
-    let typed = |call, definitions: &mut Definitions| {
-        typed_method(old, source, handle, call, route, bindings, definitions)
-    };
     if route.adapter.is_some() || !route.resources.is_empty() {
         let call = if let Some(adapter) = &route.adapter {
             let adapter = syn::parse_str::<syn::Ident>(adapter).map_err(|e| e.to_string())?;
@@ -113,19 +110,19 @@ fn method(
             let method = super::tracks::resource_method(old, route)?;
             quote!(PluginHostState::#method)
         };
-        return typed(call, definitions);
+        return typed_method(old, source, handle, call, route, bindings, definitions);
     }
     let (target, name) = route.target.rsplit_once('/').ok_or("missing target")?;
     let module_name = target.rsplit('/').next().unwrap();
     let module = format_ident!("{}", module_name.to_snake_case());
     let method = format_ident!("{}", name.to_snake_case());
+    let f = interface_fn(current, target, name)?;
     if source.kind.is_async() {
-        let f = interface_fn(current, target, name)?;
         if !f.kind.is_async() {
             return Err(format!("{legacy}: expected an async service target"));
         }
         let call = quote!(<HasSelf<PluginHostState> as crate::pumpkin::plugin::#module::HostWithStore<PluginHostState>>::#method);
-        return typed(call, definitions);
+        return typed_method(current, f, handle, call, route, bindings, definitions);
     }
     let Some(op) = modules
         .iter()
@@ -143,9 +140,8 @@ fn method(
     };
     if op.execution == Execution::Sync {
         let call = quote!(crate::pumpkin::plugin::#module::Host::#method);
-        return typed(call, definitions);
+        return typed_method(current, f, handle, call, route, bindings, definitions);
     }
-    let f = interface_fn(current, target, name)?;
     let mut types = wit_bindgen_core::Types::default();
     if f.params.iter().map(|p| p.ty).chain(f.result).any(|ty| {
         let info = types.type_info(current, &ty);
@@ -158,11 +154,11 @@ fn method(
     let args = (1..source.params.len())
         .map(|i| format_ident!("arg_{i}"))
         .collect::<Vec<_>>();
-    let types = source
+    let types = f
         .params
         .iter()
-        .skip(1)
-        .map(|p| types::wire(old, p.ty, &route.layout, definitions))
+        .take(args.len())
+        .map(|p| wire_type(current, p.ty))
         .collect::<Result<Vec<_>, _>>()?;
     let values = args.iter().map(|a| quote!(#a)).collect::<Vec<_>>();
     let mut mapped = bindings.arguments(route, &values)?.into_iter();
@@ -396,8 +392,23 @@ fn typed_method(
     let mut types = Vec::new();
     let mut cleanup = TokenStream::new();
     let (_, legacy) = route.source.rsplit_once('/').ok_or("missing source")?;
-    let layout = &route.layout;
-    for (index, param) in f.params.iter().skip(1).enumerate() {
+    // Custom adapters see the old record types. Forwarded services use the
+    // current nominal types but lift only the original guest arguments.
+    let historical = route.adapter.is_some() || !route.resources.is_empty();
+    let current = Layout::default();
+    let layout = if historical { &route.layout } else { &current };
+    let count = route
+        .args
+        .iter()
+        .filter(|a| matches!(a, super::Argument::Input(_)))
+        .count();
+    for (index, param) in f
+        .params
+        .iter()
+        .skip(usize::from(historical))
+        .take(count)
+        .enumerate()
+    {
         let arg = format_ident!("arg_{index}");
         types.push(types::wire(resolve, param.ty, layout, defs)?);
         cleanup.extend(discard(resolve, param.ty, quote!(#arg), layout, defs)?);
