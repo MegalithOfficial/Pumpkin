@@ -41,6 +41,9 @@ pub struct Field {
     pub name: String,
     pub docs: Option<String>,
     pub ty: Type,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default: Option<FieldDefault>,
+    pub hidden: bool,
 }
 
 /// Inputs for a development contract. Frozen packages keep their published WIT.
@@ -205,7 +208,12 @@ fn event_attr<'a>(attrs: &'a [Attribute], path: &str) -> Result<Option<&'a Attri
     Ok(first)
 }
 
-fn writeback(item: &ItemStruct, path: &str, cancellable: bool) -> Result<Writeback, String> {
+fn writeback(
+    item: &ItemStruct,
+    path: &str,
+    cancellable: bool,
+    fields: &mut [Field],
+) -> Result<Writeback, String> {
     let attr = event_attr(&item.attrs, path)?;
     let selective = match attr {
         None => false,
@@ -227,30 +235,55 @@ fn writeback(item: &ItemStruct, path: &str, cancellable: bool) -> Result<Writeba
             }
         },
     };
-    let mut fields = Vec::new();
-    for field in &item.fields {
-        let name = field.ident.as_ref().expect("named event field");
-        let Some(marker) = event_attr(&field.attrs, &format!("{path}.{name}"))? else {
+    let mut writable = Vec::new();
+    for (field, resolved) in item.fields.iter().zip(fields) {
+        let location = format!("{path}.{}", resolved.name);
+        let Some(marker) = event_attr(&field.attrs, &location)? else {
             continue;
         };
-        if !selective
-            || !marker
-                .parse_args::<syn::Ident>()
-                .is_ok_and(|id| id == "writable")
+        match marker
+            .parse_args::<syn::Meta>()
+            .map_err(|e| format!("{location}: {e}"))?
         {
-            return Err(format!(
-                "{path}.{name}: expected #[event(writable)] on a selective event"
-            ));
+            syn::Meta::Path(key) if key.is_ident("writable") && selective => {
+                writable.push(resolved.name.clone())
+            }
+            syn::Meta::NameValue(meta)
+                if meta.path.is_ident("hidden") || meta.path.is_ident("default") =>
+            {
+                resolved.hidden = meta.path.is_ident("hidden");
+                let syn::Expr::Lit(syn::ExprLit {
+                    lit: syn::Lit::Str(value),
+                    ..
+                }) = meta.value
+                else {
+                    return Err(format!("{location}: expected an event default string"));
+                };
+                resolved.default = Some(match value.value().as_str() {
+                    "none" => FieldDefault::None,
+                    "white" => FieldDefault::White,
+                    "air" => FieldDefault::Air,
+                    "fire" => FieldDefault::Fire,
+                    "ice" => FieldDefault::Ice,
+                    "snow" => FieldDefault::Snow,
+                    "water" => FieldDefault::Water,
+                    value => return Err(format!("{location}: unknown event default {value}")),
+                });
+            }
+            _ => {
+                return Err(format!(
+                    "{location}: expected a default, hidden value or writable field on a selective event"
+                ));
+            }
         }
-        fields.push(name.to_string());
     }
     if attr.is_none() {
         return Ok(Writeback::Replace);
     }
     if cancellable {
-        fields.push("cancelled".into());
+        writable.push("cancelled".into());
     }
-    Ok(Writeback::Only(fields))
+    Ok(Writeback::Only(writable))
 }
 
 fn parse_event(item: &ItemStruct, path: String, names: &Names) -> Result<Event, String> {
@@ -279,6 +312,8 @@ fn parse_event(item: &ItemStruct, path: String, names: &Names) -> Result<Event, 
             .lower(&field.ty)
             .map_err(|e| format!("{path}.{name}: {e}"))?;
         result.push(Field {
+            default: None,
+            hidden: false,
             name,
             docs: extract_doc_comments(&field.attrs),
             ty,
@@ -287,13 +322,15 @@ fn parse_event(item: &ItemStruct, path: String, names: &Names) -> Result<Event, 
     // Mirror pumpkin_macros::cancellable, which appends this field after parsing.
     if cancellable {
         result.push(Field {
+            default: None,
+            hidden: false,
             name: "cancelled".into(),
             docs: None,
             ty: Type::named("bool"),
         });
     }
     Ok(Event {
-        writeback: writeback(item, &path, cancellable)?,
+        writeback: writeback(item, &path, cancellable, &mut result)?,
         path,
         docs: extract_doc_comments(&item.attrs),
         cancellable,

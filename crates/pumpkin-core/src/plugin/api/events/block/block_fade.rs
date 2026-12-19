@@ -19,6 +19,7 @@ pub struct BlockFadeEvent {
     pub block_pos: BlockPos,
 
     /// The block fading.
+    #[event(hidden = "ice")]
     pub block: &'static Block,
 }
 

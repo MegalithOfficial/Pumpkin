@@ -29,6 +29,7 @@ pub struct PlayerInteractEntityEvent {
     pub action: ActionType,
 
     /// The position on the entity that was clicked (only for `InteractAt`).
+    #[event(hidden = "none")]
     pub target_position: Option<Vector3<f64>>,
 
     /// Whether the player was sneaking during the interaction.

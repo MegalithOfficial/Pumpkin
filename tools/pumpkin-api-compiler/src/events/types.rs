@@ -82,11 +82,12 @@ impl Names {
         match tree {
             UseTree::Path(p) => {
                 let name = p.ident.to_string();
-                if name == "super" && !prefix.is_empty() {
-                    if let Some((parent, _)) = prefix.trim_end_matches("::").rsplit_once("::") {
-                        self.import(&format!("{parent}::"), &p.tree, conditional);
-                        return;
-                    }
+                if name == "super"
+                    && !prefix.is_empty()
+                    && let Some((parent, _)) = prefix.trim_end_matches("::").rsplit_once("::")
+                {
+                    self.import(&format!("{parent}::"), &p.tree, conditional);
+                    return;
                 }
                 let root = match (prefix.is_empty(), name.as_str()) {
                     (true, "crate") => &self.root,

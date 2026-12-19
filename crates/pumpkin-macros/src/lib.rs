@@ -14,6 +14,8 @@ use syn::{Block as SynBlock, Expr, Field, Fields, ItemStruct, Stmt, parse_macro_
 /// Event codegen defaults to replacing the payload. Use `#[event(cancel_only)]`
 /// for cancellation alone, or `#[event(writeback = "selective")]` and mark
 /// writable fields with `#[event(writable)]`. Both include cancellation when supported.
+/// Field defaults apply during reconstruction. `#[event(hidden = "air")]`
+/// also omits the field from WIT, while `#[event(default = "none")]` keeps it.
 #[proc_macro_derive(Event, attributes(event))]
 pub fn event(item: TokenStream) -> TokenStream {
     let ast = parse_macro_input!(item as DeriveInput);

@@ -152,6 +152,8 @@ fn writeback_annotations() {
     for source in [
         "#[event(cancel_only)] struct Tick {}",
         "#[event()] struct Tick {}",
+        r#"struct Tick { #[event(hidden = "unknown")] field: bool }"#,
+        r#"struct Tick { #[event(default = "none")] #[event(writable)] field: bool }"#,
         "struct Tick { #[event(writable)] field: bool }",
         "#[cancellable] #[event(cancel_only)] struct Tick { #[event(writable)] field: bool }",
         "#[cancellable] #[event(cancel_only)] #[event(cancel_only)] struct Tick {}",

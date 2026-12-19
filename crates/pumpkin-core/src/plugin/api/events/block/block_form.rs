@@ -19,6 +19,7 @@ pub struct BlockFormEvent {
     pub block_pos: BlockPos,
 
     /// The formed block type.
+    #[event(hidden = "snow")]
     pub block: &'static Block,
 }
 

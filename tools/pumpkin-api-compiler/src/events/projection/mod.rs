@@ -84,7 +84,7 @@ pub(super) fn resolve_event<'a>(name: &str, core: &'a Event) -> Result<ResolvedE
                 } else {
                     types::map(&field.ty).map_err(|e| format!("{source}: {e}"))?
                 };
-                if let Some((default, expected, exposed)) = default_value(name, source) {
+                if let Some(default) = field.default {
                     // Several unrelated Rust values share the WIT string representation.
                     let compatible = match default {
                         FieldDefault::White => named(
@@ -94,13 +94,13 @@ pub(super) fn resolve_event<'a>(name: &str, core: &'a Event) -> Result<ResolvedE
                         FieldDefault::None => matches!(conversion, Conversion::Option(_)),
                         _ => conversion == Conversion::BlockName,
                     };
-                    if !compatible || ty != expected {
+                    if !compatible {
                         return Err(format!(
                             "{source}: incompatible default {default:?} for {ty}"
                         ));
                     }
                     event.defaults.insert(source, default);
-                    if !exposed {
+                    if field.hidden {
                         continue;
                     }
                 }
@@ -130,6 +130,15 @@ pub(super) fn resolve_event<'a>(name: &str, core: &'a Event) -> Result<ResolvedE
                     );
                 }
             }
+        }
+    }
+
+    for field in &core.fields {
+        if field.default.is_some() && !event.defaults.contains_key(field.name.as_str()) {
+            return Err(format!(
+                "{}: unsupported default on a projected field",
+                field.name
+            ));
         }
     }
 
@@ -177,31 +186,6 @@ fn check_chunk(name: &str, ty: &Type) -> Result<(), String> {
 }
 
 // Some fields are returned by getters but ignored when reconstructing core events.
-fn default_value(event: &str, field: &str) -> Option<(FieldDefault, Wit, bool)> {
-    Some(match (event, field) {
-        ("BlockDamageEvent", "block") => (FieldDefault::Air, Wit::String, false),
-        ("BlockFromToEvent", "block") => (FieldDefault::Water, Wit::String, false),
-        ("BlockFormEvent", "block") => (FieldDefault::Snow, Wit::String, false),
-        ("BlockFadeEvent", "block") => (FieldDefault::Ice, Wit::String, false),
-        ("BlockIgniteEvent", "igniting_block") => (FieldDefault::Fire, Wit::String, false),
-        ("BlockIgniteEvent", "player") => {
-            (FieldDefault::None, Wit::option(Wit::named("player")), false)
-        }
-        ("PlayerInteractEntityEvent", "target_position") => (
-            FieldDefault::None,
-            Wit::option(Wit::named("position")),
-            false,
-        ),
-        ("InventoryClickEvent", "cursor" | "clicked_item") => (
-            FieldDefault::None,
-            Wit::option(Wit::named("item-stack")),
-            true,
-        ),
-        ("EntityDyeEvent", "color") => (FieldDefault::White, Wit::String, true),
-        _ => return None,
-    })
-}
-
 fn wire_name(event: &str, field: &str) -> String {
     match (event, field) {
         ("PlayerPermissionCheckEvent", "result") => "permission-result",

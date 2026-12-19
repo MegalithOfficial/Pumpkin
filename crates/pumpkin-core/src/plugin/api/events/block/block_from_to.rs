@@ -23,6 +23,7 @@ pub struct BlockFromToEvent {
     pub to_pos: BlockPos,
 
     /// The block flowing.
+    #[event(hidden = "water")]
     pub block: &'static Block,
 }
 

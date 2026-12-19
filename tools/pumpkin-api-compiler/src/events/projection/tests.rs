@@ -259,6 +259,8 @@ fn old_join_handler_preserves_new_fields() {
     let mut events = events::collect().unwrap();
     let join = events.get_mut("PlayerJoinEvent").unwrap();
     join.fields.push(events::Field {
+        default: None,
+        hidden: false,
         name: "first_join".into(),
         docs: None,
         ty: Type::Named {
