@@ -163,10 +163,21 @@ pub(crate) fn imports(
     Ok(code)
 }
 
+pub(crate) fn resource_method(old: &Resolve, route: &Route) -> Result<syn::Ident, String> {
+    let version =
+        super::version_of(old, &route.source).ok_or("missing resource adapter version")?;
+    Ok(format_ident!(
+        "legacy_{}_{}",
+        version.replace('.', "_"),
+        route.source.to_snake_case()
+    ))
+}
+
 pub(crate) fn unchanged(route: &Route) -> bool {
     !route.retired_stub
         && route.source == route.target
         && route.receiver.is_none()
+        && route.resources.is_empty()
         && route.inputs.is_empty()
         && route.output.is_none()
         && route.adapter.is_none()
@@ -272,7 +283,14 @@ fn wrappers<'a>(
             f.result.is_some().then(|| quote!(.map(|value|(value,))))
         };
         let tuple = quote!((#(#params,)*):(#(#types,)*));
-        let call = if let Some(adapter) = &route.adapter {
+        let call = if !route.resources.is_empty() {
+            let method = resource_method(old, route)?;
+            if f.kind.is_async() {
+                quote!(PluginHostState::#method(accessor,#(#args,)*).await)
+            } else {
+                quote!(PluginHostState::#method(caller.data_mut(),#(#args,)*))
+            }
+        } else if let Some(adapter) = &route.adapter {
             let path = bindings.adapter(&route.source, adapter)?;
             let ret = ret.unwrap_or_else(|| quote!(()));
             let mut validate = TokenStream::new();

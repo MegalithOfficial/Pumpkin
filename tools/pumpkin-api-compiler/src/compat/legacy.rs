@@ -101,13 +101,19 @@ fn method(
     definitions: &mut Definitions,
 ) -> Result<TokenStream, String> {
     let (owner, legacy) = route.source.rsplit_once('/').ok_or("missing source")?;
-    if let Some(adapter) = &route.adapter {
-        let adapter = syn::parse_str::<syn::Ident>(adapter).map_err(|e| e.to_string())?;
+    if route.adapter.is_some() || !route.resources.is_empty() {
+        let call = if let Some(adapter) = &route.adapter {
+            let adapter = syn::parse_str::<syn::Ident>(adapter).map_err(|e| e.to_string())?;
+            quote!(super::migrations::#adapter)
+        } else {
+            let method = super::tracks::resource_method(old, route)?;
+            quote!(PluginHostState::#method)
+        };
         return typed_method(
             old,
             interface_fn(old, owner, legacy)?,
             handle,
-            quote!(super::migrations::#adapter),
+            call,
             legacy,
             Some((&route.layout, definitions)),
         );

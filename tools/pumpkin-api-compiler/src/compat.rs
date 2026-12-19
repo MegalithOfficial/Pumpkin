@@ -3,7 +3,9 @@
 pub(crate) mod callbacks;
 mod emit;
 pub(crate) mod legacy;
+mod resources;
 mod schema;
+pub(crate) use resources::ResourceInput;
 pub(crate) mod types;
 pub use types::{FieldRule, TypeAdapter};
 pub(crate) mod services;
@@ -39,6 +41,15 @@ pub struct Rules {
     /// status was never observable. Host failures still propagate.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub discard_status: BTreeMap<String, String>,
+    /// Keys below identify a historical operation and its parameter, including self.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub parameter_renames: BTreeMap<String, String>,
+    /// A current operation explicitly chosen to project a borrowed resource.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub resource_projections: BTreeMap<String, String>,
+    /// Consume a historical own<T> and lend its value to the current operation.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub take_inputs: BTreeSet<String>,
     pub renames: BTreeMap<String, String>,
     pub defaults: BTreeMap<String, Value>,
     pub adapters: BTreeMap<String, String>,
@@ -62,6 +73,8 @@ pub struct Route {
     pub source: String,
     pub target: String,
     pub args: Vec<Argument>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) resources: BTreeMap<usize, ResourceInput>,
     pub adapter: Option<String>,
     pub callback: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -189,6 +202,14 @@ fn valid_default(schema: &Schema, ty: &str, value: &Value) -> bool {
 
 /// Compose validated adjacent decisions without changing a frozen predecessor.
 pub fn plan(versions: &[&Resolve], rules: &[Rules]) -> Result<Vec<Route>, String> {
+    plan_checked(versions, rules, false)
+}
+
+pub(crate) fn plan_checked(
+    versions: &[&Resolve],
+    rules: &[Rules],
+    audit: bool,
+) -> Result<Vec<Route>, String> {
     if versions.len() < 2 || rules.len() + 1 != versions.len() {
         return Err("expected one rule set per adjacent pair of contracts".into());
     }
@@ -225,7 +246,7 @@ pub fn plan(versions: &[&Resolve], rules: &[Rules]) -> Result<Vec<Route>, String
     let mut history = BTreeSet::new();
     for (index, step) in rules.iter().enumerate() {
         let new = &schemas[index + 1];
-        let adjacent = adjacent(
+        let hops = adjacent(
             versions[index],
             old,
             new,
@@ -255,7 +276,63 @@ pub fn plan(versions: &[&Resolve], rules: &[Rules]) -> Result<Vec<Route>, String
                 }
             }
         }
-        for hop in adjacent {
+        // Test only the declared destination. A matching signature elsewhere says
+        // nothing about the behavior of a removed operation.
+        if audit && index + 1 == rules.len() && issues.is_empty() {
+            for hop in &hops {
+                let Some(adapter) = &hop.adapter else {
+                    continue;
+                };
+                if !new.operations.contains_key(&hop.target)
+                    || step
+                        .semantics
+                        .get(&hop.source)
+                        .is_some_and(|reason| !reason.trim().is_empty())
+                {
+                    continue;
+                }
+                let mut probe = step.clone();
+                probe.adapters.remove(&hop.source);
+                let mut errors = BTreeSet::new();
+                if adjacent(
+                    versions[index],
+                    old,
+                    new,
+                    [&layouts[index], &layouts[index + 1]],
+                    &probe,
+                    &mut errors,
+                )
+                .is_ok()
+                    && errors.is_empty()
+                {
+                    issues.insert(format!("{}: redundant manual adapter {adapter}. Remove it or document custom behavior in semantics",hop.source));
+                }
+            }
+        }
+        // A projector is itself a versioned operation. Follow only exact forwards.
+        for route in routes.values_mut().flatten() {
+            if direct.contains_key(&route.source) {
+                continue;
+            }
+            for input in route.resources.values_mut() {
+                let ResourceInput::Project(path) = input else {
+                    continue;
+                };
+                if let Some(hop) = hops.iter().find(|h| h.source == *path)
+                    && hop.adapter.is_none()
+                    && let Some(to) = new.operations.get(&hop.target)
+                    && old.operations[path].change(to).is_none()
+                {
+                    path.clone_from(&hop.target);
+                } else {
+                    issues.insert(format!(
+                        "{}: changed projection {path} requires rules.direct",
+                        route.source
+                    ));
+                }
+            }
+        }
+        for hop in hops {
             // Distinct legacy receivers may converge on one ambient operation.
             let incoming = if index == 0 {
                 vec![hop]
@@ -391,17 +468,26 @@ fn compose(
             route.source
         ));
     }
-    let incoming = route.discard_status || !route.inputs.is_empty() || route.output.is_some();
-    let outgoing = hop.discard_status || !hop.inputs.is_empty() || hop.output.is_some();
-    if incoming && hop.receiver.is_some() || outgoing && route.receiver.is_some() {
+    let incoming = !route.resources.is_empty()
+        || route.discard_status
+        || !route.inputs.is_empty()
+        || route.output.is_some();
+    let outgoing = !hop.resources.is_empty()
+        || hop.discard_status
+        || !hop.inputs.is_empty()
+        || hop.output.is_some();
+    if incoming && hop.receiver.is_some()
+        || outgoing && route.receiver.is_some() && !direct.contains_key(&route.source)
+    {
         return Err(format!(
-            "{}: cannot compose a resource receiver migration with changed value types",
+            "{}: cannot compose a resource receiver migration with changed value types. An existing service receiver requires rules.direct",
             route.source
         ));
     }
     if (incoming || outgoing) && direct.contains_key(&route.source) {
         route.adapter = direct.remove(&route.source).cloned();
         route.inputs.clear();
+        route.resources.clear();
         route.output = None;
         route.discard_status = false;
         route.args.retain(|a| matches!(a, Argument::Input(_)));
@@ -427,6 +513,16 @@ fn compose(
             "{}: changed status requires rules.direct",
             route.source
         ));
+    }
+    for (index, input) in &hop.resources {
+        if !matches!(route.args.get(*index), Some(Argument::Input(_)))
+            || route.resources.insert(*index, input.clone()).is_some()
+        {
+            return Err(format!(
+                "{}: chained resource conversions require rules.direct",
+                route.source
+            ));
+        }
     }
     route.discard_status |= hop.discard_status;
     for (&i, next) in &hop.inputs {
@@ -544,7 +640,7 @@ fn adjacent(
         defaults: BTreeSet::new(),
         adapters: BTreeSet::new(),
     };
-    let mut targets = BTreeSet::new();
+    let mut adjusted = resources::parameters(old, new, rules, &services, issues);
     let mut defaults = BTreeSet::new();
     let mut routes = Vec::new();
     for (path, sig) in &old.operations {
@@ -561,15 +657,19 @@ fn adjacent(
         if rules.renames.get(path) == Some(path) {
             issues.insert(format!("{path}: redundant rename"));
         }
-        // An explicit alias can point to a method that also survives under its
-        // own name. Two competing redirected sources still need a decision.
-        if target != path
-            && !targets.insert((service.map(|method| &method.receiver.resource), target))
-        {
-            issues.insert(format!("ambiguous migration to {target}"));
+        let adjustment = adjusted.remove(path);
+        if adjustment.is_some() && (sig.callback || rules.adapters.contains_key(path)) {
+            issues.insert(format!(
+                "{path}: parameter rules conflict with a callback or manual adapter"
+            ));
         }
+        let (sig, resources) = match adjustment.as_ref() {
+            Some((changed, inputs)) => (changed, inputs.clone()),
+            None => (sig, BTreeMap::new()),
+        };
         let mut route = Route {
             layout: layouts[0].clone(),
+            resources,
             source: path.clone(),
             target: target.clone(),
             args: (0..sig.params.len()).map(Argument::Input).collect(),
@@ -664,7 +764,12 @@ fn adjacent(
             issues.insert(format!("{path}: invalid adapter reference {adapter}"));
         }
         if let Some(method) = service {
-            let checked = method.check(path, current, rules);
+            let checked = method.check(
+                path,
+                current,
+                rules,
+                adjustment.as_ref().map_or(&method.signature, |(s, _)| s),
+            );
             if rules.renames.contains_key(path) && current.is_none() {
                 issues.insert(format!("{path}: missing explicit target {target}"));
             }
@@ -690,7 +795,7 @@ fn adjacent(
             issues.insert(format!("{path} requires an adapter: {reason}"));
         } else if let Some(c) = current {
             if let Some(reason) = sig.change(c) {
-                let moved = sig.method_to_function(c);
+                let moved = sig.moves_receiver(c);
                 if moved
                     && !(rules.renames.contains_key(path)
                         && sig.result == c.result

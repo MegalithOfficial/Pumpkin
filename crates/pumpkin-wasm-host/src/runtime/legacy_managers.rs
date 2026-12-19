@@ -120,6 +120,56 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn legacy_player_projections_release_views_and_consume_visibility_targets()
+    -> wasmtime::Result<()> {
+        use crate::pumpkin::plugin::player::Player;
+        use pumpkin_data::dimension::Dimension;
+        use pumpkin_plugin_host::players;
+        use pumpkin_util::{GameMode, math::vector3::Vector3};
+
+        let (dir, server) = test_server().await?;
+        let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
+        let spawn = |name| {
+            server.spawn_simulated_player(
+                &world,
+                name,
+                Vector3::new(0., 64., 0.),
+                GameMode::Survival,
+            )
+        };
+        let viewer = spawn("Viewer").await.map_err(wasmtime::Error::msg)?;
+        let target = spawn("Target").await.map_err(wasmtime::Error::msg)?;
+        let engine = new_engine(dir.path()).map_err(wasmtime::Error::new)?;
+        let component = Component::new(
+            &engine,
+            include_str!("../../tests/fixtures/player_projection.wat"),
+        )?;
+        let mut state = PluginHostState::new();
+        // The two players fill the table. Projecting either must not allocate a handle.
+        state.resource_table.set_max_capacity(2);
+        let owner = state.add::<Player>(viewer.player().clone())?;
+        let mut store = Store::new(&engine, state);
+        let guest = setup_linker(&engine)?
+            .instantiate_async(&mut store, &component)
+            .await?;
+        let run = guest
+            .get_typed_func::<(Resource<Player>, Resource<Player>), (f32,)>(&mut store, "run")?;
+        for _ in 0..2 {
+            let other = store.data_mut().add::<Player>(target.player().clone())?;
+            let (health,) = run
+                .call_async(&mut store, (Resource::new_borrow(owner.rep()), other))
+                .await?;
+            assert_eq!(health.to_bits(), 7.5f32.to_bits());
+            let player = store.data().get(&owner)?;
+            assert!(!players::can_see(player, target.player()));
+            players::show(player, target.player());
+        }
+        store.data_mut().drop(owner)?;
+        assert!(store.data().resource_table.is_empty());
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn chunk_views_share_changes_without_pinning_data() -> wasmtime::Result<()> {
         use crate::pumpkin::plugin::{
             common::BlockPos,

@@ -151,11 +151,12 @@ fn generate(
         let label = &track.label;
         let step = &track.migration;
         let step = step.as_ref().ok_or("missing migration")?;
-        layout.check_event_policies(step, &layout.policies(label)?)?;
+        layout.check_event_policies(step, &layout.policies(label)?, &mut BTreeSet::new())?;
         steps.push(&step.rules);
     }
     let mut defs = BTreeMap::new();
     let mut imports = proc_macro2::TokenStream::new();
+    let mut helpers = proc_macro2::TokenStream::new();
     let mut managers = proc_macro2::TokenStream::new();
     let mut callbacks = BTreeMap::new();
     let mut callback_tracks = Vec::new();
@@ -182,6 +183,13 @@ fn generate(
             callbacks = adapted;
             callback_tracks.push(tracks[i].label.as_str());
         }
+        for route in routes.iter().filter(|r| !r.resources.is_empty()) {
+            let name = compat::tracks::resource_method(world, route)?;
+            helpers.extend(
+                crate::operations::resource_adapter(modules, route, &name)
+                    .map_err(|e| format!("{}: {e}", route.source))?,
+            );
+        }
         imports.extend(compat::tracks::imports(
             world, current, &routes, bindings, &mut defs,
         )?);
@@ -207,6 +215,7 @@ fn generate(
     let definitions = compat::types::declarations(defs);
     let runtime = quote! {
         #definitions
+        #helpers
         #callbacks
         const CURRENT_TRACK:&str=#label;
         const CURRENT_VERSION:&str=#version;
@@ -346,6 +355,7 @@ impl Layout {
         &self,
         migration: &Migration,
         current: &serde_json::Value,
+        required: &mut BTreeSet<String>,
     ) -> Result<()> {
         let previous = self.policies(&migration.from)?;
         let current = current.as_object().ok_or("invalid new policy")?;
@@ -353,11 +363,15 @@ impl Layout {
         // A setter's WIT signature does not describe cancellation, replacement or defaults.
         for (name, policy) in previous.as_object().ok_or("invalid old policy")? {
             let setter = format!("pumpkin:plugin/event/[method]event.set-{name}");
-            if current.get(name) != Some(policy) && !migration.rules.adapters.contains_key(&setter)
-            {
+            if current.get(name) == Some(policy) {
+                continue;
+            }
+            if !migration.rules.adapters.contains_key(&setter) {
                 issues.push(format!(
                     "{setter} requires an adapter for the changed event policy"
                 ));
+            } else {
+                required.insert(setter);
             }
         }
         if issues.is_empty() {
@@ -380,7 +394,7 @@ impl Layout {
 
     fn plan(&self, labels: &[String]) -> Result<Vec<compat::Route>> {
         let mut issues = BTreeSet::new();
-        let routes = self.analyze(labels, false, &mut issues)?;
+        let routes = self.analyze(labels, None, &mut issues)?;
         if issues.is_empty() {
             Ok(routes)
         } else {
@@ -393,9 +407,10 @@ impl Layout {
     fn analyze(
         &self,
         labels: &[String],
-        check_bindings: bool,
+        events: Option<&serde_json::Value>,
         issues: &mut BTreeSet<String>,
     ) -> Result<Vec<compat::Route>> {
+        let check_bindings = events.is_some();
         let contracts = labels
             .iter()
             .map(|label| self.resolve(label))
@@ -412,8 +427,25 @@ impl Layout {
                     format!("v{} follows v{}, not v{}", pair[1], migration.from, pair[0]).into(),
                 );
             }
-            if let Err(error) = self.check_event_policies(&migration, &self.policies(&pair[1])?) {
+            let stored;
+            let policies = if let Some(events) = events.filter(|_| Some(&pair[1]) == labels.last())
+            {
+                events
+            } else {
+                stored = self.policies(&pair[1])?;
+                &stored
+            };
+            let mut required = BTreeSet::new();
+            if let Err(error) = self.check_event_policies(&migration, policies, &mut required) {
                 issues.extend(error.to_string().lines().map(str::to_owned));
+            }
+            // Keep the policy decisions even if another setter is missing.
+            for setter in required {
+                migration
+                    .rules
+                    .semantics
+                    .entry(setter)
+                    .or_insert_with(|| "changed event policy".into());
             }
             migration
                 .rules
@@ -431,7 +463,13 @@ impl Layout {
         }
         let mut requested = Vec::new();
         for start in 0..rules.len() {
-            match compat::plan(&refs[start..], &rules[start..]) {
+            let audit = start + 1 == rules.len()
+                && check_bindings
+                && !self
+                    .contract(&labels[start + 1])
+                    .join("frozen.json")
+                    .try_exists()?;
+            match compat::plan_checked(&refs[start..], &rules[start..], audit) {
                 Ok(routes) => {
                     if check_bindings {
                         for route in &routes {
@@ -457,9 +495,12 @@ impl Layout {
     }
 
     fn draft(&self, label: &str) -> Result<String> {
+        self.draft_with_events(label, &self.policies(label)?)
+    }
+    fn draft_with_events(&self, label: &str, events: &serde_json::Value) -> Result<String> {
         let chain = self.chain(label)?;
         let mut issues = BTreeSet::new();
-        self.analyze(&chain, true, &mut issues)?;
+        self.analyze(&chain, Some(events), &mut issues)?;
         if issues.is_empty() {
             let tracks = tracks_for(self, label)?;
             let current = self.resolve(label)?;
@@ -570,10 +611,10 @@ impl Layout {
     fn freeze(&self, label: &str, events: serde_json::Value) -> Result<()> {
         self.resolve(label)?;
         let contract = self.contract(label);
-        if let Some(migration) = self.migration(label)? {
-            self.check_event_policies(&migration, &events)?;
+        let draft = self.draft_with_events(label, &events)?;
+        if !draft.is_empty() {
+            return Err(draft.into());
         }
-        self.check(label)?;
         let sha256 = self.hash(label, &events)?;
         let mut file = tempfile::NamedTempFile::new_in(&contract)?;
         serde_json::to_writer_pretty(&mut file, &Frozen { sha256, events })?;
@@ -873,6 +914,11 @@ mod tests {
             .bindings
             .adapters
             .insert("legacy_join".into(), syn::parse_quote!(host::legacy_join));
+        let mut incomplete = changed.clone();
+        incomplete["player-leave"] = serde_json::Value::Null;
+        let draft = scratch.draft_with_events(&to, &incomplete)?;
+        assert!(draft.contains("set-player-leave"));
+        assert!(!draft.contains(setter));
         scratch.freeze(&to, changed)?;
         let routes = scratch.plan(&[from.into(), to.clone()])?;
         assert!(

@@ -5,14 +5,11 @@ use crate::{
     pumpkin::plugin::{
         bans::{BanOptions, HostWithStore},
         block_entity::BlockEntityType,
-        blocks,
-        boss_bar::BossBar,
-        chunks,
+        blocks, chunks,
         common::{BlockPos, Position},
-        gui::{Gui, HostGui},
+        gui::Gui,
         item_stack::ItemStack,
         player::{BedrockPlayer, Player},
-        screens::Screen,
         server::Dimension,
         sounds::{Sound, SoundCategory},
         terrain,
@@ -108,16 +105,6 @@ pub(super) fn living_is_mob(
 }
 
 #[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
-pub(super) fn living_is_gliding(
-    state: &PluginHostState,
-    entity: Resource<LivingEntity>,
-) -> wasmtime::Result<bool> {
-    Ok(pumpkin_plugin_host::entity_state::is_fall_flying(
-        state.get(&entity)?,
-    ))
-}
-
-#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
 pub(super) fn living_message(
     state: &mut PluginHostState,
     entity: Resource<LivingEntity>,
@@ -139,19 +126,6 @@ pub(super) fn living_reset_attributes(
     pumpkin_plugin_host::living::clear_effects(state.get(&entity)?).map_err(wasmtime::Error::msg)
 }
 
-pub(super) async fn living_set_equipment(
-    accessor: Store<'_>,
-    entity: Resource<LivingEntity>,
-    slot: EquipmentSlot,
-    stack: Option<Resource<ItemStack>>,
-) -> wasmtime::Result<()> {
-    let stack = take_optional(accessor, stack)?;
-    let target = accessor.get_res(&entity)?;
-    pumpkin_plugin_host::living::set_equipment(&target, slot.into(), stack.as_ref())
-        .await
-        .map_err(wasmtime::Error::msg)
-}
-
 pub(super) async fn living_add_effect(
     accessor: Store<'_>,
     entity: Resource<LivingEntity>,
@@ -167,7 +141,7 @@ pub(super) async fn living_add_effect(
 }
 
 use crate::pumpkin::plugin::world::Mob;
-use pumpkin_plugin_host::{entity_state, mob_control};
+use pumpkin_plugin_host::mob_control;
 
 #[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
 pub(super) fn mob_add_ai_goal(
@@ -217,26 +191,6 @@ pub(super) fn mob_add_ai_goal(
     mob_control::add_ai_goal(entity, priority, goal).map_err(wasmtime::Error::msg)
 }
 
-#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
-pub(super) fn mob_target(
-    state: &mut PluginHostState,
-    mob: Resource<Mob>,
-    target: Option<Resource<Entity>>,
-) -> wasmtime::Result<()> {
-    let target = target.map(|value| state.take(value)).transpose()?;
-    mob_control::set_target(state.get(&mob)?, target.as_ref()).map_err(wasmtime::Error::msg)
-}
-
-#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
-pub(super) fn mob_look(
-    state: &mut PluginHostState,
-    mob: Resource<Mob>,
-    target: Resource<Entity>,
-) -> wasmtime::Result<()> {
-    let target = state.take(target)?;
-    mob_control::look_at_entity(state.get(&mob)?, &target).map_err(wasmtime::Error::msg)
-}
-
 // The old boolean indicated that a navigation request was issued, not that a path was found.
 #[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
 pub(super) fn mob_navigate(
@@ -263,38 +217,12 @@ pub(super) fn mob_idle(state: &mut PluginHostState, mob: Resource<Mob>) -> wasmt
     crate::pumpkin::plugin::mob_control::Host::is_navigating(state, mob).map(|moving| !moving)
 }
 
-#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
-pub(super) fn mob_freeze_ticks(
-    state: &PluginHostState,
-    mob: Resource<Mob>,
-) -> wasmtime::Result<i32> {
-    Ok(entity_state::freeze_ticks(state.get(&mob)?))
-}
-#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
-pub(super) fn mob_set_freeze_ticks(
-    state: &PluginHostState,
-    mob: Resource<Mob>,
-    ticks: i32,
-) -> wasmtime::Result<()> {
-    entity_state::set_freeze_ticks(state.get(&mob)?, ticks);
-    Ok(())
-}
-
 // The old getter exposed the signed server ID as an unsigned bit pattern.
 pub(super) fn entity_id(
     state: &mut PluginHostState,
     entity: Resource<Entity>,
 ) -> wasmtime::Result<u32> {
     crate::pumpkin::plugin::entity_state::Host::id(state, entity).map(i32::cast_unsigned)
-}
-
-// Both legacy setters changed only the visual fire flag, never the burn timer.
-pub(super) fn entity_set_on_fire(
-    state: &mut PluginHostState,
-    entity: Resource<Entity>,
-    on_fire: bool,
-) -> wasmtime::Result<()> {
-    crate::pumpkin::plugin::entity_state::Host::set_visual_fire(state, entity, on_fire)
 }
 
 pub(super) fn entity_is_dead(
@@ -342,16 +270,6 @@ pub(super) fn entity_pickup_delay(
     entity: Resource<Entity>,
 ) -> wasmtime::Result<Option<u32>> {
     Ok(crate::pumpkin::plugin::entity_queries::Host::pickup_delay(state, entity)?.map(u32::from))
-}
-
-pub(super) async fn entity_set_stack(
-    accessor: Store<'_>,
-    entity: Resource<Entity>,
-    item: Resource<ItemStack>,
-) -> wasmtime::Result<bool> {
-    let stack = accessor.take_res(item)?;
-    let entity = accessor.get_res(&entity)?;
-    Ok(entity_queries::set_item_stack(&entity, &stack).await)
 }
 
 pub(super) async fn entity_teleport(
@@ -408,47 +326,6 @@ pub(super) async fn entity_set_vehicle(
         }
     })
     .await
-}
-
-pub(super) async fn entity_add_passenger(
-    accessor: Store<'_>,
-    entity: Resource<Entity>,
-    passenger: Resource<Entity>,
-) -> wasmtime::Result<()> {
-    let passenger = accessor.take_res(passenger)?;
-    let vehicle = accessor.get_res(&entity)?;
-    run_blocking(accessor, move || {
-        let _ = entity_movement::mount(&vehicle, &passenger);
-    })
-    .await
-}
-
-pub(super) async fn entity_remove_passenger(
-    accessor: Store<'_>,
-    entity: Resource<Entity>,
-    passenger: Resource<Entity>,
-) -> wasmtime::Result<()> {
-    let passenger = accessor.take_res(passenger)?;
-    let vehicle = accessor.get_res(&entity)?;
-    run_blocking(accessor, move || {
-        let _ = entity_movement::dismount(&vehicle, &passenger);
-    })
-    .await
-}
-
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "The legacy adapter receives a borrowed handle by value"
-)]
-pub(super) fn entity_name(
-    state: &mut PluginHostState,
-    entity: Resource<Entity>,
-    name: Resource<TextComponent>,
-) -> wasmtime::Result<()> {
-    let text = state.take(name)?;
-    let target = state.get(&entity)?;
-    pumpkin_plugin_host::entity_queries::set_custom_name(target, &text);
-    Ok(())
 }
 
 pub(super) fn entity_raycast(
@@ -522,23 +399,6 @@ pub(super) async fn player_send_equipment_change(
     Ok(())
 }
 
-// The original constructor named the screen parameter `type`.
-pub(super) fn create_gui(
-    state: &mut PluginHostState,
-    screen: Screen,
-    title: Resource<TextComponent>,
-) -> wasmtime::Result<Resource<Gui>> {
-    HostGui::new(state, screen, title)
-}
-
-// Both historical world getters return an independently owned view.
-pub(super) fn open_border(
-    state: &mut PluginHostState,
-    world: Resource<World>,
-) -> wasmtime::Result<Resource<WorldBorder>> {
-    state.of(world)
-}
-
 #[expect(
     clippy::needless_pass_by_value,
     reason = "Generated adapters forward the borrowed WIT handle by value"
@@ -592,28 +452,6 @@ pub(super) fn border_contains_position(
     pos: Position,
 ) -> wasmtime::Result<bool> {
     state.contains(border, pos.0, pos.2)
-}
-
-pub(super) fn border_size(
-    state: &mut PluginHostState,
-    border: Resource<WorldBorder>,
-) -> wasmtime::Result<f64> {
-    state.target_diameter(border)
-}
-
-pub(super) fn border_warning_delay(
-    state: &mut PluginHostState,
-    border: Resource<WorldBorder>,
-) -> wasmtime::Result<i32> {
-    state.warning_time(border)
-}
-
-pub(super) fn set_border_warning_delay(
-    state: &mut PluginHostState,
-    border: Resource<WorldBorder>,
-    delay: i32,
-) -> wasmtime::Result<()> {
-    state.set_warning_time(border, delay)
 }
 
 // The original getter read the stored speed, which is not updated by set_diameter.
@@ -834,27 +672,6 @@ pub(super) fn player_send_bossbar_raw(
     Ok(())
 }
 
-// Released calls transferred the player. Current calls only borrow it.
-pub(super) async fn show_boss_bar(
-    accessor: &Accessor<PluginHostState, HasSelf<PluginHostState>>,
-    bar: Resource<BossBar>,
-    player: Resource<Player>,
-) -> wasmtime::Result<()> {
-    let player = accessor.take_res(player)?;
-    let bar = pumpkin_plugin_host::boss_bar::BossBar(accessor.get_res(&bar)?);
-    run_blocking(accessor, move || bar.show_to(&player)).await
-}
-
-pub(super) async fn hide_boss_bar(
-    accessor: &Accessor<PluginHostState, HasSelf<PluginHostState>>,
-    bar: Resource<BossBar>,
-    player: Resource<Player>,
-) -> wasmtime::Result<()> {
-    let player = accessor.take_res(player)?;
-    let bar = pumpkin_plugin_host::boss_bar::BossBar(accessor.get_res(&bar)?);
-    run_blocking(accessor, move || bar.hide_from(&player)).await
-}
-
 // The old sender variant transfers the player, even if the server is unavailable.
 pub(super) async fn execute_command(
     accessor: &Accessor<PluginHostState, HasSelf<PluginHostState>>,
@@ -877,47 +694,6 @@ pub(super) async fn execute_command(
     .map_err(wasmtime::Error::msg)
 }
 
-// The released signatures transfer both text handles, even on failure.
-fn take_texts(
-    state: &mut PluginHostState,
-    first: Resource<TextComponent>,
-    second: Resource<TextComponent>,
-) -> wasmtime::Result<(
-    pumpkin_util::text::TextComponent,
-    pumpkin_util::text::TextComponent,
-)> {
-    let first = state.take(first);
-    let second = state.take(second);
-    Ok((first?, second?))
-}
-
-pub(super) async fn broadcast_message(
-    accessor: &Accessor<PluginHostState, HasSelf<PluginHostState>>,
-    message: Resource<TextComponent>,
-    sender: Resource<TextComponent>,
-) -> wasmtime::Result<()> {
-    let (ctx, texts) = accessor.with(|mut host| {
-        let state = host.get();
-        (state.api_snapshot(), take_texts(state, message, sender))
-    });
-    let (message, sender) = texts?;
-    run_blocking(accessor, move || {
-        pumpkin_plugin_host::messages::broadcast(&ctx.context(), &message, &sender)
-    })
-    .await?
-    .map_err(wasmtime::Error::msg)
-}
-
-pub(super) fn set_tab_list(
-    state: &mut PluginHostState,
-    header: Resource<TextComponent>,
-    footer: Resource<TextComponent>,
-) -> wasmtime::Result<()> {
-    let (header, footer) = take_texts(state, header, footer)?;
-    pumpkin_plugin_host::messages::set_tab_list(&state.api_context(), &header, &footer)
-        .map_err(wasmtime::Error::msg)
-}
-
 pub(super) fn delete_by_signature(
     state: &mut PluginHostState,
     signature: Vec<u8>,
@@ -933,22 +709,6 @@ pub(super) fn delete_by_id(state: &PluginHostState, id: i32) -> wasmtime::Result
     state.require_server()?.broadcast_packet_all(
         &pumpkin_protocol::java::client::play::CDeleteChat::from_cache_id(id),
     );
-    Ok(())
-}
-
-// Released calls transfer the component even when the world is invalid.
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "The generated adapter passes resource handles by value"
-)]
-pub(super) fn world_broadcast(
-    state: &mut PluginHostState,
-    world: Resource<World>,
-    message: Resource<TextComponent>,
-    overlay: bool,
-) -> wasmtime::Result<()> {
-    let message = state.take(message)?;
-    pumpkin_plugin_host::world_effects::broadcast(state.get(&world)?, &message, overlay);
     Ok(())
 }
 
@@ -1046,38 +806,6 @@ pub(super) async fn scatter_world_item(
     drop_candidate(accessor, world, pos, item, true).await
 }
 
-pub(super) async fn drop_world_stack(
-    accessor: Store<'_>,
-    world: Resource<World>,
-    pos: BlockPos,
-    item: Resource<ItemStack>,
-) -> wasmtime::Result<()> {
-    let item = accessor.take_res(item)?;
-    let world = accessor.get_res(&world)?;
-    run_blocking(accessor, move || {
-        world_spawns::drop_stack(&world, pos.into(), &item);
-    })
-    .await
-}
-
-pub(super) async fn spawn_world_item(
-    accessor: Store<'_>,
-    world: Resource<World>,
-    pos: Position,
-    item: Resource<ItemStack>,
-    id: Uuid,
-    yaw: f32,
-    pitch: f32,
-) -> wasmtime::Result<Option<Resource<Entity>>> {
-    let item = accessor.take_res(item)?;
-    let world = accessor.get_res(&world)?;
-    let result = run_blocking(accessor, move || {
-        world_spawns::spawn_item_with_uuid(&world, pos.into(), &item, id.into(), yaw, pitch)
-    })
-    .await?;
-    result.map(|entity| accessor.add_res(entity)).transpose()
-}
-
 pub(super) async fn set_world_state(
     accessor: Store<'_>,
     world: Resource<World>,
@@ -1162,80 +890,6 @@ fn take_optional<T: crate::state::FromResource>(
     handle
         .map(|resource| accessor.take_res(resource))
         .transpose()
-}
-
-pub(super) async fn break_world_block_as(
-    accessor: Store<'_>,
-    world: Resource<World>,
-    pos: BlockPos,
-    cause: Option<Resource<Entity>>,
-    flags: BlockFlags,
-) -> wasmtime::Result<bool> {
-    let cause = take_optional(accessor, cause)?;
-    let world = accessor.get_res(&world)?;
-    run_blocking(accessor, move || {
-        pumpkin_plugin_host::world_blocks::break_block(
-            &world,
-            pos.into(),
-            cause.as_ref(),
-            flags.into(),
-        )
-    })
-    .await
-}
-
-pub(super) async fn break_world_block_naturally(
-    accessor: Store<'_>,
-    world: Resource<World>,
-    pos: BlockPos,
-    tool: Option<Resource<ItemStack>>,
-    effect: bool,
-    flags: BlockFlags,
-) -> wasmtime::Result<bool> {
-    let tool = take_optional(accessor, tool)?;
-    let world = accessor.get_res(&world)?;
-    run_blocking(accessor, move || {
-        pumpkin_plugin_host::world_blocks::break_naturally(
-            &world,
-            pos.into(),
-            tool.as_ref(),
-            effect,
-            flags.into(),
-        )
-    })
-    .await
-}
-
-pub(super) async fn world_block_drops(
-    accessor: Store<'_>,
-    world: Resource<World>,
-    pos: BlockPos,
-    tool: Option<Resource<ItemStack>>,
-    entity: Option<Resource<Entity>>,
-) -> wasmtime::Result<Vec<Resource<ItemStack>>> {
-    let tool = take_optional(accessor, tool);
-    let entity = take_optional(accessor, entity);
-    let (tool, entity) = (tool?, entity?);
-    let world = accessor.get_res(&world)?;
-    let stacks = run_blocking(accessor, move || {
-        pumpkin_plugin_host::world_blocks::drops(&world, pos.into(), tool.as_ref(), entity.as_ref())
-    })
-    .await?;
-    accessor.with(|mut host| host.get().add_many(stacks))
-}
-
-pub(super) async fn world_preferred_tool(
-    accessor: Store<'_>,
-    world: Resource<World>,
-    pos: BlockPos,
-    tool: Option<Resource<ItemStack>>,
-) -> wasmtime::Result<bool> {
-    let tool = take_optional(accessor, tool)?;
-    let world = accessor.get_res(&world)?;
-    run_blocking(accessor, move || {
-        pumpkin_plugin_host::world_blocks::is_preferred_tool(&world, pos.into(), tool.as_ref())
-    })
-    .await
 }
 
 // Invalid NBT trapped before the released setter had an error result.
@@ -1326,14 +980,6 @@ pub(super) fn block_light(
     pos: BlockPos,
 ) -> wasmtime::Result<u8> {
     Ok(terrain::Host::block_light(state, world, pos)?.unwrap_or(0))
-}
-
-// The old ID was an alias for the storage name, not the UUID.
-pub(super) fn world_name(
-    state: &mut PluginHostState,
-    world: Resource<World>,
-) -> wasmtime::Result<String> {
-    worlds::Host::name(state, world)
 }
 
 // Preserve the released unsigned representation of the signed daylight clock.
@@ -1518,23 +1164,6 @@ impl From<BanIpOptions> for BanPlayerOptions {
     }
 }
 
-// The released methods transfer ownership of the world even for a query.
-pub(super) fn world_players(
-    state: &mut PluginHostState,
-    world: Resource<World>,
-) -> wasmtime::Result<Vec<Resource<Player>>> {
-    let world = state.take(world)?;
-    state.add_many(pumpkin_plugin_host::worlds::players(&world))
-}
-
-pub(super) fn world_player_count(
-    state: &mut PluginHostState,
-    world: Resource<World>,
-) -> wasmtime::Result<u32> {
-    let world = state.take(world)?;
-    Ok(pumpkin_plugin_host::worlds::player_count(&world))
-}
-
 #[expect(
     clippy::needless_pass_by_value,
     reason = "Generated adapters forward the borrowed WIT handle by value"
@@ -1650,94 +1279,6 @@ pub(super) fn player_set_display_name(
     Ok(())
 }
 
-#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
-pub(super) fn player_set_tab_list_name(
-    state: &mut PluginHostState,
-    player: Resource<Player>,
-    name: Option<Resource<TextComponent>>,
-) -> wasmtime::Result<()> {
-    let name = name.map(|n| state.take(n)).transpose()?;
-    pumpkin_plugin_host::players::set_tab_list_name(state.get(&player)?, name.as_ref());
-    Ok(())
-}
-
-#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
-pub(super) fn player_hide(
-    state: &mut PluginHostState,
-    player: Resource<Player>,
-    other: Resource<Player>,
-) -> wasmtime::Result<()> {
-    let other = state.take(other)?;
-    pumpkin_plugin_host::players::hide(state.get(&player)?, &other);
-    Ok(())
-}
-
-#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
-pub(super) fn player_show(
-    state: &mut PluginHostState,
-    player: Resource<Player>,
-    other: Resource<Player>,
-) -> wasmtime::Result<()> {
-    let other = state.take(other)?;
-    pumpkin_plugin_host::players::show(state.get(&player)?, &other);
-    Ok(())
-}
-
-#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
-pub(super) fn player_can_see(
-    state: &mut PluginHostState,
-    player: Resource<Player>,
-    other: Resource<Player>,
-) -> wasmtime::Result<bool> {
-    let other = state.take(other)?;
-    Ok(pumpkin_plugin_host::players::can_see(
-        state.get(&player)?,
-        &other,
-    ))
-}
-
-#[expect(clippy::needless_pass_by_value, reason = "WIT passes owned arguments")]
-pub(super) fn player_set_item_cooldown(
-    state: &PluginHostState,
-    player: Resource<Player>,
-    item: String,
-    ticks: i32,
-) -> wasmtime::Result<()> {
-    pumpkin_plugin_host::players::start_cooldown(state.get(&player)?, item, ticks);
-    Ok(())
-}
-
-#[expect(clippy::needless_pass_by_value, reason = "WIT passes owned arguments")]
-pub(super) fn player_has_item_cooldown(
-    state: &PluginHostState,
-    player: Resource<Player>,
-    item: String,
-) -> wasmtime::Result<bool> {
-    Ok(pumpkin_plugin_host::players::is_on_cooldown(
-        state.get(&player)?,
-        &item,
-    ))
-}
-
-#[expect(clippy::needless_pass_by_value, reason = "WIT passes owned arguments")]
-pub(super) fn player_set_tab_list_latency(
-    state: &PluginHostState,
-    player: Resource<Player>,
-    latency: i32,
-) -> wasmtime::Result<()> {
-    pumpkin_plugin_host::players::set_tab_list_latency(state.get(&player)?, latency);
-    Ok(())
-}
-
-#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
-pub(super) fn player_clear_display_name(
-    state: &PluginHostState,
-    player: Resource<Player>,
-) -> wasmtime::Result<()> {
-    pumpkin_plugin_host::players::set_display_name(state.get(&player)?, None);
-    Ok(())
-}
-
 // 0.2 changed only the ability flag and preserved accumulated fall distance.
 #[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
 pub(super) fn player_set_flying(
@@ -1788,75 +1329,6 @@ pub(super) async fn player_set_experience_points(
 
 use crate::pumpkin::plugin::player_effects::Host as EffectsHost;
 use pumpkin_plugin_host::player_effects;
-
-#[expect(clippy::needless_pass_by_value, reason = "Released WIT receiver")]
-pub(super) fn player_show_title(
-    state: &mut PluginHostState,
-    player: Resource<Player>,
-    text: Resource<TextComponent>,
-) -> wasmtime::Result<()> {
-    let text = state.take(text)?;
-    player_effects::show_title(state.get(&player)?, &text);
-    Ok(())
-}
-
-#[expect(clippy::needless_pass_by_value, reason = "Released WIT receiver")]
-pub(super) fn player_show_subtitle(
-    state: &mut PluginHostState,
-    player: Resource<Player>,
-    text: Resource<TextComponent>,
-) -> wasmtime::Result<()> {
-    let text = state.take(text)?;
-    player_effects::show_subtitle(state.get(&player)?, &text);
-    Ok(())
-}
-
-#[expect(clippy::needless_pass_by_value, reason = "Released WIT receiver")]
-pub(super) fn player_show_actionbar(
-    state: &mut PluginHostState,
-    player: Resource<Player>,
-    text: Resource<TextComponent>,
-) -> wasmtime::Result<()> {
-    let text = state.take(text)?;
-    player_effects::show_action_bar(state.get(&player)?, &text);
-    Ok(())
-}
-
-#[expect(clippy::needless_pass_by_value, reason = "Released WIT receiver")]
-pub(super) fn player_send_system_message(
-    state: &mut PluginHostState,
-    player: Resource<Player>,
-    text: Resource<TextComponent>,
-    overlay: bool,
-) -> wasmtime::Result<()> {
-    let text = state.take(text)?;
-    player_effects::send_system_message(state.get(&player)?, &text, overlay);
-    Ok(())
-}
-
-#[expect(clippy::needless_pass_by_value, reason = "Released WIT receiver")]
-pub(super) fn player_set_tab_list_header_footer(
-    state: &mut PluginHostState,
-    player: Resource<Player>,
-    header: Resource<TextComponent>,
-    footer: Resource<TextComponent>,
-) -> wasmtime::Result<()> {
-    let header = state.take(header);
-    let footer = state.take(footer);
-    player_effects::set_tab_list_header_footer(state.get(&player)?, &header?, &footer?);
-    Ok(())
-}
-
-#[expect(clippy::needless_pass_by_value, reason = "Released WIT receiver")]
-pub(super) fn player_set_camera(
-    state: &mut PluginHostState,
-    player: Resource<Player>,
-    entity: Option<Resource<Entity>>,
-) -> wasmtime::Result<()> {
-    let target = entity.map(|e| state.take(e)).transpose()?;
-    player_effects::set_camera(state.get(&player)?, target.as_ref());
-    Ok(())
-}
 
 #[expect(clippy::needless_pass_by_value, reason = "Released WIT receiver")]
 pub(super) fn player_set_camera_entity_id(
@@ -2010,13 +1482,6 @@ pub(super) fn player_stop_custom_sound(
     }
 }
 
-pub(super) fn player_stop_all_sounds(
-    state: &mut PluginHostState,
-    player: Resource<Player>,
-) -> wasmtime::Result<()> {
-    EffectsHost::stop_sound(state, player, None, None)
-}
-
 pub(super) fn player_spawn_particles(
     state: &mut PluginHostState,
     player: Resource<Player>,
@@ -2106,23 +1571,6 @@ pub(super) fn player_get_respawn_location_full(
     }))
 }
 
-pub(super) async fn player_set_respawn_location_full(
-    accessor: Store<'_>,
-    player: Resource<Player>,
-    world: Resource<World>,
-    pos: BlockPos,
-    yaw: f32,
-    pitch: f32,
-    force: bool,
-) -> wasmtime::Result<()> {
-    let world = accessor.take_res(world)?;
-    let player = accessor.get_res(&player)?;
-    run_blocking(accessor, move || {
-        let _ = players::set_respawn_point(&player, &world, pos.into(), yaw, pitch, force);
-    })
-    .await
-}
-
 // The released API forwarded even unregistered state IDs to the client.
 #[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
 pub(super) fn player_send_block_change(
@@ -2165,72 +1613,6 @@ pub(super) fn player_apply_knockback(
     z: f64,
 ) -> wasmtime::Result<()> {
     players::apply_knockback(state.get(&player)?, strength, x, z);
-    Ok(())
-}
-
-#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
-pub(super) fn player_is_sneaking(
-    state: &PluginHostState,
-    player: Resource<Player>,
-) -> wasmtime::Result<bool> {
-    Ok(pumpkin_plugin_host::entity_state::is_sneaking(
-        &players::as_entity(state.get(&player)?),
-    ))
-}
-
-#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
-pub(super) fn player_is_sprinting(
-    state: &PluginHostState,
-    player: Resource<Player>,
-) -> wasmtime::Result<bool> {
-    Ok(pumpkin_plugin_host::entity_state::is_sprinting(
-        &players::as_entity(state.get(&player)?),
-    ))
-}
-
-#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
-pub(super) fn player_is_on_ground(
-    state: &PluginHostState,
-    player: Resource<Player>,
-) -> wasmtime::Result<bool> {
-    Ok(pumpkin_plugin_host::entity_state::is_on_ground(
-        &players::as_entity(state.get(&player)?),
-    ))
-}
-
-#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
-pub(super) fn player_get_freeze_ticks(
-    state: &PluginHostState,
-    player: Resource<Player>,
-) -> wasmtime::Result<i32> {
-    Ok(pumpkin_plugin_host::entity_state::freeze_ticks(
-        &players::as_entity(state.get(&player)?),
-    ))
-}
-
-#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
-pub(super) fn player_set_sneaking(
-    state: &PluginHostState,
-    player: Resource<Player>,
-    value: bool,
-) -> wasmtime::Result<()> {
-    pumpkin_plugin_host::entity_state::set_sneaking(
-        &players::as_entity(state.get(&player)?),
-        value,
-    );
-    Ok(())
-}
-
-#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
-pub(super) fn player_set_freeze_ticks(
-    state: &PluginHostState,
-    player: Resource<Player>,
-    value: i32,
-) -> wasmtime::Result<()> {
-    pumpkin_plugin_host::entity_state::set_freeze_ticks(
-        &players::as_entity(state.get(&player)?),
-        value,
-    );
     Ok(())
 }
 
@@ -2323,44 +1705,8 @@ pub(super) fn player_get_target_block(
         .map(legacy_position))
 }
 
-pub(super) fn player_get_target_block_exact(
-    state: &mut PluginHostState,
-    player: Resource<Player>,
-    max_distance: f64,
-    include_fluids: bool,
-) -> wasmtime::Result<Option<crate::pumpkin::plugin::world::RayTraceBlockResult>> {
-    crate::pumpkin::plugin::players::Host::trace_block(state, player, max_distance, include_fluids)
-}
-
-use crate::pumpkin::plugin::common::Hand;
 use pumpkin_inventory::Inventory as _;
-use pumpkin_plugin_host::inventory::{Inventory, PlayerInventory};
-
-#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
-pub(super) fn player_get_item_in_hand(
-    state: &mut PluginHostState,
-    player: Resource<Player>,
-    hand: Hand,
-) -> wasmtime::Result<Option<Resource<ItemStack>>> {
-    let inventory = PlayerInventory(players::storage(state.get(&player)?));
-    inventory
-        .get_item_in_hand(hand.into())
-        .map(|stack| state.add(stack))
-        .transpose()
-}
-
-pub(super) async fn player_set_item_in_hand(
-    accessor: Store<'_>,
-    player: Resource<Player>,
-    hand: Hand,
-    stack: Option<Resource<ItemStack>>,
-) -> wasmtime::Result<()> {
-    let item = take_optional(accessor, stack)?;
-    PlayerInventory(accessor.get_res(&player)?)
-        .set_item_in_hand(hand.into(), item)
-        .await;
-    Ok(())
-}
+use pumpkin_plugin_host::inventory::Inventory;
 
 // The old flat indices also addressed equipment, outside the storage view.
 #[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
@@ -2418,17 +1764,6 @@ pub(super) async fn player_set_ender_chest_item(
     Ok(())
 }
 
-pub(super) async fn player_clear_ender_chest(
-    accessor: Store<'_>,
-    player: Resource<Player>,
-) -> wasmtime::Result<()> {
-    let player = accessor.get_res(&player)?;
-    run_blocking(accessor, move || {
-        Inventory(players::ender_chest(&player)).clear();
-    })
-    .await
-}
-
 pub(super) async fn player_damage_held_item(
     accessor: Store<'_>,
     player: Resource<Player>,
@@ -2456,70 +1791,6 @@ pub(super) async fn player_damage_item_stack(
     .map_err(wasmtime::Error::msg)
 }
 
-pub(super) async fn player_drop_item(
-    accessor: Store<'_>,
-    player: Resource<Player>,
-    item: Resource<ItemStack>,
-) -> wasmtime::Result<()> {
-    let item = accessor.take_res(item)?;
-    let player = accessor.get_res(&player)?;
-    run_blocking(accessor, move || players::drop_item(&player, &item)).await
-}
-
-#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
-pub(super) fn player_get_health(
-    state: &PluginHostState,
-    player: Resource<Player>,
-) -> wasmtime::Result<f32> {
-    living::health(&players::as_living(state.get(&player)?)).map_err(wasmtime::Error::msg)
-}
-
-#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
-pub(super) fn player_set_health(
-    state: &PluginHostState,
-    player: Resource<Player>,
-    value: f32,
-) -> wasmtime::Result<()> {
-    living::set_health(&players::as_living(state.get(&player)?), value)
-        .map_err(wasmtime::Error::msg)
-}
-
-#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
-pub(super) fn player_get_max_health(
-    state: &PluginHostState,
-    player: Resource<Player>,
-) -> wasmtime::Result<f32> {
-    living::max_health(&players::as_living(state.get(&player)?)).map_err(wasmtime::Error::msg)
-}
-
-#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
-pub(super) fn player_set_max_health(
-    state: &PluginHostState,
-    player: Resource<Player>,
-    value: f32,
-) -> wasmtime::Result<()> {
-    living::set_max_health(&players::as_living(state.get(&player)?), value)
-        .map_err(wasmtime::Error::msg)
-}
-
-#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
-pub(super) fn player_get_absorption(
-    state: &PluginHostState,
-    player: Resource<Player>,
-) -> wasmtime::Result<f32> {
-    living::absorption(&players::as_living(state.get(&player)?)).map_err(wasmtime::Error::msg)
-}
-
-#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
-pub(super) fn player_has_effect(
-    state: &PluginHostState,
-    player: Resource<Player>,
-    effect: StatusEffectType,
-) -> wasmtime::Result<bool> {
-    living::has_effect(&players::as_living(state.get(&player)?), effect.into())
-        .map_err(wasmtime::Error::msg)
-}
-
 #[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
 pub(super) fn player_get_effect(
     state: &PluginHostState,
@@ -2544,32 +1815,6 @@ pub(super) fn player_get_active_effects(
                 .collect()
         })
         .map_err(wasmtime::Error::msg)
-}
-
-pub(super) async fn player_heal(
-    accessor: Store<'_>,
-    player: Resource<Player>,
-    amount: f32,
-) -> wasmtime::Result<()> {
-    let player = accessor.get_res(&player)?;
-    run_blocking(accessor, move || {
-        living::heal(&players::as_living(&player), amount)
-    })
-    .await?
-    .map_err(wasmtime::Error::msg)
-}
-
-pub(super) async fn player_damage(
-    accessor: Store<'_>,
-    player: Resource<Player>,
-    amount: f32,
-    kind: crate::pumpkin::plugin::damage_types::DamageType,
-) -> wasmtime::Result<()> {
-    let player = accessor.get_res(&player)?;
-    run_blocking(accessor, move || {
-        living::damage(&players::as_living(&player), amount, kind.into());
-    })
-    .await
 }
 
 pub(super) async fn player_add_effect(
@@ -2599,16 +1844,6 @@ pub(super) fn write_living_absorption(
         .ok_or_else(|| wasmtime::Error::msg("Expected a living entity"))?;
     target.absorption.store(amount);
     Ok(())
-}
-
-#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
-pub(super) fn player_set_absorption(
-    state: &PluginHostState,
-    player: Resource<Player>,
-    amount: f32,
-) -> wasmtime::Result<()> {
-    living::set_absorption(&players::as_living(state.get(&player)?), amount)
-        .map_err(wasmtime::Error::msg)
 }
 
 // 0.2 always returned true after dispatch, even if parsing failed.
@@ -2911,7 +2146,13 @@ mod tests {
         let mut state = PluginHostState::new();
         let second = state.add(pumpkin_util::text::TextComponent::text("footer"))?;
         let missing = Resource::new_own(u32::MAX);
-        assert!(set_tab_list(&mut state, missing, second).is_err());
+        assert!(
+            state
+                .legacy_0_2_pumpkin_plugin_server_method_server_broadcast_tab_list_header_footer(
+                    missing, second
+                )
+                .is_err()
+        );
         assert!(state.resource_table.is_empty());
         Ok(())
     }

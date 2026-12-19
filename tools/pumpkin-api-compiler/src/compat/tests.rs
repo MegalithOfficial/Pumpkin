@@ -206,7 +206,8 @@ fn service_migration_preserves_the_original_receiver_across_a_rename() -> Result
 }
 
 #[test]
-fn reject_wrong_getter_and_incompatible_or_ambiguous_method_moves() -> Result<(), String> {
+fn shared_service_target_still_requires_valid_getter_and_matching_signatures() -> Result<(), String>
+{
     let old = contract(
         2,
         "interface hub { resource meter { add: func(n: u32); set: func(n: u32); } resource root { acquire: func() -> meter; } }",
@@ -242,10 +243,13 @@ fn reject_wrong_getter_and_incompatible_or_ambiguous_method_moves() -> Result<()
         "fixture:api/hub/[method]meter.set".into(),
         "fixture:api/metrics/add".into(),
     );
-    assert!(
-        plan(&[&old, &current], &[rules])
-            .unwrap_err()
-            .contains("ambiguous")
+    let routes = plan(&[&old, &current], &[rules])?;
+    assert_eq!(
+        routes
+            .iter()
+            .filter(|r| r.target == "fixture:api/metrics/add" && r.receiver.is_some())
+            .count(),
+        2
     );
     Ok(())
 }
@@ -773,7 +777,7 @@ fn opaque_converters_cannot_hide_updates_through_aliases() -> Result<(), String>
 }
 
 #[test]
-fn alias_can_target_a_retained_operation_but_redirects_cannot_collide() -> Result<(), String> {
+fn explicit_aliases_can_share_an_operation() -> Result<(), String> {
     let current = contract(3, "interface chat { send: func(); }")?;
     let old = contract(2, "interface chat { send: func(); write: func(); }")?;
     let mut rules = Rules::default();
@@ -788,11 +792,9 @@ fn alias_can_target_a_retained_operation_but_redirects_cannot_collide() -> Resul
     rules
         .renames
         .insert("fixture:api/chat/post".into(), target.into());
-    assert!(
-        plan(&[&old, &current], &[rules])
-            .unwrap_err()
-            .contains("ambiguous migration")
-    );
+    let aliases = plan(&[&old, &current], &[rules])?;
+    assert_eq!(aliases.len(), 2);
+    assert!(aliases.iter().all(|r| r.target == target));
     Ok(())
 }
 
@@ -1089,5 +1091,188 @@ fn void_methods_require_explicit_status_discard_and_keep_their_borrow() -> Resul
     assert!(plan(&[&old, &middle], std::slice::from_ref(&rules)).is_err());
     rules.discard_status.clear();
     assert!(plan(&[&old, &middle], &[rules]).is_err());
+    Ok(())
+}
+
+#[test]
+fn projected_receiver_follows_only_explicit_compatible_renames() -> Result<(), String> {
+    let a = contract(
+        2,
+        "interface hub { resource player { read: func(n: u32); } resource entity; }",
+    )?;
+    let body = "interface hub { resource player; resource entity; view: func(p: borrow<player>) -> entity; read: func(e: borrow<entity>, count: u32); }";
+    let b = contract(3, body)?;
+    let c = contract(4, &body.replace("view:", "project:"))?;
+    let path = "fixture:api/hub/[method]player.read";
+    let mut rules = Rules::default();
+    rules
+        .renames
+        .insert(path.into(), "fixture:api/hub/read".into());
+    rules
+        .parameter_renames
+        .insert(format!("{path}/n"), "count".into());
+    assert!(plan(&[&a, &b], &[rules.clone()]).is_err());
+    rules
+        .resource_projections
+        .insert(format!("{path}/self"), "fixture:api/hub/view".into());
+    for bad in [
+        "view: async func(p: borrow<player>)",
+        "view: func(p: player)",
+        "view: func(p: borrow<entity>)",
+    ] {
+        let invalid = contract(3, &body.replace("view: func(p: borrow<player>)", bad))?;
+        assert!(
+            plan(&[&a, &invalid], &[rules.clone()])
+                .unwrap_err()
+                .contains("must project")
+        );
+    }
+    let mut rename = Rules::default();
+    rename.renames.insert(
+        "fixture:api/hub/view".into(),
+        "fixture:api/hub/project".into(),
+    );
+    let routes = plan(&[&a, &b, &c], &[rules.clone(), rename.clone()])?;
+    assert_eq!(
+        routes[0].resources[&0],
+        ResourceInput::Project("fixture:api/hub/project".into())
+    );
+    rename
+        .adapters
+        .insert("fixture:api/hub/view".into(), "custom".into());
+    assert!(
+        plan(&[&a, &b, &c], &[rules, rename])
+            .unwrap_err()
+            .contains("rules.direct")
+    );
+    Ok(())
+}
+
+#[test]
+fn ownership_transfer_requires_exact_direction_and_shape() -> Result<(), String> {
+    let path = "fixture:api/hub/send";
+    let api = |v, ty: &str| {
+        contract(
+            v,
+            &format!("interface hub {{ resource msg; resource other; send: func(text: {ty}); }}"),
+        )
+    };
+    let mut rules = Rules::default();
+    rules.take_inputs.insert(format!("{path}/text"));
+    for (from, to) in [
+        ("msg", "borrow<msg>"),
+        ("option<msg>", "option<borrow<msg>>"),
+    ] {
+        let a = api(2, from)?;
+        let b = api(3, to)?;
+        assert!(plan(&[&a, &b], &[Rules::default()]).is_err());
+        assert_eq!(
+            plan(&[&a, &b], &[rules.clone()])?[0].resources[&0],
+            ResourceInput::Take
+        );
+    }
+    for (from, to) in [
+        ("borrow<msg>", "msg"),
+        ("msg", "borrow<other>"),
+        ("msg", "option<borrow<msg>>"),
+        ("msg", "msg"),
+    ] {
+        assert!(
+            plan(&[&api(2, from)?, &api(3, to)?], &[rules.clone()])
+                .unwrap_err()
+                .contains("take_inputs")
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn manual_adapter_audit_respects_explicit_semantics() -> Result<(), String> {
+    let a = contract(2, "interface hub { read: func(); }")?;
+    let b = contract(3, "interface hub { inspect: func(); }")?;
+    let path = "fixture:api/hub/read";
+    let mut rules = Rules::default();
+    rules.adapters.insert(path.into(), "read".into());
+    plan_checked(&[&a, &b], &[rules.clone()], true)?;
+    rules
+        .renames
+        .insert(path.into(), "fixture:api/hub/inspect".into());
+    assert!(
+        plan_checked(&[&a, &b], &[rules.clone()], true)
+            .unwrap_err()
+            .contains("redundant manual adapter")
+    );
+    rules
+        .semantics
+        .insert(path.into(), "Check a historical permission".into());
+    plan_checked(&[&a, &b], &[rules], true)?;
+    Ok(())
+}
+
+#[test]
+fn parameter_renames_are_positional_and_cannot_drop_inputs() -> Result<(), String> {
+    let old = contract(2, "interface hub { send: func(first: u32, second: u32); }")?;
+    let new = contract(3, "interface hub { send: func(x: u32, y: u32); }")?;
+    let mut rules = Rules::default();
+    let key = "fixture:api/hub/send/first";
+    rules.parameter_renames.insert(key.into(), "x".into());
+    assert!(plan(&[&old, &new], &[rules.clone()]).is_err());
+    rules
+        .parameter_renames
+        .insert("fixture:api/hub/send/second".into(), "y".into());
+    let routes = plan(&[&old, &new], &[rules.clone()])?;
+    assert_eq!(routes[0].args, [Argument::Input(0), Argument::Input(1)]);
+    let removed = contract(3, "interface hub { send: func(x: u32); }")?;
+    assert!(
+        plan(&[&old, &removed], &[rules.clone()])
+            .unwrap_err()
+            .contains("missing target parameter")
+    );
+    rules.parameter_renames.insert(key.into(), "y".into());
+    assert!(
+        plan(&[&old, &new], &[rules])
+            .unwrap_err()
+            .contains("invalid or redundant")
+    );
+    Ok(())
+}
+
+#[test]
+fn direct_adapter_keeps_the_original_service_receiver_on_ownership_change() -> Result<(), String> {
+    let old = contract(
+        2,
+        "interface hub { resource item; resource meter { send: func(value: item); } resource root { acquire: func() -> meter; } }",
+    )?;
+    let mid = "interface hub { resource item; resource root; } interface metrics { use hub.{item}; send: func(value: item); }";
+    let b = contract(3, mid)?;
+    let c = contract(4, &mid.replace("value: item", "value: borrow<item>"))?;
+    let mut first = Rules::default();
+    first.services.insert(
+        "fixture:api/hub/type:meter".into(),
+        Service {
+            to: "fixture:api/metrics".into(),
+            getter: Some("fixture:api/hub/[method]root.acquire".into()),
+            legacy_marker: None,
+            suspend: false,
+        },
+    );
+    let mut second = Rules::default();
+    second
+        .take_inputs
+        .insert("fixture:api/metrics/send/value".into());
+    let versions = [&old, &b, &c];
+    assert!(
+        plan(&versions, &[first.clone(), second.clone()])
+            .unwrap_err()
+            .contains("rules.direct")
+    );
+    second.direct.entry("0.2".into()).or_default().insert(
+        "fixture:api/hub/[method]meter.send".into(),
+        "send_original".into(),
+    );
+    let routes = plan(&versions, &[first, second])?;
+    assert!(routes[0].receiver.is_some());
+    assert_eq!(routes[0].adapter.as_deref(), Some("send_original"));
+    assert!(routes[0].resources.is_empty());
     Ok(())
 }

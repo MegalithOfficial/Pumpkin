@@ -58,7 +58,7 @@ pub(super) struct Services {
 pub(super) struct Method {
     pub target: String,
     pub receiver: Receiver,
-    signature: Signature,
+    pub(super) signature: Signature,
     suspend: bool,
 }
 
@@ -68,8 +68,8 @@ impl Method {
         path: &str,
         current: Option<&Signature>,
         rules: &Rules,
+        old: &Signature,
     ) -> Result<(), String> {
-        let old = &self.signature;
         if rules.adapters.contains_key(path) {
             return Ok(());
         }

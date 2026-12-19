@@ -1,5 +1,6 @@
 //! Render the resolved API. Both bindgen backends consume the same package.
 use crate::api::{Definition, Execution, Field, Interface, Kind, Operation, Parameter, Value};
+use crate::compat::{ResourceInput, Route};
 use heck::{ToKebabCase, ToSnakeCase, ToUpperCamelCase};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
@@ -501,6 +502,106 @@ fn with_state(execution: Execution, body: TokenStream) -> TokenStream {
     }
 }
 
+fn operation<'a>(
+    modules: &'a [Interface],
+    path: &str,
+) -> Result<(&'a Interface, &'a Operation), String> {
+    let (_, target) = path.split_once('/').ok_or("missing operation owner")?;
+    let (module, item) = target.split_once('/').ok_or("missing operation name")?;
+    let api = modules
+        .iter()
+        .find(|api| api.name == module)
+        .ok_or_else(|| format!("{path}: missing Rust interface"))?;
+    let is_static = item.starts_with("[static]");
+    let (owner, name) = match item
+        .strip_prefix("[method]")
+        .or_else(|| item.strip_prefix("[static]"))
+    {
+        Some(method) => {
+            let (owner, name) = method.split_once('.').ok_or("missing resource method")?;
+            (Some(owner), name)
+        }
+        None => (None, item),
+    };
+    let op = api
+        .operations
+        .iter()
+        .find(|op| {
+            op.name == name
+                && op.resource.as_deref() == owner
+                && (if is_static {
+                    op.kind == Kind::Static
+                } else {
+                    matches!(op.kind, Kind::Function | Kind::Method { .. })
+                })
+        })
+        .ok_or_else(|| format!("{path}: missing Rust operation"))?;
+    Ok((api, op))
+}
+
+/// Project the backing value directly. A temporary table entry would survive a
+/// cancelled future and would also make a read fail when the table is full.
+fn projection(
+    modules: &[Interface],
+    path: &str,
+    execution: Execution,
+    id: &syn::Ident,
+) -> Result<(TokenStream, TokenStream), String> {
+    let (api, op) = operation(modules, path)?;
+    let [Parameter::Guest(_, input @ Value::BorrowedField { .. })] = op.params.as_slice() else {
+        return Err(format!("{path}: projection requires one borrowed resource"));
+    };
+    if op.kind != Kind::Function
+        || op.execution != Execution::Sync
+        || op.host_result
+        || !matches!(op.result, Value::OwnedField { .. })
+    {
+        return Err(format!(
+            "{path}: expected an infallible synchronous projection returning one owned resource"
+        ));
+    }
+    let input = input.rust(&format_ident!("{}", api.name.to_snake_case()));
+    let project = syn::parse_str::<syn::Path>(&op.path).map_err(|e| e.to_string())?;
+    let value = if execution == Execution::Sync {
+        quote!(#project(Self::get(self, &#id)?))
+    } else {
+        quote!(accessor.with(|mut store| store.get().get(&#id).map(#project))?)
+    };
+    Ok((input, value))
+}
+
+pub(crate) fn resource_adapter(
+    modules: &[Interface],
+    route: &Route,
+    name: &syn::Ident,
+) -> Result<TokenStream, String> {
+    let (api, op) = operation(modules, &route.target)?;
+    let module = format_ident!("{}", api.name.to_snake_case());
+    let mapped = op
+        .resource
+        .as_ref()
+        .and_then(|resource| api.mapped_resources.get(resource))
+        .map(|path| syn::parse_str::<syn::Path>(path))
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    let body = method(
+        op,
+        &module,
+        mapped.as_ref(),
+        &api.mapped_resources,
+        modules,
+        Some((route, name)),
+    )?;
+    Ok(quote! {
+        const _: () = {
+            #[allow(unused_imports, reason = "Imports depend on execution strategy and handle ownership")]
+            use crate::{Accessor, AccessorExt, HasSelf, PluginHostState, Resource, in_active_context, run_blocking, pumpkin::plugin::#module};
+            #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::needless_pass_by_ref_mut, reason = "Historical import signature uses mutable host state")]
+            impl PluginHostState { #body }
+        };
+    })
+}
+
 // An interface can itself expose `get` or `add`. Qualify state access so Rust
 // cannot resolve a table operation to the generated host trait method.
 fn method(
@@ -508,8 +609,13 @@ fn method(
     module: &syn::Ident,
     mapped: Option<&syn::Path>,
     mapped_resources: &std::collections::BTreeMap<String, String>,
+    modules: &[Interface],
+    adapter: Option<(&Route, &syn::Ident)>,
 ) -> Result<TokenStream, String> {
-    let name = if op.kind == Kind::Constructor {
+    let adaptation = |index| adapter.and_then(|(route, _)| route.resources.get(&index));
+    let name = if let Some((_, name)) = adapter {
+        name.clone()
+    } else if op.kind == Kind::Constructor {
         format_ident!("new")
     } else {
         format_ident!("{}", op.name.to_snake_case())
@@ -517,29 +623,50 @@ fn method(
     let path = syn::parse_str::<syn::Path>(&op.path).map_err(|e| e.to_string())?;
     let mut params = Vec::new();
     let mut args = Vec::new();
+    let mut transfers = TokenStream::new();
+    let mut checked = TokenStream::new();
     let mut prepare = TokenStream::new();
     let mut borrow = TokenStream::new();
     if let Kind::Method { mutable } = op.kind {
         let res = format_ident!("{}", op.resource.as_ref().unwrap().to_upper_camel_case());
-        params.push(quote!(receiver:Resource<#module::#res>));
-        args.push(if mapped.is_some() && op.execution == Execution::Sync {
+        if let Some(input) = adaptation(0) {
+            let ResourceInput::Project(project) = input else {
+                return Err("cannot consume a method receiver".into());
+            };
             if mutable {
-                quote!(Self::get_mut(self, &receiver)?.into())
-            } else {
-                quote!(Self::get(self, &receiver)?.into())
+                return Err("cannot project a mutable method receiver".into());
             }
-        } else if let Some(owner) = mapped {
-            // Clone the shared provider before the future can suspend.
-            borrow.extend(quote! {
-                let receiver = accessor.get_res(&receiver)?;
-                let receiver = #owner(receiver);
-            });
-            quote!(&receiver)
-        } else if mutable {
-            quote!(Self::get_mut(self, &receiver)?)
+            let (input, value) =
+                projection(modules, project, op.execution, &format_ident!("receiver"))?;
+            params.push(quote!(receiver:#input));
+            let value = if let Some(owner) = mapped {
+                quote!(#owner(#value))
+            } else {
+                value
+            };
+            borrow.extend(quote!(let receiver = #value;));
+            args.push(quote!(&receiver));
         } else {
-            quote!(Self::get(self, &receiver)?)
-        });
+            params.push(quote!(receiver:Resource<#module::#res>));
+            args.push(if mapped.is_some() && op.execution == Execution::Sync {
+                if mutable {
+                    quote!(Self::get_mut(self, &receiver)?.into())
+                } else {
+                    quote!(Self::get(self, &receiver)?.into())
+                }
+            } else if let Some(owner) = mapped {
+                // Clone the shared provider before the future can suspend.
+                borrow.extend(quote! {
+                    let receiver = accessor.get_res(&receiver)?;
+                    let receiver = #owner(receiver);
+                });
+                quote!(&receiver)
+            } else if mutable {
+                quote!(Self::get_mut(self, &receiver)?)
+            } else {
+                quote!(Self::get(self, &receiver)?)
+            });
+        }
     }
     for (index, param) in op.params.iter().enumerate() {
         match param {
@@ -556,6 +683,43 @@ fn method(
             Parameter::Guest(_, ty) => {
                 let id = format_ident!("arg_{index}");
                 let rust = ty.rust(module);
+                if let Some(input) = adaptation(params.len()) {
+                    match input {
+                        ResourceInput::Project(project)
+                            if matches!(ty, Value::BorrowedField { .. }) =>
+                        {
+                            let (input, value) = projection(modules, project, op.execution, &id)?;
+                            params.push(quote!(#id:#input));
+                            borrow.extend(quote!(let #id = #value;));
+                            args.push(quote!(&#id));
+                        }
+                        ResourceInput::Take => {
+                            let (take, arg) = match ty {
+                                Value::BorrowedField { .. } => {
+                                    (quote!(state.take(#id)), quote!(&#id))
+                                }
+                                Value::Option(t) if matches!(**t, Value::BorrowedField { .. }) => (
+                                    quote!(#id.map(|item| state.take(item)).transpose()),
+                                    quote!(#id.as_ref()),
+                                ),
+                                _ => {
+                                    return Err(format!(
+                                        "{}: expected a borrowed resource or optional borrow",
+                                        op.name
+                                    ));
+                                }
+                            };
+                            params.push(quote!(#id:#rust));
+                            let take = with_state(op.execution, take);
+                            // Consume every historical transfer before testing any result, even on failure.
+                            transfers.extend(quote!(let #id = #take;));
+                            checked.extend(quote!(let #id = #id?;));
+                            args.push(arg);
+                        }
+                        _ => return Err(format!("{}: invalid resource projection", op.name)),
+                    }
+                    continue;
+                }
                 params.push(quote!(#id:#rust));
                 args.push(match ty {
                     ty if ty.owned_handle().is_some() => {
@@ -570,7 +734,9 @@ fn method(
                             _ => quote!(state.take(#id)),
                         };
                         let take = with_state(op.execution, take);
-                        if op.execution == Execution::Sync {
+                        if adapter.is_some() {
+ transfers.extend(quote!(let #id = #take;));checked.extend(quote!(let #id = #id?;));quote!(#id)
+ }else if op.execution == Execution::Sync {
                             prepare.extend(quote!(let #id = #take;));
                             quote!(#id?)
                         } else {
@@ -638,6 +804,12 @@ fn method(
             }
         }
     }
+    if let Some((route, _)) = adapter
+        && route.resources.keys().any(|i| *i >= params.len())
+    {
+        return Err(format!("{}: resource input out of bounds", route.source));
+    }
+    prepare.extend(checked);
     prepare.extend(borrow);
     let call = quote!(#path(#(#args),*));
     let call = match op.execution {
@@ -730,9 +902,14 @@ fn method(
         },
     };
     Ok(if op.execution == Execution::Sync {
-        quote!(fn #name(&mut self, #(#params),*)->wasmtime::Result<#ty>{#prepare #result})
+        quote!(fn #name(&mut self, #(#params),*)->wasmtime::Result<#ty>{#transfers #prepare #result})
     } else {
-        quote!(async fn #name(accessor:&Accessor<PluginHostState, Self>, #(#params),*)->wasmtime::Result<#ty>{#prepare #result})
+        let accessor = if adapter.is_some() {
+            quote!(Accessor<Self, HasSelf<Self>>)
+        } else {
+            quote!(Accessor<PluginHostState, Self>)
+        };
+        quote!(async fn #name(accessor:&#accessor, #(#params),*)->wasmtime::Result<#ty>{#transfers #prepare #result})
     })
 }
 
@@ -864,7 +1041,14 @@ pub fn host(api: &Interface) -> Result<TokenStream, String> {
             .iter()
             .filter(|o| o.resource.as_ref() == resource.map(|(_, n)| n))
         {
-            let tokens = method(op, &module, mapped.as_ref(), &api.mapped_resources)?;
+            let tokens = method(
+                op,
+                &module,
+                mapped.as_ref(),
+                &api.mapped_resources,
+                &[],
+                None,
+            )?;
             if op.execution == Execution::Sync {
                 direct.extend(tokens)
             } else {

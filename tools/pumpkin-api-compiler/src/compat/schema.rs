@@ -5,9 +5,10 @@ use wit_parser::{
     TypeOwner, WorldItem,
 };
 
+#[derive(Clone)]
 pub(super) struct Signature {
     pub kind: FunctionKind,
-    resource: Option<String>,
+    pub(super) resource: Option<String>,
     external_id: Option<String>,
     pub params: Vec<(String, String)>,
     pub result: Option<String>,
@@ -29,11 +30,25 @@ impl Signature {
             )
     }
 
+    pub fn moves_receiver(&self, new: &Self) -> bool {
+        self.method_to_function(new)
+            || (!self.callback
+                && !new.callback
+                && matches!(
+                    self.kind,
+                    FunctionKind::Method(_) | FunctionKind::AsyncMethod(_)
+                )
+                && matches!(
+                    new.kind,
+                    FunctionKind::Static(_) | FunctionKind::AsyncStatic(_)
+                ))
+    }
+
     /// The method's implicit borrow becomes the first named parameter. Only
     /// its label may change. The canonical type includes ownership and owner.
     /// Additional trailing parameters require explicit defaults from the planner.
     pub fn forwards_receiver_prefix(&self, new: &Self) -> bool {
-        self.method_to_function(new)
+        self.moves_receiver(new)
             && self.kind.is_async() == new.kind.is_async()
             && self.external_id == new.external_id
             && matches!((self.params.split_first(), new.params.split_first()),
@@ -65,6 +80,7 @@ pub(super) struct Schema {
     pub operations: BTreeMap<String, Signature>,
     pub declarations: BTreeMap<String, String>,
     pub records: BTreeMap<String, Vec<(String, String)>>,
+    pub resources: HashMap<String, (String, bool)>,
     pub handles: std::collections::HashSet<String>,
     pub shapes: HashMap<String, super::types::Shape>,
     pub enums: HashMap<String, Vec<String>>,
@@ -118,11 +134,15 @@ impl Graph<'_> {
             format!("{:?}", def.external_id),
             def.kind.as_str().to_owned(),
         ];
+        let mut handle = None;
         match &def.kind {
             Kind::Unknown => return Err("unresolved WIT type".into()),
             Kind::Resource => {}
-            Kind::Handle(Handle::Own(resource) | Handle::Borrow(resource)) => {
-                parts.push(self.ty(Type::Id(*resource))?)
+            Kind::Handle(kind) => {
+                let (Handle::Own(resource) | Handle::Borrow(resource)) = kind;
+                let identity = self.ty(Type::Id(*resource))?;
+                handle = Some((identity.clone(), matches!(kind, Handle::Own(_))));
+                parts.push(identity);
             }
             Kind::Record(record) => {
                 for field in &record.fields {
@@ -150,6 +170,9 @@ impl Graph<'_> {
         let key = hex::encode(Sha256::digest(
             serde_json::to_vec(&parts).map_err(|e| e.to_string())?,
         ));
+        if let Some(handle) = handle {
+            self.schema.resources.insert(key.clone(), handle);
+        }
         if let Kind::Enum(e) = &def.kind {
             self.schema.enums.insert(
                 key.clone(),
