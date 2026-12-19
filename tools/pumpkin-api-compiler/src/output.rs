@@ -25,8 +25,9 @@ fn stage(path: &Path, bytes: &[u8]) -> io::Result<Option<tempfile::NamedTempFile
         Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
         _ => {}
     }
-    let mut tmp =
-        tempfile::NamedTempFile::new_in(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+    let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    fs::create_dir_all(parent)?;
+    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
     if let Ok(meta) = path.metadata() {
         tmp.as_file().set_permissions(meta.permissions())?;
     }
@@ -84,11 +85,32 @@ impl events::Contract {
             files.insert(name, contents);
         }
         let package = resolve_package(&files)?;
-        for target in [BindingTarget::Host, BindingTarget::Sdk] {
-            events::bindings::generate(target, &resolved, &package)?;
-        }
+        events::bindings::generate(BindingTarget::Host, &resolved, &package)?;
         host_glue(&modules, &package)?;
-        crate::sdk::inherent_methods(&package, &modules)?;
+        let registrations = events::bindings::generate(BindingTarget::Sdk, &resolved, &package)?;
+        let sdk = crate::sdk::generate(&package, &modules)?;
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/pumpkin-plugin-api");
+        outputs.insert(root.join("src/generated/event_bindings.rs"), registrations);
+        outputs.insert(
+            root.join("src/generated/sdk.rs"),
+            prettyplease::unparse(&syn::parse2(sdk)?),
+        );
+        let settings = fs::read_to_string(root.join("bindings.rs.in"))?;
+        outputs.insert(
+            root.join("src/generated/bindings.rs"),
+            settings.replace("$VERSION", self.version),
+        );
+        // Ship a self-contained snapshot. All source files belong to the same package.
+        let mut wit = format!("package pumpkin:plugin@{}.0;\n", self.version);
+        for (path, contents) in &files {
+            wit.push_str(&format!("\n// {}\n", path.display()));
+            for line in contents.lines().filter(|l| !l.starts_with("package ")) {
+                wit.push_str(line.trim_end());
+                wit.push('\n');
+            }
+        }
+        wit_parser::Resolve::default().push_str("plugin.wit", &wit)?;
+        outputs.insert(root.join("wit/plugin.wit"), wit);
         let mut changes = Vec::new();
         for (path, contents) in outputs {
             if check {
@@ -184,7 +206,7 @@ fn api_files(
     inputs: &BTreeMap<PathBuf, String>,
 ) -> Result<BTreeMap<PathBuf, String>> {
     let mut files = BTreeMap::new();
-    let (prefix, suffix) = crate::template_parts(include_str!("../contracts/v0_3/plugin.wit.in"))?;
+    let (prefix, suffix) = crate::template_parts(crate::WORLD)?;
     let mut world = prefix.to_owned();
     for module in modules {
         if module.external_wit {
@@ -266,13 +288,13 @@ fn host_glue(
     Ok(glue)
 }
 
-pub enum BindingTarget {
+pub(crate) enum BindingTarget {
     Host,
     Sdk,
 }
 
-/// Prepare inputs for the native, Wasmtime and guest binding macros.
-pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
+/// Prepare bindings for the native and Wasmtime hosts.
+pub fn prepare_bindings() -> Result<()> {
     let out = PathBuf::from(env::var_os("OUT_DIR").ok_or("Cargo did not set OUT_DIR")?);
     let dir = out.join("wit");
     println!("cargo::rerun-if-changed={}", events::SOURCE);
@@ -292,13 +314,10 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
         CURRENT.sync_events(true)?;
     }
     let mut files = CURRENT.inputs(&modules)?;
-    let host = matches!(target, BindingTarget::Host);
     let stamp = out.join("api.sha256");
     let tracks = crate::versions::runtime_inputs()?;
-    if host {
-        println!("cargo::rustc-check-cfg=cfg(legacy_managers)");
-    }
-    let migrations = if host && tracks.len() > 1 {
+    println!("cargo::rustc-check-cfg=cfg(legacy_managers)");
+    let migrations = if tracks.len() > 1 {
         println!("cargo::rerun-if-changed={}", crate::versions::MIGRATIONS);
         Some(fs::read(crate::versions::MIGRATIONS)?)
     } else {
@@ -309,7 +328,6 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
         migrations,
         &events,
         &modules,
-        host,
         &files,
         CURRENT.read_lock()?,
         &dir,
@@ -323,14 +341,11 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
     for module in modules.iter().filter(|m| !m.external_wit) {
         outputs.push(dir.join(format!("{}.wit", module.name)));
     }
-    if host {
-        outputs.push(out.join("common.wit"));
-        outputs.push(out.join("api_host.rs"));
-        outputs.push(out.join("runtime_tracks.rs"));
-        outputs.push(out.join("legacy_managers.rs"));
-    } else {
-        outputs.push(out.join("sdk.rs"));
-    }
+    outputs.push(out.join("common.wit"));
+    outputs.push(out.join("api_host.rs"));
+    outputs.push(out.join("runtime_tracks.rs"));
+    outputs.push(out.join("legacy_managers.rs"));
+
     outputs.extend(files.keys().map(|p| dir.join(p)));
     for path in &outputs {
         println!("cargo::rerun-if-changed={}", path.display());
@@ -343,7 +358,7 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
         && let Ok(digest) = output_digest(&outputs)
         && saved == format!("{key}:{digest}")
     {
-        if host && fs::metadata(out.join("legacy_managers.rs"))?.len() > 0 {
+        if fs::metadata(out.join("legacy_managers.rs"))?.len() > 0 {
             println!("cargo::rustc-cfg=legacy_managers");
         }
         return Ok(());
@@ -352,16 +367,9 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
     files.insert("event.wit".into(), wit);
     files.extend(api_files(&modules, &files)?);
     let package = resolve_package(&files)?;
-    let glue = host.then(|| host_glue(&modules, &package)).transpose()?;
-    if !host {
-        write_changed(
-            &out.join("sdk.rs"),
-            crate::sdk::generate(&package, &modules)?
-                .to_string()
-                .as_bytes(),
-        )?;
-    }
-    let registrations = events::bindings::generate(target, &resolved, &package)?;
+    let glue = host_glue(&modules, &package)?;
+    let registrations = events::bindings::generate(BindingTarget::Host, &resolved, &package)?;
+    let (runtime, adapters) = crate::versions::runtime_bindings(&tracks, &package, &modules)?;
     fs::create_dir_all(&dir)?;
     for (name, contents) in &files {
         write_changed(&dir.join(name), contents.as_bytes())?;
@@ -386,37 +394,32 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
 "#
     );
     write_changed(&out.join("event_bindings.rs"), registrations.as_bytes())?;
-    if host {
-        let common = out.join("common.wit");
-        write_changed(
-            &common,
-            crate::versions::common_world(&tracks, package.clone())?.as_bytes(),
-        )?;
-        bindings.push_str(&format!(
-            r#"macro_rules! wasm_host_bindgen {{
+    let common = out.join("common.wit");
+    write_changed(
+        &common,
+        crate::versions::common_world(&tracks, package.clone())?.as_bytes(),
+    )?;
+    bindings.push_str(&format!(
+        r#"macro_rules! wasm_host_bindgen {{
     ($($options:tt)*) => {{
         wasmtime::component::bindgen!({{ path: {common:?}, $($options)* }});
     }};
 }}
 "#
-        ));
-    }
+    ));
     write_changed(&out.join("wit_path.rs"), bindings.as_bytes())?;
-    if let Some(glue) = glue {
-        write_changed(&out.join("api_host.rs"), glue.to_string().as_bytes())?;
-        let (runtime, adapters) = crate::versions::runtime_bindings(&tracks, &package, &modules)?;
-        write_changed(
-            &out.join("runtime_tracks.rs"),
-            runtime.to_string().as_bytes(),
-        )?;
-        if !adapters.is_empty() {
-            println!("cargo::rustc-cfg=legacy_managers");
-        }
-        write_changed(
-            &out.join("legacy_managers.rs"),
-            adapters.to_string().as_bytes(),
-        )?;
+    write_changed(&out.join("api_host.rs"), glue.to_string().as_bytes())?;
+    write_changed(
+        &out.join("runtime_tracks.rs"),
+        runtime.to_string().as_bytes(),
+    )?;
+    if !adapters.is_empty() {
+        println!("cargo::rustc-cfg=legacy_managers");
     }
+    write_changed(
+        &out.join("legacy_managers.rs"),
+        adapters.to_string().as_bytes(),
+    )?;
     write_changed(
         &stamp,
         format!("{key}:{}", output_digest(&outputs)?).as_bytes(),
@@ -466,10 +469,7 @@ fn templates_resolve_before_and_after_generation() -> Result<()> {
             .replacen("interface event {", "interface event-template {", 1),
     );
     resolve_package(&files)?;
-    files.insert(
-        "plugin.wit".into(),
-        include_str!("../contracts/v0_3/plugin.wit.in").into(),
-    );
+    files.insert("plugin.wit".into(), crate::WORLD.into());
     resolve_package(&files)?;
     CURRENT.sync_events(true)
 }

@@ -307,8 +307,14 @@ mod tests {
 
     #[test]
     fn every_event_in_the_wit_has_a_kind() {
-        let wit = include_str!(concat!(env!("OUT_DIR"), "/wit/event.wit"));
-        let resource = wit.split("resource event {").nth(1).unwrap_or_default();
+        let wit = include_str!("../wit/plugin.wit");
+        let resource = wit
+            .split("resource event {")
+            .nth(1)
+            .unwrap_or_default()
+            .split('}')
+            .next()
+            .unwrap_or_default();
         let in_wit: BTreeSet<String> = resource
             .lines()
             .filter_map(|line| line.trim().strip_prefix("get-"))

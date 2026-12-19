@@ -292,3 +292,17 @@ fn check_cancelled_tasks() -> Result<()> {
 }
 
 register_plugin!(Fixture);
+
+// Compile both extension traits and generated methods with their public call syntax.
+pub async fn check_helpers(
+    entity: &Entity,
+    player: &pumpkin_plugin_api::host::player::Player,
+    tree: &pumpkin_plugin_api::common::NbtTree,
+) {
+    use pumpkin_plugin_api::{PersistentDataHolder, PlayerCooldownExt};
+    entity.set_custom_data("fixture", "data", tree).await;
+    entity.set_custom_data_sync("fixture", "data", tree);
+    player.set_cooldown("stone", 2);
+    let _: bool = player.has_cooldown("stone");
+    let _: Option<pumpkin_plugin_api::host::display::DisplayEntity> = entity.as_display();
+}

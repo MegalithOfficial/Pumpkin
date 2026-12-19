@@ -3065,6 +3065,7 @@ version = "0.3.0+26.4-26.70"
 dependencies = [
  "heck",
  "hex",
+ "prettyplease",
  "proc-macro2",
  "quote",
  "serde",
@@ -3371,7 +3372,6 @@ name = "pumpkin-plugin-api"
 version = "0.3.0+26.4-26.70"
 dependencies = [
  "postcard",
- "pumpkin-api-compiler",
  "serde_json",
  "tokio",
  "tracing",

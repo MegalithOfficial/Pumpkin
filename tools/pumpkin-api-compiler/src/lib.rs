@@ -7,15 +7,35 @@ mod operations;
 mod output;
 mod sdk;
 pub mod versions;
-pub use output::{BindingTarget, prepare_bindings};
+use output::BindingTarget;
+pub use output::prepare_bindings;
 
-// Only the development contract is projected from today's Rust declarations.
-pub const CURRENT: events::Contract = events::Contract {
-    version: "0.3",
-    lock: concat!(env!("CARGO_MANIFEST_DIR"), "/contracts/v0_3/abi.lock"),
-    published: include_str!("../contracts/v0_3/abi.prefix"),
-    prelude: include_str!("../contracts/v0_3/prelude.wit.in"),
-};
+// Activation is explicit. Staging a successor must not change the running host.
+macro_rules! active_contract {
+    ($major:literal, $minor:literal) => {
+        macro_rules! contract_file {
+            ($file:literal) => {
+                concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/contracts/v",
+                    stringify!($major),
+                    "_",
+                    stringify!($minor),
+                    "/",
+                    $file
+                )
+            };
+        }
+        pub const CURRENT: events::Contract = events::Contract {
+            version: concat!(stringify!($major), ".", stringify!($minor)),
+            lock: contract_file!("abi.lock"),
+            published: include_str!(contract_file!("abi.prefix")),
+            prelude: include_str!(contract_file!("prelude.wit.in")),
+        };
+        const WORLD: &str = include_str!(contract_file!("plugin.wit.in"));
+    };
+}
+active_contract!(0, 3);
 
 /// Extracts doc comment lines from a slice of syn attributes, if any.
 pub fn extract_doc_comments(attrs: &[syn::Attribute]) -> Option<String> {

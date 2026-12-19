@@ -3,4 +3,4 @@
 
 use super::{Event, EventAccessError, EventKind, EventType};
 
-include!(concat!(env!("OUT_DIR"), "/event_bindings.rs"));
+include!("../generated/event_bindings.rs");

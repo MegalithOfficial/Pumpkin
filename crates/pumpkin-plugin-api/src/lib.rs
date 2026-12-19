@@ -1,4 +1,4 @@
-//! Rust SDK for plugins targeting `pumpkin:plugin@0.3.0`.
+//! Rust SDK for plugins targeting `pumpkin:plugin`.
 //!
 //! Implement [`Plugin`] and export it with [`register_plugin!`]. Register handlers in
 //! [`Plugin::on_load`]; [`Plugin::new`] and [`Plugin::metadata`] stay synchronous.
@@ -23,7 +23,7 @@ use std::sync::{Arc, OnceLock};
 
 pub use registry::LocalBoxFuture;
 
-include!(concat!(env!("OUT_DIR"), "/sdk.rs"));
+include!("generated/sdk.rs");
 
 // Registry entries need dyn-compatible methods. Box only the returned future,
 // which may borrow its handler and need not be Send.
@@ -72,7 +72,7 @@ mod registry;
 pub mod scheduler;
 pub mod worldgen;
 
-/// The generated `pumpkin:plugin@0.3.0` guest bindings
+/// The generated `pumpkin:plugin` guest bindings
 #[allow(
     clippy::all,
     clippy::pedantic,
@@ -82,19 +82,7 @@ pub mod worldgen;
     missing_docs
 )]
 pub mod wit {
-    include!(concat!(env!("OUT_DIR"), "/wit_path.rs"));
-    plugin_bindgen!(wit_bindgen::generate {
-        world: "plugin",
-        pub_export_macro: true,
-        additional_type_attributes: {
-            "pumpkin:plugin/uuid@0.3.0/uuid": [#[derive(PartialEq, Eq, Hash)]],
-        },
-        chainable_methods: [
-            "pumpkin:plugin/command@0.3.0#command",
-            "pumpkin:plugin/command@0.3.0#command-node",
-            "pumpkin:plugin/text@0.3.0#text-component"
-        ]
-    });
+    include!("generated/bindings.rs");
 }
 
 /// Host interfaces, with the async and synchronous functions the WIT declares

@@ -1,0 +1,13 @@
+wit_bindgen::generate!({
+    path: "wit",
+    world: "plugin",
+    pub_export_macro: true,
+    additional_type_attributes: {
+        "pumpkin:plugin/uuid@$VERSION.0/uuid": [#[derive(PartialEq, Eq, Hash)]],
+    },
+    chainable_methods: [
+        "pumpkin:plugin/command@$VERSION.0#command",
+        "pumpkin:plugin/command@$VERSION.0#command-node",
+        "pumpkin:plugin/text@$VERSION.0#text-component"
+    ]
+});

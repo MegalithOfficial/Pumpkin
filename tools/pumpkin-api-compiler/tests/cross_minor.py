@@ -149,10 +149,7 @@ register_plugin!(Probe);
     codegen("api", "freeze", "0.3")
     codegen("api", "new", "0.4")
     compiler = work / "tools/pumpkin-api-compiler"
-    for file in ("lib.rs", "output.rs"):
-        replace(compiler / "src" / file, "v0_3", "v0_4")
-    replace(compiler / "src/lib.rs", 'version: "0.3"', 'version: "0.4"')
-    replace(sdk / "src/lib.rs", "@0.3.0", "@0.4.0")
+    replace(compiler / "src/lib.rs", "active_contract!(0, 3)", "active_contract!(0, 4)")
     replace(sdk / "src/logging.rs", "LogLevel, log}", "LogLevel, write as log}")
     replace(work / "crates/pumpkin-plugin-host/src/logging.rs", "pub fn log(", "pub fn write(")
     replace(logging, "Action { Read, Skip }", "Action { Skip, Inspect }")
@@ -198,10 +195,7 @@ pub(super) fn downgrade(value: Action) -> Old {
     guest("midprobe", "write")
     codegen("api", "freeze", "0.4")
     codegen("api", "new", "0.5")
-    for file in ("lib.rs", "output.rs"):
-        replace(compiler / "src" / file, "v0_4", "v0_5")
-    replace(compiler / "src/lib.rs", 'version: "0.4"', 'version: "0.5"')
-    replace(sdk / "src/lib.rs", "@0.4.0", "@0.5.0")
+    replace(compiler / "src/lib.rs", "active_contract!(0, 4)", "active_contract!(0, 5)")
     replace(logging, "pub action: Action, pub serial: u64, pub stamp: u8",
             "pub number: u64, pub stamp: u16, pub action: Action")
     replace(logging, "entry.serial", "entry.number")
