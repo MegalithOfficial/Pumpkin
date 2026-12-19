@@ -337,14 +337,6 @@ pub(super) fn entity_air(
         .map(Option::unwrap_or_default)
 }
 
-pub(super) fn entity_set_air(
-    state: &mut PluginHostState,
-    entity: Resource<Entity>,
-    air: i32,
-) -> wasmtime::Result<()> {
-    crate::pumpkin::plugin::entity_queries::Host::set_remaining_air(state, entity, air).map(|_| ())
-}
-
 pub(super) fn entity_pickup_delay(
     state: &mut PluginHostState,
     entity: Resource<Entity>,
@@ -1258,16 +1250,6 @@ pub(super) async fn world_preferred_tool(
     .await
 }
 
-// The old setter did not expose whether the rule change was accepted.
-pub(super) fn set_game_rule(
-    state: &mut PluginHostState,
-    world: Resource<World>,
-    rule: crate::pumpkin::plugin::game_rules::GameRule,
-    value: crate::pumpkin::plugin::game_rules::GameRuleValue,
-) -> wasmtime::Result<()> {
-    worlds::Host::set_rule(state, world, rule, value).map(|_| ())
-}
-
 // Invalid NBT trapped before the released setter had an error result.
 pub(super) fn set_world_data(
     state: &mut PluginHostState,
@@ -1335,15 +1317,6 @@ pub(super) fn world_biome(
     crate::world::to_wit_biome(biome)
 }
 
-pub(super) fn set_world_biome(
-    state: &mut PluginHostState,
-    world: Resource<World>,
-    pos: BlockPos,
-    biome: crate::pumpkin::plugin::biomes::Biome,
-) -> wasmtime::Result<()> {
-    terrain::Host::set_biome(state, world, pos, biome).map(|_| ())
-}
-
 pub(super) fn motion_blocking_height(
     state: &mut PluginHostState,
     world: Resource<World>,
@@ -1365,25 +1338,6 @@ pub(super) fn block_light(
     pos: BlockPos,
 ) -> wasmtime::Result<u8> {
     Ok(terrain::Host::block_light(state, world, pos)?.unwrap_or(0))
-}
-
-// Released light setters did not report unavailable cells. Keep host errors distinct.
-pub(super) fn set_block_light(
-    state: &mut PluginHostState,
-    world: Resource<World>,
-    pos: BlockPos,
-    level: u8,
-) -> wasmtime::Result<()> {
-    terrain::Host::set_block_light(state, world, pos, level).map(|_| ())
-}
-
-pub(super) fn set_sky_light(
-    state: &mut PluginHostState,
-    world: Resource<World>,
-    pos: BlockPos,
-    level: u8,
-) -> wasmtime::Result<()> {
-    terrain::Host::set_sky_light(state, world, pos, level).map(|_| ())
 }
 
 // The old ID was an alias for the storage name, not the UUID.
@@ -2957,46 +2911,6 @@ pub(super) async fn java_send_packet(
         crate::pumpkin::plugin::java_clients::Host::send_packet(host.get(), player, packet)
             .map(drop)
     })
-}
-
-pub(super) async fn bedrock_send_packet(
-    accessor: Store<'_>,
-    player: Resource<BedrockPlayer>,
-    packet: crate::pumpkin::plugin::bedrock_packets::ClientboundPacket,
-) -> wasmtime::Result<()> {
-    <HasSelf<PluginHostState> as crate::pumpkin::plugin::bedrock_clients::HostWithStore<
-        PluginHostState,
-    >>::send_packet(accessor, player, packet)
-    .await
-    .map(drop)
-}
-
-pub(super) fn java_send_raw_packet(
-    state: &mut PluginHostState,
-    player: Resource<crate::pumpkin::plugin::player::JavaPlayer>,
-    id: i32,
-    payload: Vec<u8>,
-) -> wasmtime::Result<()> {
-    crate::pumpkin::plugin::java_clients::Host::send_raw_packet(state, player, id, payload)
-        .map(drop)
-}
-
-pub(super) fn java_send_raw_packet_data_unobserved(
-    state: &mut PluginHostState,
-    player: Resource<crate::pumpkin::plugin::player::JavaPlayer>,
-    data: Vec<u8>,
-) -> wasmtime::Result<()> {
-    crate::pumpkin::plugin::java_clients::Host::send_unobserved(state, player, data).map(drop)
-}
-
-pub(super) fn bedrock_send_raw_packet(
-    state: &mut PluginHostState,
-    player: Resource<BedrockPlayer>,
-    id: u16,
-    payload: Vec<u8>,
-) -> wasmtime::Result<()> {
-    crate::pumpkin::plugin::bedrock_clients::Host::send_raw_packet(state, player, id, payload)
-        .map(drop)
 }
 
 #[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]

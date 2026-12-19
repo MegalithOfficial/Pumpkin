@@ -155,6 +155,7 @@ pub(super) fn expand(
                     || !result.getters.insert(path.clone())
                     || new.operations.contains_key(path)
                     || rules.renames.contains_key(path)
+                    || rules.discard_status.contains_key(path)
                     || rules.adapters.contains_key(path)
                     || rules.semantics.contains_key(path)
                 {

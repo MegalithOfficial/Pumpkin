@@ -1015,3 +1015,50 @@ fn only_explicitly_retired_stub_interfaces_can_lose_all_operations() -> Result<(
     assert!(plan(&[&owned, &new], &[rules]).is_err());
     Ok(())
 }
+
+#[test]
+fn void_methods_require_explicit_status_discard_and_keep_their_borrow() -> Result<(), String> {
+    let old = contract(2, "interface hub { resource item { write: func(n:u32); } }")?;
+    let source = "fixture:api/hub/[method]item.write";
+    let target = "fixture:api/hub/write";
+    let mut rules = Rules::default();
+    rules.discard_status.insert(source.into(), target.into());
+    let next = |signature: &str| {
+        contract(
+            3,
+            &format!("interface hub {{ resource item; write: {signature}; }}"),
+        )
+    };
+    for signature in [
+        "func(item: item, n:u32) -> bool",
+        "func(i:borrow<item>, n:u64) -> bool",
+        "async func(i:borrow<item>, n:u32) -> bool",
+        "func(i:borrow<item>, n:u32) -> item",
+        "func(i:borrow<item>, n:u32) -> result<item,string>",
+        "func(i:borrow<item>, n:u32)",
+    ] {
+        assert!(
+            plan(&[&old, &next(signature)?], std::slice::from_ref(&rules))
+                .is_err_and(|e| e.contains("discard_status")),
+            "{signature}"
+        );
+    }
+    let middle = next("func(i:borrow<item>, n:u32) -> result<_,string>")?;
+    let latest = contract(
+        4,
+        "interface hub { resource item; save: func(i:borrow<item>,n:u32) -> result<_,string>; }",
+    )?;
+    let mut rename = Rules::default();
+    rename
+        .renames
+        .insert(target.into(), "fixture:api/hub/save".into());
+    let routes = plan(&[&old, &middle, &latest], &[rules.clone(), rename])?;
+    assert!(routes[0].discard_status);
+    assert_eq!(routes[0].target, "fixture:api/hub/save");
+    assert_eq!(routes[0].args, [Argument::Input(0), Argument::Input(1)]);
+    rules.renames.insert(source.into(), target.into());
+    assert!(plan(&[&old, &middle], std::slice::from_ref(&rules)).is_err());
+    rules.discard_status.clear();
+    assert!(plan(&[&old, &middle], &[rules]).is_err());
+    Ok(())
+}

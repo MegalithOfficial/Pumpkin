@@ -108,6 +108,7 @@ impl Plugin for Probe {
             y: world.get_max_y(),
             z: 16,
         };
+        world.set_block_light(pos, u8::MAX);
         let state = world.get_block_state(pos);
         if !state.is_air
             || state.id != world.get_block_state_id(pos)

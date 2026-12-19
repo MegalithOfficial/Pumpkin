@@ -262,7 +262,9 @@ fn wrappers<'a>(
             });
             continue;
         }
-        let map = if let Some(conv) = &route.output {
+        let map = if route.discard_status {
+            Some(quote!(.map(drop)))
+        } else if let Some(conv) = &route.output {
             let output = conv.emit(quote!(value), bindings)?;
             let ty = ret.as_ref().ok_or("missing historical return type")?;
             Some(quote!(.map(|value|{let result:#ty=#output;(result,)})))

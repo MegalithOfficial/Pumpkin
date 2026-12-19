@@ -35,6 +35,10 @@ pub struct Rules {
     /// Historical operations allowed to synthesize newly required record fields.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub creates: BTreeSet<String>,
+    /// Legacy void methods forwarding their borrow to a function whose guest
+    /// status was never observable. Host failures still propagate.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub discard_status: BTreeMap<String, String>,
     pub renames: BTreeMap<String, String>,
     pub defaults: BTreeMap<String, Value>,
     pub adapters: BTreeMap<String, String>,
@@ -62,6 +66,8 @@ pub struct Route {
     pub callback: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub retired_stub: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub discard_status: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) callback_context: Option<callbacks::Context>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -384,8 +390,8 @@ fn compose(
             route.source
         ));
     }
-    let incoming = !route.inputs.is_empty() || route.output.is_some();
-    let outgoing = !hop.inputs.is_empty() || hop.output.is_some();
+    let incoming = route.discard_status || !route.inputs.is_empty() || route.output.is_some();
+    let outgoing = hop.discard_status || !hop.inputs.is_empty() || hop.output.is_some();
     if incoming && hop.receiver.is_some() || outgoing && route.receiver.is_some() {
         return Err(format!(
             "{}: cannot compose a resource receiver migration with changed value types",
@@ -396,6 +402,7 @@ fn compose(
         route.adapter = direct.remove(&route.source).cloned();
         route.inputs.clear();
         route.output = None;
+        route.discard_status = false;
         route.args.retain(|a| matches!(a, Argument::Input(_)));
         route.enum_params.clear();
         route.target.clone_from(&hop.target);
@@ -414,6 +421,13 @@ fn compose(
             route.source, hop.source
         ));
     }
+    if route.discard_status && hop.output.is_some() {
+        return Err(format!(
+            "{}: changed status requires rules.direct",
+            route.source
+        ));
+    }
+    route.discard_status |= hop.discard_status;
     for (&i, next) in &hop.inputs {
         let conv = if let Some(first) = route.inputs.remove(&i) {
             first.then(next.clone())
@@ -512,6 +526,7 @@ fn adjacent(
         .renames
         .keys()
         .chain(rules.adapters.keys())
+        .chain(rules.discard_status.keys())
         .chain(rules.callback_context.keys())
         .chain(rules.semantics.keys())
     {
@@ -539,6 +554,7 @@ fn adjacent(
         let target = rules
             .renames
             .get(path)
+            .or_else(|| rules.discard_status.get(path))
             .or_else(|| service.map(|m| &m.target))
             .unwrap_or(path);
         if rules.renames.get(path) == Some(path) {
@@ -559,6 +575,7 @@ fn adjacent(
             adapter: rules.adapters.get(path).cloned(),
             callback: sig.callback,
             retired_stub: false,
+            discard_status: rules.discard_status.contains_key(path),
             callback_context: None,
             receiver: None,
             enum_params: BTreeMap::new(),
@@ -566,6 +583,24 @@ fn adjacent(
             output: None,
         };
         let current = new.operations.get(target);
+        if route.discard_status {
+            if rules.renames.contains_key(path)
+                || route.adapter.is_some()
+                || service.is_some()
+                || rules.semantics.contains_key(path)
+                || rules.callback_context.contains_key(path)
+                || path
+                    .rsplit_once('/')
+                    .is_some_and(|(owner, _)| rules.retired_stubs.contains(owner))
+                || sig.result.is_some()
+                || !current.is_some_and(|c| c.status && sig.forwards_receiver(c))
+            {
+                issues.insert(format!("{path}: discard_status requires a void method forwarding its exact borrow and arguments to a bool or result<_, string> function without other rules"));
+            } else {
+                routes.push(route);
+            }
+            continue;
+        }
         if path
             .rsplit_once('/')
             .is_some_and(|(m, _)| rules.retired_stubs.contains(m))
@@ -650,7 +685,9 @@ fn adjacent(
             issues.insert(format!("{path} requires an adapter: {reason}"));
         } else if let Some(c) = current {
             if let Some(reason) = sig.change(c)
-                && !(rules.renames.contains_key(path) && sig.forwards_receiver(c))
+                && !(rules.renames.contains_key(path)
+                    && sig.result == c.result
+                    && sig.forwards_receiver(c))
             {
                 if sig.method_to_function(c) {
                     issues.insert(format!(

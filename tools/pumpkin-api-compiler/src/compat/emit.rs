@@ -72,7 +72,7 @@ impl RustBindings {
     /// Generate a call with each original argument consumed once. The caller
     /// owns the surrounding async context and host resource handling.
     pub fn call(&self, route: &Route, inputs: &[TokenStream]) -> Result<TokenStream, String> {
-        if !route.inputs.is_empty() || route.output.is_some() {
+        if !route.inputs.is_empty() || route.output.is_some() || route.discard_status {
             return Err("type adapters require historical wire bindings".into());
         }
         if route.receiver.is_some() {

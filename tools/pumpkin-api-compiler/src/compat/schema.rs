@@ -12,6 +12,7 @@ pub(super) struct Signature {
     pub params: Vec<(String, String)>,
     pub result: Option<String>,
     pub callback: bool,
+    pub status: bool,
 }
 
 impl Signature {
@@ -34,7 +35,6 @@ impl Signature {
         self.method_to_function(new)
             && self.kind.is_async() == new.kind.is_async()
             && self.external_id == new.external_id
-            && self.result == new.result
             && matches!((self.params.split_first(), new.params.split_first()),
                 (Some(((_, receiver), args)), Some(((_, first), rest))) if receiver == first && args == rest)
     }
@@ -215,6 +215,12 @@ impl Graph<'_> {
                 .iter()
                 .map(|p| Ok((p.name.clone(), self.ty(p.ty)?)))
                 .collect::<Result<_, String>>()?,
+            status: match f.result {
+                Some(Type::Bool) => true,
+                Some(Type::Id(id)) => matches!(&self.resolve.types[id].kind,
+                    Kind::Result(r) if r.ok.is_none() && r.err == Some(Type::String)),
+                _ => false,
+            },
             result: f.result.map(|ty| self.ty(ty)).transpose()?,
             external_id: f.external_id.clone(),
             callback,
