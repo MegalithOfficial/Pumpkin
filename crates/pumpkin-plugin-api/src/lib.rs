@@ -23,6 +23,29 @@ pub use registry::LocalBoxFuture;
 
 include!(concat!(env!("OUT_DIR"), "/sdk.rs"));
 
+// Registry entries need dyn-compatible methods. Box only the returned future,
+// which may borrow its handler and need not be Send.
+macro_rules! erase_callbacks {
+    ($erased:ident for $handler:ident {
+        $(fn $sync:ident() -> $value:ty;)*
+        $(async fn $method:ident($($arg:ident: $ty:ty),*) -> $result:ty;)*
+    }) => {
+        trait $erased: Send + Sync {
+            $(fn $sync(&self) -> $value;)*
+            $(fn $method(&self, $($arg: $ty),*) -> $crate::LocalBoxFuture<'_, $result>;)*
+        }
+
+        impl<H: $handler> $erased for H {
+            $(fn $sync(&self) -> $value {
+                $handler::$sync(self)
+            })*
+            $(fn $method(&self, $($arg: $ty),*) -> $crate::LocalBoxFuture<'_, $result> {
+                Box::pin($handler::$method(self, $($arg),*))
+            })*
+        }
+    };
+}
+
 pub mod block;
 pub mod datapack;
 pub mod enchantment;
@@ -89,13 +112,12 @@ pub use wit::pumpkin::plugin::{
     context::{self, MarketplaceMetadata},
     damage_types as damage_types_wit, data_components, datapack as datapack_wit,
     display as display_wit, enchantments as enchantments_wit, entity, entity_movement,
-    entity_queries, entity_state, entity_statuses as entity_statuses_wit,
-    entity_types::EntityType,
-    event as events_wit, game_events as game_events_wit, gui, i18n, inventory as inventory_wit,
-    ipc, item_stack, java_clients, java_dialogs, java_packets, living, messages, mob_control,
-    operators, particles, permission, player, player_effects, players, potions as potions_wit,
-    recipe as recipe_wit, scoreboard, screens as screens_wit, server, server_control,
-    server_status, statistics as statistics_wit, tags, terrain, uuid, weather, whitelist, world,
+    entity_queries, entity_state, entity_statuses as entity_statuses_wit, event as events_wit,
+    game_events as game_events_wit, gui, i18n, inventory as inventory_wit, ipc, item_stack,
+    java_clients, java_dialogs, java_packets, living, messages, mob_control, operators, particles,
+    permission, player, player_effects, players, potions as potions_wit, recipe as recipe_wit,
+    scoreboard, screens as screens_wit, server, server_control, server_status,
+    statistics as statistics_wit, tags, terrain, uuid, weather, whitelist, world,
     world_block_entities, world_blocks, world_effects, world_generation, world_queries,
     world_spawns, worlds,
 };
@@ -109,6 +131,7 @@ sdk_exports!(types datapack);
 sdk_exports!(types display);
 sdk_exports!(types enchantments);
 sdk_exports!(types entity_statuses);
+sdk_exports!(types entity_types);
 sdk_exports!(types game_events);
 sdk_exports!(types game_rules);
 sdk_exports!(types inventory);
@@ -116,6 +139,7 @@ sdk_exports!(types ipc);
 sdk_exports!(types potions);
 sdk_exports!(types screens);
 sdk_exports!(types statistics);
+sdk_exports!(types text);
 pub use display::{
     DisplayEntityExt, EntityDisplayExt, TextDisplayEntityExt, TransformationBuilder,
 };
@@ -164,7 +188,7 @@ pub mod java_dialog {
 pub use host::{
     context::Context,
     event::{Event, EventPriority, EventType},
-    text::{self, TextComponent},
+    text,
     world::Entity,
 };
 
@@ -241,36 +265,12 @@ pub trait Plugin: Send + Sync + 'static {
     }
 }
 
-trait ErasedPlugin: Send + Sync {
-    fn metadata(&self) -> PluginMetadata;
-    fn on_load(&self, context: Context) -> LocalBoxFuture<'_, Result<()>>;
-    fn on_unload(&self, context: Context) -> LocalBoxFuture<'_, Result<()>>;
-    fn handle_ipc_message(
-        &self,
-        sender: PluginId,
-        message: IpcMessage,
-    ) -> LocalBoxFuture<'_, Result<IpcMessage, String>>;
-}
-
-impl<P: Plugin> ErasedPlugin for P {
-    fn metadata(&self) -> PluginMetadata {
-        Plugin::metadata(self)
-    }
-
-    fn on_load(&self, context: Context) -> LocalBoxFuture<'_, Result<()>> {
-        Box::pin(Plugin::on_load(self, context))
-    }
-
-    fn on_unload(&self, context: Context) -> LocalBoxFuture<'_, Result<()>> {
-        Box::pin(Plugin::on_unload(self, context))
-    }
-
-    fn handle_ipc_message(
-        &self,
-        sender: PluginId,
-        message: IpcMessage,
-    ) -> LocalBoxFuture<'_, Result<IpcMessage, String>> {
-        Box::pin(Plugin::handle_ipc_message(self, sender, message))
+erase_callbacks! {
+    ErasedPlugin for Plugin {
+        fn metadata() -> PluginMetadata;
+        async fn on_load(context: Context) -> Result<()>;
+        async fn on_unload(context: Context) -> Result<()>;
+        async fn handle_ipc_message(sender: PluginId, message: IpcMessage) -> Result<IpcMessage, String>;
     }
 }
 

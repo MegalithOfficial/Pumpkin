@@ -8,10 +8,7 @@
 
 use std::sync::Arc;
 
-use crate::{
-    host::world::Entity,
-    registry::{LocalBoxFuture, Registry},
-};
+use crate::{host::world::Entity, registry::Registry};
 
 static AI_GOALS: Registry<dyn ErasedAiGoal> = Registry::new();
 
@@ -67,33 +64,13 @@ pub trait AiGoal: Send + Sync + 'static {
     async fn stop(&self, entity: Entity) {}
 }
 
-trait ErasedAiGoal: Send + Sync {
-    fn can_start(&self, entity: Entity) -> LocalBoxFuture<'_, bool>;
-    fn should_continue(&self, entity: Entity) -> LocalBoxFuture<'_, bool>;
-    fn start(&self, entity: Entity) -> LocalBoxFuture<'_, ()>;
-    fn tick(&self, entity: Entity) -> LocalBoxFuture<'_, ()>;
-    fn stop(&self, entity: Entity) -> LocalBoxFuture<'_, ()>;
-}
-
-impl<G: AiGoal> ErasedAiGoal for G {
-    fn can_start(&self, entity: Entity) -> LocalBoxFuture<'_, bool> {
-        Box::pin(AiGoal::can_start(self, entity))
-    }
-
-    fn should_continue(&self, entity: Entity) -> LocalBoxFuture<'_, bool> {
-        Box::pin(AiGoal::should_continue(self, entity))
-    }
-
-    fn start(&self, entity: Entity) -> LocalBoxFuture<'_, ()> {
-        Box::pin(AiGoal::start(self, entity))
-    }
-
-    fn tick(&self, entity: Entity) -> LocalBoxFuture<'_, ()> {
-        Box::pin(AiGoal::tick(self, entity))
-    }
-
-    fn stop(&self, entity: Entity) -> LocalBoxFuture<'_, ()> {
-        Box::pin(AiGoal::stop(self, entity))
+erase_callbacks! {
+    ErasedAiGoal for AiGoal {
+        async fn can_start(entity: Entity) -> bool;
+        async fn should_continue(entity: Entity) -> bool;
+        async fn start(entity: Entity) -> ();
+        async fn tick(entity: Entity) -> ();
+        async fn stop(entity: Entity) -> ();
     }
 }
 

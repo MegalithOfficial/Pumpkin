@@ -22,7 +22,7 @@ use crate::{
         Command, CommandError, CommandNode, CommandSender, CommandSuggestions, ConsumedArgs,
         SuggestionRequest,
     },
-    registry::{LocalBoxFuture, Registry},
+    registry::Registry,
     text::TextComponent,
 };
 
@@ -80,39 +80,15 @@ pub trait CommandSuggestionHandler: Send + Sync + 'static {
     ) -> CommandSuggestions;
 }
 
-trait ErasedCommandHandler: Send + Sync {
-    fn handle_erased(
-        &self,
-        sender: CommandSender,
-        args: ConsumedArgs,
-    ) -> LocalBoxFuture<'_, Result<i32, CommandError>>;
-}
-
-impl<H: CommandHandler> ErasedCommandHandler for H {
-    fn handle_erased(
-        &self,
-        sender: CommandSender,
-        args: ConsumedArgs,
-    ) -> LocalBoxFuture<'_, Result<i32, CommandError>> {
-        Box::pin(self.handle(sender, args))
+erase_callbacks! {
+    ErasedCommandHandler for CommandHandler {
+        async fn handle(sender: CommandSender, args: ConsumedArgs) -> Result<i32, CommandError>;
     }
 }
 
-trait ErasedSuggestionHandler: Send + Sync {
-    fn suggest_erased(
-        &self,
-        sender: CommandSender,
-        request: SuggestionRequest,
-    ) -> LocalBoxFuture<'_, CommandSuggestions>;
-}
-
-impl<H: CommandSuggestionHandler> ErasedSuggestionHandler for H {
-    fn suggest_erased(
-        &self,
-        sender: CommandSender,
-        request: SuggestionRequest,
-    ) -> LocalBoxFuture<'_, CommandSuggestions> {
-        Box::pin(self.suggest(sender, request))
+erase_callbacks! {
+    ErasedSuggestionHandler for CommandSuggestionHandler {
+        async fn suggest(sender: CommandSender, request: SuggestionRequest) -> CommandSuggestions;
     }
 }
 
@@ -130,7 +106,7 @@ pub async fn dispatch_command(
             "this command has no handler (id {command_id}), which is a bug in the plugin"
         ))));
     };
-    handler.handle_erased(sender, args).await
+    handler.handle(sender, args).await
 }
 
 // An unknown suggestion id answers with an empty list for the same reason
@@ -147,7 +123,7 @@ pub async fn dispatch_suggestion(
             values: Vec::new(),
         };
     };
-    handler.suggest_erased(sender, request).await
+    handler.suggest(sender, request).await
 }
 
 impl Command {

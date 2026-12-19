@@ -5,11 +5,8 @@
 
 use std::ops::Deref;
 
-pub use crate::wit::pumpkin::plugin::mob_control::{
-    AgeableData, CatData, CreeperData, EndermanData, FoxData, IronGolemData, MobData, SheepData,
-    ShulkerData, SlimeData, VillagerData, WolfData, ZombieData,
-};
-pub use crate::wit::pumpkin::plugin::uuid::Uuid;
+pub use crate::host::mob_control::MobData;
+sdk_exports!(types uuid);
 pub use crate::wit::pumpkin::plugin::world::{
     BlockDirection, DyeColor, Entity, LivingEntity, Mob, VillagerProfession,
 };
@@ -55,8 +52,10 @@ impl Deref for MobHandle<'_> {
 macro_rules! define_mob_wrapper {
     (
         $(#[$meta:meta])*
-        $name:ident, $variant:ident, $data_ty:ident
+        $name:ident, $data_ty:ident
     ) => {
+        pub use crate::host::mob_control::$data_ty;
+
         $(#[$meta])*
         pub struct $name<'a> {
             mob: MobHandle<'a>,
@@ -66,7 +65,7 @@ macro_rules! define_mob_wrapper {
             /// Wraps a borrowed [`Mob`] reference if this mob is of the matching type.
             #[must_use]
             pub fn from_mob(mob: &'a Mob) -> Option<Self> {
-                if matches!(crate::mob_control::data(mob), MobData::$variant(_)) {
+                if matches!(crate::mob_control::data(mob), MobData::$name(_)) {
                     Some(Self { mob: MobHandle::Borrowed(mob) })
                 } else {
                     None
@@ -76,19 +75,17 @@ macro_rules! define_mob_wrapper {
             /// Wraps a borrowed [`Entity`] reference if it is an AI mob of the matching type.
             #[must_use]
             pub fn from_entity(entity: &'a Entity) -> Option<Self> {
-                let mob = crate::host::entity_queries::as_mob(entity)?;
-                Self::from_mob_owned(mob)
+                <Self as MobCast>::from_entity(entity)
             }
 
             /// Wraps a borrowed [`LivingEntity`] reference if it is an AI mob of the matching type.
             #[must_use]
             pub fn from_living(living: &'a LivingEntity) -> Option<Self> {
-                let mob = crate::host::living::as_mob(living)?;
-                Self::from_mob_owned(mob)
+                <Self as MobCast>::from_living(living)
             }
 
             fn from_mob_owned(mob: Mob) -> Option<Self> {
-                if matches!(crate::mob_control::data(&mob), MobData::$variant(_)) {
+                if matches!(crate::mob_control::data(&mob), MobData::$name(_)) {
                     Some(Self { mob: MobHandle::Owned(mob) })
                 } else {
                     None
@@ -99,14 +96,14 @@ macro_rules! define_mob_wrapper {
             #[must_use]
             pub fn get_data(&self) -> Option<$data_ty> {
                 match crate::mob_control::data(&self.mob) {
-                    MobData::$variant(data) => Some(data),
+                    MobData::$name(data) => Some(data),
                     _ => None,
                 }
             }
 
             /// Updates the underlying data record for this mob.
             pub fn set_data(&self, data: $data_ty) -> bool {
-                crate::mob_control::set_data(&self.mob, MobData::$variant(data))
+                crate::mob_control::set_data(&self.mob, MobData::$name(data))
             }
         }
 
@@ -147,10 +144,6 @@ macro_rules! define_mob_wrapper {
                 Self::from_mob(mob)
             }
 
-            fn from_living(living: &'a LivingEntity) -> Option<Self> {
-                Self::from_living(living)
-            }
-
             fn from_mob_owned(mob: Mob) -> Option<Self> {
                 Self::from_mob_owned(mob)
             }
@@ -160,7 +153,6 @@ macro_rules! define_mob_wrapper {
 
 define_mob_wrapper!(
     /// Specialized wrapper for Sheep entities.
-    Sheep,
     Sheep,
     SheepData
 );
@@ -197,7 +189,6 @@ impl Sheep<'_> {
 
 define_mob_wrapper!(
     /// Specialized wrapper for Wolf entities.
-    Wolf,
     Wolf,
     WolfData
 );
@@ -263,7 +254,6 @@ impl Wolf<'_> {
 define_mob_wrapper!(
     /// Specialized wrapper for Cat entities.
     Cat,
-    Cat,
     CatData
 );
 
@@ -328,7 +318,6 @@ impl Cat<'_> {
 define_mob_wrapper!(
     /// Specialized wrapper for Villager entities.
     Villager,
-    Villager,
     VillagerData
 );
 
@@ -381,7 +370,6 @@ impl Villager<'_> {
 
 define_mob_wrapper!(
     /// Specialized wrapper for Creeper entities.
-    Creeper,
     Creeper,
     CreeperData
 );
@@ -447,7 +435,6 @@ impl Creeper<'_> {
 define_mob_wrapper!(
     /// Specialized wrapper for Slime and Magma Cube entities.
     Slime,
-    Slime,
     SlimeData
 );
 
@@ -469,7 +456,6 @@ impl Slime<'_> {
 
 define_mob_wrapper!(
     /// Specialized wrapper for Enderman entities.
-    Enderman,
     Enderman,
     EndermanData
 );
@@ -500,7 +486,6 @@ impl Enderman<'_> {
 define_mob_wrapper!(
     /// Specialized wrapper for Iron Golem entities.
     IronGolem,
-    IronGolem,
     IronGolemData
 );
 
@@ -522,7 +507,6 @@ impl IronGolem<'_> {
 
 define_mob_wrapper!(
     /// Specialized wrapper for Fox entities.
-    Fox,
     Fox,
     FoxData
 );
@@ -573,7 +557,6 @@ impl Fox<'_> {
 
 define_mob_wrapper!(
     /// Specialized wrapper for Shulker entities.
-    Shulker,
     Shulker,
     ShulkerData
 );
@@ -626,7 +609,6 @@ impl Shulker<'_> {
 define_mob_wrapper!(
     /// Specialized wrapper for Zombie entities.
     Zombie,
-    Zombie,
     ZombieData
 );
 
@@ -662,7 +644,6 @@ impl Zombie<'_> {
 
 define_mob_wrapper!(
     /// Specialized wrapper for Ageable animal mobs (cows, pigs, chickens, rabbits, etc.).
-    Ageable,
     Ageable,
     AgeableData
 );
