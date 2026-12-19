@@ -80,10 +80,17 @@ impl Plugin for Probe {
         if observed != target || actual.yaw != changed.yaw || actual.pitch != changed.pitch {
             return Err("world settings did not round-trip".into());
         }
+        // Ticks can run between two guest imports, including during plugin startup.
+        let clock = GameRule::AdvanceTime;
+        let advancing = world
+            .get_game_rule_bool(clock)
+            .ok_or("missing clock rule")?;
+        world.set_game_rule_bool(clock, false);
         let time = worlds::time_of_day(world);
         worlds::set_time_of_day(world, -1);
         let signed = worlds::time_of_day(world);
         worlds::set_time_of_day(world, time);
+        world.set_game_rule_bool(clock, advancing);
         if signed != -1 {
             return Err("signed world clock did not round-trip".into());
         }
@@ -119,6 +126,10 @@ impl Plugin for Probe {
         let chunk = chunks::load(&worlds[0], -3, 1, true)
             .await
             .ok_or("missing chunk")?;
+        // A chunk handle does not keep the chunk loaded across later awaits.
+        let x = chunk.x();
+        let z = chunk.z();
+        drop(chunk);
         let pos = BlockPos {
             x: -48,
             y: terrain::min_y(world) + 1,
@@ -328,9 +339,6 @@ impl Plugin for Probe {
         }
         entity_state::remove(&pig);
         drop(worlds);
-        let x = chunk.x();
-        let z = chunk.z();
-        drop(chunk);
         let size = border.target_diameter();
         logging::log(
             logging::Level::Info,

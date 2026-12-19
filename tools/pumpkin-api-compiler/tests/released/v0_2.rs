@@ -70,10 +70,17 @@ impl Plugin for Probe {
             return Err("legacy rule setter failed".into());
         }
         world.set_game_rule_bool(rule, drops);
+        // Ticks can run between two guest imports, including during plugin startup.
+        let clock = GameRule::AdvanceTime;
+        let advancing = world
+            .get_game_rule_bool(clock)
+            .ok_or("missing clock rule")?;
+        world.set_game_rule_bool(clock, false);
         let time = world.get_time_of_day();
         world.set_time_of_day(u64::MAX);
         let restored_bits = world.get_time_of_day();
         world.set_time_of_day(time);
+        world.set_game_rule_bool(clock, advancing);
         if restored_bits != u64::MAX {
             return Err("legacy clock lost its high bit".into());
         }
@@ -89,9 +96,13 @@ impl Plugin for Probe {
             .load_chunk(-3, 1, false)
             .await
             .ok_or("legacy load failed")?;
-        if loaded.get_x() != chunk.get_x() || loaded.get_z() != chunk.get_z() {
+        // A chunk handle does not keep the chunk loaded across later awaits.
+        let x = chunk.get_x();
+        let z = chunk.get_z();
+        if loaded.get_x() != x || loaded.get_z() != z {
             return Err("legacy chunk handles disagree".into());
         }
+        drop(chunk);
         let pos = BlockPos {
             x: -48,
             y: world.get_max_y(),
@@ -217,9 +228,6 @@ impl Plugin for Probe {
         pig.remove();
         drop(loaded);
         drop(worlds);
-        let x = chunk.get_x();
-        let z = chunk.get_z();
-        drop(chunk);
         let size = border.get_size();
         logging::log(
             logging::Level::Info,
