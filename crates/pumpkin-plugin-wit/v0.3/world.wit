@@ -761,12 +761,6 @@ interface %world {
 
     /// Represents a Minecraft world (dimension).
     resource %world {
-        /// Gets the block state ID at the specified position.
-        get-block-state-id: func(pos: block-pos) -> u16;
-
-        /// Gets detailed block state information at the specified position.
-        get-block-state: func(pos: block-pos) -> block-state;
-
         /// Sets the block state at the specified position.
         set-block-state: async func(pos: block-pos, state: u16, update-flags: block-flags);
 
@@ -788,12 +782,6 @@ interface %world {
 
         /// Returns whether the given tool (or an empty hand if `none`) is an appropriate tool to harvest drops from the block at `pos`.
         is-preferred-tool: async func(pos: block-pos, tool: option<item-stack>) -> bool;
-
-        /// Gets the block type at the specified position.
-        get-block: func(pos: block-pos) -> block;
-
-        /// Gets the numerical block ID at the specified position.
-        get-block-id: func(pos: block-pos) -> u16;
 
         /// Sets the block at the specified position using its default state.
         set-block: async func(pos: block-pos, block: block, update-flags: block-flags);
@@ -828,13 +816,6 @@ interface %world {
 
         /// Creates an explosion at the specified position.
         create-explosion: async func(pos: position, power: f32, create-fire: bool, interaction: explosion-interaction);
-
-        /// Returns the biome at the specified position.
-        /// Custom biomes use plains for vanilla-only gameplay and enum lookups.
-        get-biome: func(pos: block-pos) -> biome;
-
-        /// Sets the 4x4x4 biome cell containing the specified position (if the chunk is loaded).
-        set-biome: func(pos: block-pos, biome: biome);
 
         /// Spawns an entity of the specified type at the given position.
         spawn-entity: async func(entity-type: entity-type, pos: position) -> entity;

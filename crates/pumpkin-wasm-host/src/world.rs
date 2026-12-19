@@ -7,7 +7,6 @@ use pumpkin_data::block_state::PistonBehavior;
 use pumpkin_data::{BlockDirection as InternalBlockDirection, BlockId, BlockStateId};
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_world::chunk::ChunkHeightmapType;
-use pumpkin_world::chunk::io::Dirtiable;
 use pumpkin_world::world::BlockFlags;
 use std::sync::{Arc, Mutex as StdMutex};
 use wasmtime::component::{Accessor, HasSelf, Resource};
@@ -241,9 +240,6 @@ pub(crate) fn to_wit_block_state(
 
 // --- Trapping Helpers ---
 pub trait WorldHostStateExt {
-    fn get_wit_biome(
-        biome: &pumpkin_data::biome::Biome,
-    ) -> wasmtime::Result<pumpkin::plugin::biomes::Biome>;
     fn get_wit_block_entity(
         &mut self,
         block_entity: Arc<dyn pumpkin_core::block::entities::BlockEntity>,
@@ -251,12 +247,6 @@ pub trait WorldHostStateExt {
 }
 
 impl WorldHostStateExt for PluginHostState {
-    fn get_wit_biome(
-        biome: &pumpkin_data::biome::Biome,
-    ) -> wasmtime::Result<pumpkin::plugin::biomes::Biome> {
-        to_wit_biome(biome)
-    }
-
     fn get_wit_block_entity(
         &mut self,
         block_entity: Arc<dyn pumpkin_core::block::entities::BlockEntity>,
@@ -322,46 +312,6 @@ impl pumpkin::plugin::world::HostWorld for PluginHostState {
         new_info.spawn_pitch = location.pitch;
         world_ref.level_info.store(Arc::new(new_info));
         Ok(())
-    }
-
-    fn get_block_state_id(
-        &mut self,
-        world: Resource<World>,
-        pos: WitBlockPos,
-    ) -> wasmtime::Result<u16> {
-        let world_ref = self.get(&world)?;
-        let internal_pos = BlockPos::new(pos.x, pos.y, pos.z);
-        Ok(world_ref.get_block_state_id(&internal_pos).as_u16())
-    }
-
-    fn get_block_state(
-        &mut self,
-        world: Resource<World>,
-        pos: WitBlockPos,
-    ) -> wasmtime::Result<WitBlockState> {
-        let world_ref = self.get(&world)?;
-        let internal_pos = BlockPos::new(pos.x, pos.y, pos.z);
-        let state = world_ref.get_block_state(&internal_pos);
-        Ok(to_wit_block_state(state, Some(&internal_pos)))
-    }
-
-    fn get_block(
-        &mut self,
-        world: Resource<World>,
-        pos: WitBlockPos,
-    ) -> wasmtime::Result<WitBlock> {
-        let world_ref = self.get(&world)?;
-        let internal_pos = BlockPos::new(pos.x, pos.y, pos.z);
-        let state = world_ref.get_block_state(&internal_pos);
-        let block = pumpkin_data::Block::from_state_id(state.id);
-        Ok(to_wit_block(block))
-    }
-
-    fn get_block_id(&mut self, world: Resource<World>, pos: WitBlockPos) -> wasmtime::Result<u16> {
-        let world_ref = self.get(&world)?;
-        let internal_pos = BlockPos::new(pos.x, pos.y, pos.z);
-        let state = world_ref.get_block_state(&internal_pos);
-        Ok(pumpkin_data::BlockId::from_state_id(state.id).as_u16())
     }
 
     fn broadcast_system_message(
@@ -512,43 +462,6 @@ impl pumpkin::plugin::world::HostWorld for PluginHostState {
             &data,
         );
         world_ref.broadcast_packet_all(&packet);
-        Ok(())
-    }
-
-    fn get_biome(
-        &mut self,
-        world: Resource<World>,
-        pos: WitBlockPos,
-    ) -> wasmtime::Result<pumpkin::plugin::biomes::Biome> {
-        let world_ref = self.get(&world)?;
-        let internal_pos = BlockPos::new(pos.x, pos.y, pos.z);
-        let biome = world_ref.get_biome(&internal_pos);
-
-        Self::get_wit_biome(biome)
-    }
-
-    fn set_biome(
-        &mut self,
-        world: Resource<World>,
-        pos: WitBlockPos,
-        biome: pumpkin::plugin::biomes::Biome,
-    ) -> wasmtime::Result<()> {
-        let world_ref = self.get(&world)?;
-        let internal_biome = from_wit_biome(biome)?;
-        let chunk_pos =
-            pumpkin_util::math::vector2::Vector2::new(pos.x.div_euclid(16), pos.z.div_euclid(16));
-        if let Some(chunk) = world_ref.level.loaded_chunks.get(&chunk_pos) {
-            let y_rel = pos.y - chunk.section.min_y;
-            if y_rel >= 0 {
-                let rel_x = (pos.x.rem_euclid(16) as usize >> 2) & 3;
-                let rel_y = y_rel as usize >> 2;
-                let rel_z = (pos.z.rem_euclid(16) as usize >> 2) & 3;
-                chunk
-                    .section
-                    .set_relative_biome(rel_x, rel_y, rel_z, internal_biome.id);
-                chunk.mark_dirty(true);
-            }
-        }
         Ok(())
     }
 
@@ -1543,6 +1456,12 @@ impl From<pumpkin::plugin::world::HeightmapType> for ChunkHeightmapType {
     }
 }
 
+impl From<pumpkin_plugin_host::terrain::StateAt> for WitBlockState {
+    fn from(value: pumpkin_plugin_host::terrain::StateAt) -> Self {
+        to_wit_block_state(value.0, Some(&value.1))
+    }
+}
+
 impl From<WitBlockPos> for BlockPos {
     fn from(pos: WitBlockPos) -> Self {
         Self::new(pos.x, pos.y, pos.z)
@@ -1829,16 +1748,6 @@ pub(crate) fn to_wit_biome(
 
     // SAFETY: The WIT enum is generated with variants matching Biome::ALL in alphabetical order.
     Ok(unsafe { std::mem::transmute::<u8, pumpkin::plugin::biomes::Biome>(index as u8) })
-}
-
-pub(crate) fn from_wit_biome(
-    biome: pumpkin::plugin::biomes::Biome,
-) -> wasmtime::Result<&'static pumpkin_data::biome::Biome> {
-    let index = biome as usize;
-    pumpkin_data::biome::Biome::ALL
-        .get(index)
-        .copied()
-        .ok_or_else(|| wasmtime::Error::msg(format!("Invalid biome index: {index}")))
 }
 
 #[cfg(test)]

@@ -356,6 +356,20 @@ fn relative_y(data: &ChunkData, pos: BlockPos) -> Option<usize> {
         .filter(|y| y / usize::from(CHUNK_DIM) < data.section.count)
 }
 
+pub(crate) fn set_biome_cell(data: &ChunkData, pos: BlockPos, biome: Biome) -> bool {
+    let Some(y) = relative_y(data, pos) else {
+        return false;
+    };
+    data.section.set_relative_biome(
+        biome_coords::from_block(pos.0.x) as usize,
+        biome_coords::from_block(y as i32) as usize,
+        biome_coords::from_block(pos.0.z) as usize,
+        biome.0,
+    );
+    data.mark_dirty(true);
+    true
+}
+
 impl Chunk {
     fn data(&self) -> HostResult<Arc<ChunkData>> {
         self.1.upgrade().ok_or("Chunk unloaded")
@@ -523,16 +537,7 @@ impl Chunk {
     /// Sets the vanilla biome of the 4 × 4 × 4 cell containing the block.
     pub fn set_biome(&self, pos: BlockPos, biome: Biome) -> HostResult<()> {
         let data = self.data()?;
-        let Some(y) = relative_y(&data, pos) else {
-            return Ok(());
-        };
-        data.section.set_relative_biome(
-            biome_coords::from_block(pos.0.x) as usize,
-            biome_coords::from_block(y as i32) as usize,
-            biome_coords::from_block(pos.0.z) as usize,
-            biome.0,
-        );
-        data.mark_dirty(true);
+        set_biome_cell(&data, pos, biome);
         Ok(())
     }
 

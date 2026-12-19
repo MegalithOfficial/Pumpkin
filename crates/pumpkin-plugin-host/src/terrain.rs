@@ -121,3 +121,53 @@ pub fn set_block_light(world: &World, pos: BlockPos, level: u8) -> Result<(), St
         .light_engine
         .set_block_light_level(&world.level, &pos, level)
 }
+
+#[api(import = "biomes", name = "biome")]
+pub type Biome = crate::world::Biome;
+
+#[api(import = "world", name = "block-state")]
+pub type BlockState = StateAt;
+
+/// Collision shapes for some blocks depend on the queried position.
+pub struct StateAt(pub &'static pumpkin_data::BlockState, pub BlockPos);
+
+/// Reads a state ID without loading the chunk. Missing cells are distinct from air.
+#[api]
+#[must_use]
+pub fn block_state_id(world: &World, pos: BlockPos) -> Option<u16> {
+    world
+        .get_block_state_id_if_loaded(&pos)
+        .map(pumpkin_data::BlockStateId::as_u16)
+}
+
+/// Reads the state and collision shapes at this position, if loaded.
+/// Use the state's block ID with the block registry for static block properties.
+#[api]
+#[must_use]
+pub fn block_state_at(world: &World, pos: BlockPos) -> Option<BlockState> {
+    world
+        .get_block_state_if_loaded(&pos)
+        .map(|state| StateAt(state, pos))
+}
+
+/// Returns the vanilla biome ID after biome blending. Missing chunks and
+/// custom biomes return none. Use biome-id to read the unblended cell.
+#[api]
+#[must_use]
+pub fn blended_biome_id(world: &World, pos: BlockPos) -> Option<u8> {
+    world.level.try_get_biome(&pos).map(|biome| biome.id)
+}
+
+/// Sets the vanilla biome of the 4 × 4 × 4 cell containing this position.
+/// Returns false if the chunk is unloaded or the position is outside its height.
+#[api]
+#[must_use]
+pub fn set_biome(world: &World, pos: BlockPos, biome: Biome) -> bool {
+    let (chunk, local) = pos.chunk_and_chunk_relative_position();
+    world
+        .level
+        .read_chunk_sync(&chunk, |data| {
+            crate::world::set_biome_cell(data, BlockPos::new(local.x, local.y, local.z), biome)
+        })
+        .unwrap_or(false)
+}

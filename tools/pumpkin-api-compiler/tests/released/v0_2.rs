@@ -74,13 +74,22 @@ impl Plugin for Probe {
         if loaded.get_x() != chunk.get_x() || loaded.get_z() != chunk.get_z() {
             return Err("legacy chunk handles disagree".into());
         }
+        let pos = BlockPos {
+            x: -48,
+            y: world.get_max_y(),
+            z: 16,
+        };
+        let state = world.get_block_state(pos);
+        if !state.is_air
+            || state.id != world.get_block_state_id(pos)
+            || state.block_id != world.get_block_id(pos)
+            || world.get_block(pos).id != state.block_id
+        {
+            return Err("legacy missing cell was not air".into());
+        }
         if world.get_motion_blocking_height(-48, 16)
             != world.get_heightmap_height(HeightmapType::MotionBlocking, -48, 16)
-            || world.get_block_light(BlockPos {
-                x: -48,
-                y: world.get_max_y(),
-                z: 16,
-            }) != 0
+            || world.get_block_light(pos) != 0
         {
             return Err("legacy terrain adapters disagree".into());
         }

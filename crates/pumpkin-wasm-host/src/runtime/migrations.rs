@@ -376,6 +376,70 @@ pub(super) fn set_world_data(
         .map_err(wasmtime::Error::msg)
 }
 
+// The released world API treated missing cells as air.
+pub(super) fn world_state_id(
+    state: &mut PluginHostState,
+    world: Resource<World>,
+    pos: BlockPos,
+) -> wasmtime::Result<u16> {
+    Ok(terrain::Host::block_state_id(state, world, pos)?
+        .unwrap_or(pumpkin_data::Block::AIR.default_state.id.as_u16()))
+}
+
+pub(super) fn world_state(
+    state: &mut PluginHostState,
+    world: Resource<World>,
+    pos: BlockPos,
+) -> wasmtime::Result<BlockState> {
+    let id = world_state_id(state, world, pos)?;
+    Ok(crate::world::to_wit_block_state(
+        pumpkin_data::BlockStateId::new_or_air(id).to_state(),
+        Some(&pos.into()),
+    ))
+}
+
+pub(super) fn world_block_id(
+    state: &mut PluginHostState,
+    world: Resource<World>,
+    pos: BlockPos,
+) -> wasmtime::Result<u16> {
+    let id = world_state_id(state, world, pos)?;
+    Ok(pumpkin_data::BlockStateId::new_or_air(id)
+        .to_block_id()
+        .as_u16())
+}
+
+pub(super) fn world_block(
+    state: &mut PluginHostState,
+    world: Resource<World>,
+    pos: BlockPos,
+) -> wasmtime::Result<Block> {
+    let id = world_state_id(state, world, pos)?;
+    Ok(crate::world::to_wit_block(
+        pumpkin_data::Block::from_state_id(pumpkin_data::BlockStateId::new_or_air(id)),
+    ))
+}
+
+pub(super) fn world_biome(
+    state: &mut PluginHostState,
+    world: Resource<World>,
+    pos: BlockPos,
+) -> wasmtime::Result<crate::pumpkin::plugin::biomes::Biome> {
+    let biome = terrain::Host::blended_biome_id(state, world, pos)?
+        .and_then(pumpkin_data::biome::Biome::from_id)
+        .unwrap_or(&pumpkin_data::biome::Biome::PLAINS);
+    crate::world::to_wit_biome(biome)
+}
+
+pub(super) fn set_world_biome(
+    state: &mut PluginHostState,
+    world: Resource<World>,
+    pos: BlockPos,
+    biome: crate::pumpkin::plugin::biomes::Biome,
+) -> wasmtime::Result<()> {
+    terrain::Host::set_biome(state, world, pos, biome).map(|_| ())
+}
+
 pub(super) fn motion_blocking_height(
     state: &mut PluginHostState,
     world: Resource<World>,

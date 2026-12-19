@@ -1,6 +1,7 @@
 use pumpkin_plugin_api::{
     Context, PersistentDataHolder, Plugin, PluginMetadata, Result, WorldBorder,
     host::{
+        biomes::Biome,
         chunks,
         common::{BlockPos, NbtTag, NbtTree},
         datapack, logging, server_status, terrain, weather, worlds,
@@ -74,6 +75,22 @@ impl Plugin for Probe {
             y: terrain::min_y(world) + 1,
             z: 16,
         };
+        let state = terrain::block_state_at(world, pos).ok_or("missing block state")?;
+        let outside = BlockPos {
+            y: terrain::max_y_exclusive(world),
+            ..pos
+        };
+        if terrain::block_state_id(world, pos) != Some(state.id)
+            || terrain::block_state_at(world, outside).is_some()
+            || terrain::block_state_id(world, outside).is_some()
+            || terrain::set_biome(world, outside, Biome::Plains)
+            || !terrain::set_biome(world, pos, Biome::Desert)
+            || terrain::biome_id(world, pos) != Some(Biome::Desert as u8)
+            || !terrain::set_biome(world, pos, Biome::Plains)
+            || terrain::biome_id(world, pos) != Some(Biome::Plains as u8)
+        {
+            return Err("invalid terrain lookup or biome write".into());
+        }
         let neighbor = BlockPos {
             x: pos.x + 1,
             ..pos

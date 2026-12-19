@@ -88,7 +88,13 @@
       "pumpkin:plugin/world/[method]world.get-block-light": "block_light",
       "pumpkin:plugin/world/[method]world.set-block-light": "set_block_light",
       "pumpkin:plugin/world/[method]world.set-sky-light": "set_sky_light",
-      "pumpkin:plugin/world/[method]world.set-custom-data": "set_world_data"
+      "pumpkin:plugin/world/[method]world.set-custom-data": "set_world_data",
+      "pumpkin:plugin/world/[method]world.get-block-state-id": "world_state_id",
+      "pumpkin:plugin/world/[method]world.get-block-state": "world_state",
+      "pumpkin:plugin/world/[method]world.get-block-id": "world_block_id",
+      "pumpkin:plugin/world/[method]world.get-block": "world_block",
+      "pumpkin:plugin/world/[method]world.get-biome": "world_biome",
+      "pumpkin:plugin/world/[method]world.set-biome": "set_world_biome"
     },
     "renames": {
       "pumpkin:plugin/world/[method]chunk-buffer.get-x": "pumpkin:plugin/world/[method]chunk-buffer.x",
