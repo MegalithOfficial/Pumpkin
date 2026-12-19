@@ -298,3 +298,24 @@ pub async fn open_form(player: &BedrockPlayer, form: Form) -> HostResult<u32> {
     client.send_packet(&packet).await;
     Ok(form_id)
 }
+
+#[api(import = "bedrock-packets", name = "clientbound-packet")]
+pub type BedrockPacket = Option<bytes::Bytes>;
+
+/// Sends a typed game packet through the normal translation and event path.
+/// Reports encoding errors. Event handlers can still cancel delivery.
+#[api]
+pub async fn send_packet(player: &BedrockPlayer, packet: BedrockPacket) -> Result<(), String> {
+    let client = player.client.bedrock().ok_or("Not a Bedrock player")?;
+    let data = packet.ok_or("Cannot encode this Bedrock packet")?;
+    Box::pin(client.send_game_packet(data)).await;
+    Ok(())
+}
+
+/// Queues a client-version game packet directly, bypassing observation and translation.
+/// The payload excludes the packet ID and length. Returns whether it was queued.
+#[api]
+pub fn send_raw_packet(player: &BedrockPlayer, packet_id: u16, payload: &[u8]) -> HostResult<bool> {
+    let client = player.client.bedrock().ok_or("Not a Bedrock player")?;
+    Ok(client.try_enqueue_raw_packet_direct(packet_id, payload))
+}

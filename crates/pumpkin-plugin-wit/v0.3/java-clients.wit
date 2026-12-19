@@ -2,6 +2,7 @@
 interface java-clients {
     use entity-statuses.{entity-status};
     use java-dialogs.{dialog};
+    use java-packets.{clientbound-packet};
     use player.{client-game-event};
     use player.{java-kick-options};
     use player.{java-minecraft-version};
@@ -67,4 +68,17 @@ interface java-clients {
 
     /// Requests dismissal of the current dialog unless the clear event is cancelled.
     clear-dialog: async func(player: borrow<java-player>);
+
+    /// Queues a typed packet for normal observation and version translation.
+    /// Returns false if encoding or queueing failed. A later event can still cancel delivery.
+    send-packet: func(player: borrow<java-player>, packet: clientbound-packet) -> bool;
+
+    /// Queues a client-version packet directly, bypassing observation and translation.
+    /// The payload excludes the packet ID and length. Returns whether it was queued.
+    send-raw-packet: func(player: borrow<java-player>, packet-id: s32, payload: list<u8>) -> bool;
+
+    /// Queues a server-version `VarInt` packet ID and payload without a length prefix.
+    /// Skips ordinary packet observation but still translates for older clients.
+    /// Returns whether the packet was queued.
+    send-unobserved: func(player: borrow<java-player>, data: list<u8>) -> bool;
 }

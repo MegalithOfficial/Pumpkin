@@ -1,5 +1,6 @@
 // Generated from pumpkin-plugin-host by pumpkin-api-compiler.
 interface bedrock-clients {
+    use bedrock-packets.{clientbound-packet};
     use forms.{form};
     use player.{bedrock-kick-options};
     use player.{bedrock-minecraft-version};
@@ -44,4 +45,12 @@ interface bedrock-clients {
     /// Sends a form localized for the receiving player and returns its response ID.
     /// All text handles in the form transfer to the host.
     open-form: async func(player: borrow<bedrock-player>, form: form) -> u32;
+
+    /// Sends a typed game packet through the normal translation and event path.
+    /// Reports encoding errors. Event handlers can still cancel delivery.
+    send-packet: async func(player: borrow<bedrock-player>, packet: clientbound-packet) -> result<_, string>;
+
+    /// Queues a client-version game packet directly, bypassing observation and translation.
+    /// The payload excludes the packet ID and length. Returns whether it was queued.
+    send-raw-packet: func(player: borrow<bedrock-player>, packet-id: u16, payload: list<u8>) -> bool;
 }

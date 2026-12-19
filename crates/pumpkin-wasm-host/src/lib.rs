@@ -945,6 +945,39 @@ mod tests {
     }
 
     #[test]
+    fn java_packet_rejects_overflow_and_oversized_payloads() {
+        use crate::pumpkin::plugin::java_packets::{CSetContainerProperty, ConfigCCodeOfConduct};
+
+        let version = JavaMinecraftVersion::V_26_4;
+        let property = ClientboundPacket::CSetContainerProperty(CSetContainerProperty {
+            window_id: 1,
+            property: i32::from(i16::MAX) + 1,
+            value: 0,
+        });
+        assert!(serialize_java_packet(&property, version).is_none());
+
+        let conduct = ClientboundPacket::ConfigCCodeOfConduct(ConfigCCodeOfConduct {
+            code_of_conduct: "x".repeat(i16::MAX as usize + 1),
+        });
+        assert!(serialize_java_packet(&conduct, version).is_none());
+    }
+
+    #[test]
+    fn bedrock_form_rejects_negative_unsigned_ids() {
+        use crate::generated_packets::serialize_bedrock_packet;
+        use crate::pumpkin::plugin::bedrock_packets::{CModalFormRequest, ClientboundPacket};
+
+        let form = |form_id| {
+            ClientboundPacket::CModalFormRequest(CModalFormRequest {
+                form_id,
+                form_ui_json: "{}".into(),
+            })
+        };
+        assert!(serialize_bedrock_packet(&form(0)).is_some());
+        assert!(serialize_bedrock_packet(&form(-1)).is_none());
+    }
+
+    #[test]
     fn serializes_destroy_stage() {
         for destroy_stage in -1..=9 {
             let packet = ClientboundPacket::CSetBlockDestroyStage(CSetBlockDestroyStage {

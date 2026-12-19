@@ -2943,6 +2943,62 @@ pub(super) fn mob_set_data(
     Ok(mob_control::set_data(entity, current))
 }
 
+// The released packet methods never reported encoding errors or queue pressure.
+#[expect(
+    clippy::unused_async,
+    reason = "The released Java send operation was asynchronous"
+)]
+pub(super) async fn java_send_packet(
+    accessor: Store<'_>,
+    player: Resource<crate::pumpkin::plugin::player::JavaPlayer>,
+    packet: crate::pumpkin::plugin::java_packets::ClientboundPacket,
+) -> wasmtime::Result<()> {
+    accessor.with(|mut host| {
+        crate::pumpkin::plugin::java_clients::Host::send_packet(host.get(), player, packet)
+            .map(drop)
+    })
+}
+
+pub(super) async fn bedrock_send_packet(
+    accessor: Store<'_>,
+    player: Resource<BedrockPlayer>,
+    packet: crate::pumpkin::plugin::bedrock_packets::ClientboundPacket,
+) -> wasmtime::Result<()> {
+    <HasSelf<PluginHostState> as crate::pumpkin::plugin::bedrock_clients::HostWithStore<
+        PluginHostState,
+    >>::send_packet(accessor, player, packet)
+    .await
+    .map(drop)
+}
+
+pub(super) fn java_send_raw_packet(
+    state: &mut PluginHostState,
+    player: Resource<crate::pumpkin::plugin::player::JavaPlayer>,
+    id: i32,
+    payload: Vec<u8>,
+) -> wasmtime::Result<()> {
+    crate::pumpkin::plugin::java_clients::Host::send_raw_packet(state, player, id, payload)
+        .map(drop)
+}
+
+pub(super) fn java_send_raw_packet_data_unobserved(
+    state: &mut PluginHostState,
+    player: Resource<crate::pumpkin::plugin::player::JavaPlayer>,
+    data: Vec<u8>,
+) -> wasmtime::Result<()> {
+    crate::pumpkin::plugin::java_clients::Host::send_unobserved(state, player, data).map(drop)
+}
+
+pub(super) fn bedrock_send_raw_packet(
+    state: &mut PluginHostState,
+    player: Resource<BedrockPlayer>,
+    id: u16,
+    payload: Vec<u8>,
+) -> wasmtime::Result<()> {
+    crate::pumpkin::plugin::bedrock_clients::Host::send_raw_packet(state, player, id, payload)
+        .map(drop)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

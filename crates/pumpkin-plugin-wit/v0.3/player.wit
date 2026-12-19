@@ -3,8 +3,6 @@
 interface player {
     use common.{hand};
     use text.{text-component};
-    use java-packets.{clientbound-packet as java-packet};
-    use bedrock-packets.{clientbound-packet as bedrock-packet};
     use uuid.{uuid};
 
     /// Represents per-player weather condition overrides.
@@ -794,26 +792,8 @@ interface player {
     }
 
     /// A handle to a player connected via the Java Edition.
-    resource java-player {
-        /// Sends a Java-specific clientbound packet to the player.
-        send-packet: async func(packet: java-packet);
-
-        /// Sends an already-encoded clientbound packet directly to the player without re-observing it.
-        send-raw-packet: func(packet-id: s32, payload: list<u8>);
-
-        /// Enqueues already-framed clientbound packet bytes directly without firing `PacketSentEvent`.
-        send-raw-packet-data-unobserved: func(data: list<u8>);
-
-    }
+    resource java-player;
 
     /// A handle to a player connected via the Bedrock Edition.
-    resource bedrock-player {
-        /// Sends a Bedrock-specific clientbound packet to the player.
-        send-packet: async func(packet: bedrock-packet);
-
-        /// Sends an already-encoded clientbound Bedrock game packet directly to the player.
-        send-raw-packet: func(packet-id: u16, payload: list<u8>);
-
-    }
-
+    resource bedrock-player;
 }

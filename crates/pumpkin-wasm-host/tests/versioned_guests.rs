@@ -1456,3 +1456,142 @@ async fn rejected_mob_data_preserves_enderman_state() -> wasmtime::Result<()> {
     assert!(state.resource_table.is_empty());
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn bedrock_packet_binding_encodes_radius_and_rejects_non_bedrock_players()
+-> wasmtime::Result<()> {
+    use pumpkin_core::net::bedrock::split_raw_packet;
+    use pumpkin_data::dimension::Dimension;
+    use pumpkin_plugin_host::bedrock_clients::BedrockPacket;
+    use pumpkin_protocol::{Packet, bedrock::client::CChunkRadiusUpdated};
+    use pumpkin_util::{GameMode, math::vector3::Vector3};
+    use pumpkin_wasm_host::pumpkin::plugin::{
+        bedrock_clients::Host as _,
+        bedrock_packets::{self, ClientboundPacket},
+        player::BedrockPlayer,
+    };
+
+    let packet = ClientboundPacket::CChunkRadiusUpdated(bedrock_packets::CChunkRadiusUpdated {
+        chunk_radius: 12,
+    });
+    let bytes = BedrockPacket::from(packet)
+        .ok_or_else(|| wasmtime::Error::msg("failed to encode chunk radius"))?;
+    let (id, payload) = split_raw_packet(&bytes)
+        .ok_or_else(|| wasmtime::Error::msg("missing Bedrock packet header"))?;
+    assert_eq!(i32::from(id), CChunkRadiusUpdated::PACKET_ID);
+    // Bedrock encodes the signed radius as a ZigZag VarInt.
+    assert_eq!(&payload[..], &[24]);
+
+    let (_dir, server) = test_server().await?;
+    let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
+    let simulated = server
+        .spawn_simulated_player(
+            &world,
+            "Packet",
+            Vector3::new(0., 64., 0.),
+            GameMode::Survival,
+        )
+        .await
+        .map_err(wasmtime::Error::msg)?;
+    let mut state = PluginHostState::new();
+    let handle = state.add::<BedrockPlayer>(simulated.player().clone())?;
+    let result = state.send_raw_packet(Resource::new_borrow(handle.rep()), id, payload.to_vec());
+    assert!(result.is_err_and(|error| error.to_string().contains("Not a Bedrock player")));
+    state.drop(handle)?;
+    assert!(state.resource_table.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn java_packet_bindings_preserve_wire_framing_and_order() -> wasmtime::Result<()> {
+    use pumpkin_core::{
+        entity::player::Player,
+        net::{
+            ClientPlatform, GameProfile, PacketRateLimiter, PlayerConfig,
+            java::{JavaClient, pending::PendingConnection},
+            offline_uuid,
+        },
+    };
+    use pumpkin_data::{
+        dimension::Dimension,
+        packet::{CURRENT_MC_VERSION, clientbound::play::PING},
+    };
+    use pumpkin_protocol::{ConnectionState, java::packet_decoder::TCPNetworkDecoder};
+    use pumpkin_util::GameMode;
+    use pumpkin_wasm_host::pumpkin::plugin::{
+        java_clients::Host,
+        java_packets::{CPlayPing, ClientboundPacket},
+        player::{HostJavaPlayer, JavaPlayer},
+    };
+    use std::{net::Ipv4Addr, time::Duration};
+
+    let (_dir, server) = test_server().await?;
+    let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
+    let (transport, peer) = tokio::io::duplex(4096);
+    let (read, write) = tokio::io::split(transport);
+    let pending = PendingConnection::from_transport(
+        Box::new(read),
+        Box::new(write),
+        (Ipv4Addr::LOCALHOST, 0).into(),
+        1,
+        PacketRateLimiter::new(false, 0.0, 0.0),
+        Arc::downgrade(&server),
+    );
+    let profile = GameProfile {
+        id: offline_uuid("PacketTest"),
+        name: "PacketTest".into(),
+        properties: Arc::new(Vec::new()).into(),
+        profile_actions: None,
+    };
+    let mut client = JavaClient::from_pending(pending, profile.clone(), PlayerConfig::default());
+    client.connection_state.store(ConnectionState::Play);
+    client.start_outgoing_packet_task();
+    let player = Arc::new(Player::new(
+        Arc::new(ClientPlatform::Java(client)),
+        profile,
+        PlayerConfig::default(),
+        &world,
+        GameMode::Survival,
+    ));
+    let mut state = PluginHostState::new();
+    let handle = state.add::<JavaPlayer>(player.clone())?;
+    let borrow = || Resource::new_borrow(handle.rep());
+    let id: i32 = -123_456;
+    let ping = ClientboundPacket::CPlayPing(CPlayPing { id });
+    assert!(Host::send_packet(&mut state, borrow(), ping)?);
+    assert!(Host::send_raw_packet(
+        &mut state,
+        borrow(),
+        300,
+        vec![1, 2]
+    )?);
+    // The unobserved form already includes the VarInt packet ID (301).
+    assert!(Host::send_unobserved(
+        &mut state,
+        borrow(),
+        vec![0xad, 0x02, 3]
+    )?);
+
+    let mut packets = TCPNetworkDecoder::new(peer);
+    for (packet_id, payload) in [
+        (PING.to_id(CURRENT_MC_VERSION), id.to_be_bytes().as_slice()),
+        (300, [1, 2].as_slice()),
+        (301, [3].as_slice()),
+    ] {
+        let packet =
+            tokio::time::timeout(Duration::from_secs(5), packets.get_raw_packet()).await??;
+        assert_eq!(packet.id, packet_id);
+        assert_eq!(packet.payload.as_ref(), payload);
+    }
+
+    let client = player
+        .client
+        .java()
+        .ok_or_else(|| wasmtime::Error::msg("expected a Java client"))?;
+    client.close();
+    client.await_tasks().await;
+    assert!(!Host::send_raw_packet(&mut state, borrow(), 300, vec![])?);
+    HostJavaPlayer::drop(&mut state, handle)?;
+    assert!(state.resource_table.is_empty());
+    Ok(())
+}

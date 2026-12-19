@@ -249,3 +249,29 @@ pub async fn clear_dialog(player: &JavaPlayer) -> HostResult<()> {
     }
     Ok(())
 }
+
+#[api(import = "java-packets", name = "clientbound-packet")]
+pub type JavaPacket = Option<bytes::Bytes>;
+
+/// Queues a typed packet for normal observation and version translation.
+/// Returns false if encoding or queueing failed. A later event can still cancel delivery.
+#[api]
+pub fn send_packet(player: &JavaPlayer, packet: JavaPacket) -> HostResult<bool> {
+    let client = client(player)?;
+    Ok(packet.is_some_and(|data| client.try_enqueue_packet_data(data)))
+}
+
+/// Queues a client-version packet directly, bypassing observation and translation.
+/// The payload excludes the packet ID and length. Returns whether it was queued.
+#[api]
+pub fn send_raw_packet(player: &JavaPlayer, packet_id: i32, payload: &[u8]) -> HostResult<bool> {
+    Ok(client(player)?.try_enqueue_raw_packet_direct(packet_id, payload))
+}
+
+/// Queues a server-version `VarInt` packet ID and payload without a length prefix.
+/// Skips ordinary packet observation but still translates for older clients.
+/// Returns whether the packet was queued.
+#[api]
+pub fn send_unobserved(player: &JavaPlayer, data: Vec<u8>) -> HostResult<bool> {
+    Ok(client(player)?.try_enqueue_packet_data_unobserved(data.into()))
+}

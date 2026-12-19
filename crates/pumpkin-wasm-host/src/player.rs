@@ -1,7 +1,5 @@
-use super::{AccessorExt, in_active_context};
-
 use pumpkin_protocol::bedrock::client::{CResourcePacksInfo, PackIdVersion, PackInfoData};
-use wasmtime::component::{Accessor, HasSelf, Resource};
+use wasmtime::component::Resource;
 
 use crate::state::PluginHostState;
 use crate::{
@@ -1162,102 +1160,37 @@ impl pumpkin::plugin::player::HostPlayer for PluginHostState {
     }
 }
 
+impl From<pumpkin::plugin::java_packets::ClientboundPacket>
+    for pumpkin_plugin_host::java_clients::JavaPacket
+{
+    fn from(packet: pumpkin::plugin::java_packets::ClientboundPacket) -> Self {
+        // The writer translates from the server version after packet observation.
+        crate::generated_packets::serialize_java_packet(
+            &packet,
+            pumpkin_data::packet::CURRENT_MC_VERSION,
+        )
+    }
+}
+
+impl From<pumpkin::plugin::bedrock_packets::ClientboundPacket>
+    for pumpkin_plugin_host::bedrock_clients::BedrockPacket
+{
+    fn from(packet: pumpkin::plugin::bedrock_packets::ClientboundPacket) -> Self {
+        crate::generated_packets::serialize_bedrock_packet(&packet)
+    }
+}
+
 impl pumpkin::plugin::player::HostJavaPlayer for PluginHostState {
-    fn send_raw_packet(
-        &mut self,
-        player: Resource<pumpkin::plugin::player::JavaPlayer>,
-        packet_id: i32,
-        payload: Vec<u8>,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?.clone();
-
-        let client = player
-            .client
-            .java()
-            .ok_or_else(|| wasmtime::Error::msg("Not a java player"))?;
-        client.try_enqueue_raw_packet_direct(packet_id, &payload);
-        Ok(())
-    }
-
-    fn send_raw_packet_data_unobserved(
-        &mut self,
-        player: Resource<pumpkin::plugin::player::JavaPlayer>,
-        data: Vec<u8>,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?.clone();
-        let client = player
-            .client
-            .java()
-            .ok_or_else(|| wasmtime::Error::msg("Not a java player"))?;
-        client.try_enqueue_packet_data_unobserved(bytes::Bytes::from(data));
-        Ok(())
-    }
-
     fn drop(&mut self, rep: Resource<pumpkin::plugin::player::JavaPlayer>) -> wasmtime::Result<()> {
         self.drop(rep)
     }
 }
 
-impl pumpkin::plugin::player::HostJavaPlayerWithStore<PluginHostState>
-    for HasSelf<PluginHostState>
-{
-    async fn send_packet(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<pumpkin::plugin::player::JavaPlayer>,
-        packet: pumpkin::plugin::java_packets::ClientboundPacket,
-    ) -> wasmtime::Result<()> {
-        let player = accessor.get_res(&player)?;
-
-        let client = player
-            .client
-            .java()
-            .ok_or_else(|| wasmtime::Error::msg("Not a java player"))?;
-        if let Some(bytes) = crate::generated_packets::serialize_java_packet(
-            &packet,
-            pumpkin_data::packet::CURRENT_MC_VERSION,
-        ) {
-            client.try_enqueue_packet_data(bytes);
-        }
-        Ok(())
-    }
-}
-
 impl pumpkin::plugin::player::HostBedrockPlayer for PluginHostState {
-    fn send_raw_packet(
-        &mut self,
-        player: Resource<pumpkin::plugin::player::BedrockPlayer>,
-        packet_id: u16,
-        payload: Vec<u8>,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?.clone();
-
-        if let pumpkin_core::net::ClientPlatform::Bedrock(client) = player.client.as_ref() {
-            client.try_enqueue_raw_packet_direct(packet_id, &payload);
-        }
-        Ok(())
-    }
-
     fn drop(
         &mut self,
         rep: Resource<pumpkin::plugin::player::BedrockPlayer>,
     ) -> wasmtime::Result<()> {
         self.drop(rep)
-    }
-}
-
-impl pumpkin::plugin::player::HostBedrockPlayerWithStore<PluginHostState>
-    for HasSelf<PluginHostState>
-{
-    async fn send_packet(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<pumpkin::plugin::player::BedrockPlayer>,
-        packet: pumpkin::plugin::bedrock_packets::ClientboundPacket,
-    ) -> wasmtime::Result<()> {
-        let player = accessor.get_res(&player)?.clone();
-
-        if let Some(bytes) = crate::generated_packets::serialize_bedrock_packet(&packet) {
-            in_active_context(accessor, player.client.send_packet_now_data(bytes)).await?;
-        }
-        Ok(())
     }
 }

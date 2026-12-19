@@ -260,7 +260,7 @@ fn convert_value(
         "Identifier" => match mode {
             MappingMode::Serialize => {
                 format!(
-                    "pumpkin_util::identifier::Identifier::try_from({}).unwrap()",
+                    "pumpkin_util::identifier::Identifier::try_from({}).ok()?",
                     src
                 )
             }
@@ -272,7 +272,7 @@ fn convert_value(
         "VarUInt" => match mode {
             MappingMode::Serialize => {
                 format!(
-                    "pumpkin_protocol::codec::var_uint::VarUInt({}.try_into().unwrap())",
+                    "pumpkin_protocol::codec::var_uint::VarUInt({}.try_into().ok()?)",
                     src
                 )
             }
@@ -304,12 +304,12 @@ fn convert_value(
                 } else {
                     if is_ref {
                         prep.push_str(&format!(
-                            "{}let var_long_{} = {}({}.try_into().unwrap());\n",
+                            "{}let var_long_{} = {}({}.try_into().ok()?);\n",
                             prep_prefix, tmp, path, src
                         ));
                         format!("&var_long_{}", tmp)
                     } else {
-                        format!("{}({}.try_into().unwrap())", path, src)
+                        format!("{}({}.try_into().ok()?)", path, src)
                     }
                 }
             } else if mode == MappingMode::Deserialize {
@@ -493,12 +493,12 @@ fn convert_value(
                 } else {
                     if is_ref {
                         prep.push_str(&format!(
-                            "{}let val_{} = {}.try_into().unwrap();\n",
+                            "{}let val_{} = {}.try_into().ok()?;\n",
                             prep_prefix, tmp, src
                         ));
                         format!("&val_{}", tmp)
                     } else {
-                        format!("{}.try_into().unwrap()", src)
+                        format!("{}.try_into().ok()?", src)
                     }
                 }
             }
@@ -664,6 +664,16 @@ fn process_struct(
     }
 }
 
+fn emit_packet_write(output: &mut String, attr_name: &str) {
+    if attr_name == "java_packet" {
+        output.push_str("            pumpkin_core::net::java::JavaClient::serialize_packet_for_version(&p, version).ok()\n");
+    } else {
+        output.push_str("            let mut buf = Vec::new();\n");
+        output.push_str("            pumpkin_core::net::bedrock::BedrockClient::write_raw_packet(&p, &mut buf).ok()?;\n");
+        output.push_str("            Some(buf.into())\n");
+    }
+}
+
 fn emit_struct_output(
     output: &mut String,
     mode: MappingMode,
@@ -695,13 +705,7 @@ fn emit_struct_output(
             ));
             output.push_str(field_inits);
             output.push_str("            };\n");
-            output.push_str("            let mut buf = Vec::new();\n");
-            if attr_name == "java_packet" {
-                output.push_str("            pumpkin_core::net::java::JavaClient::write_packet_for_version(&p, version, &mut buf).unwrap();\n");
-            } else {
-                output.push_str("            pumpkin_core::net::bedrock::BedrockClient::write_raw_packet(&p, &mut buf).unwrap();\n");
-            }
-            output.push_str("            Some(buf.into())\n");
+            emit_packet_write(output, attr_name);
             output.push_str("        }\n");
         }
         MappingMode::Deserialize => {
@@ -820,13 +824,7 @@ fn process_enum(
                 }
             }
             output.push_str("            };\n");
-            output.push_str("            let mut buf = Vec::new();\n");
-            if attr_name == "java_packet" {
-                output.push_str("            pumpkin_core::net::java::JavaClient::write_packet_for_version(&p, version, &mut buf).unwrap();\n");
-            } else {
-                output.push_str("            pumpkin_core::net::bedrock::BedrockClient::write_raw_packet(&p, &mut buf).unwrap();\n");
-            }
-            output.push_str("            Some(buf.into())\n");
+            emit_packet_write(output, attr_name);
             output.push_str("        }\n");
         }
 
