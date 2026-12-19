@@ -1,0 +1,44 @@
+// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+interface terrain {
+    use common.{block-pos};
+    use %world.{heightmap-type};
+    use %world.{%world};
+
+    /// Returns the sea level in world coordinates.
+    sea-level: func(%world: borrow<%world>) -> s32;
+
+    /// Returns the lowest buildable Y coordinate.
+    min-y: func(%world: borrow<%world>) -> s32;
+
+    /// Returns the first Y coordinate above the buildable range.
+    max-y-exclusive: func(%world: borrow<%world>) -> s32;
+
+    /// Returns the vertical build span in blocks.
+    height: func(%world: borrow<%world>) -> u32;
+
+    /// Returns the dimension's logical height for portals and chorus fruit.
+    logical-height: func(%world: borrow<%world>) -> u32;
+
+    /// Returns the surface Y at block coordinates, scanning the column if the
+    /// surface map is unavailable. An unloaded column returns the minimum Y.
+    surface-y: func(%world: borrow<%world>, x: s32, z: s32) -> s32;
+
+    /// Reads a heightmap at block coordinates without loading the chunk.
+    /// Unloaded columns return the minimum Y.
+    height-at: func(%world: borrow<%world>, heightmap: heightmap-type, x: s32, z: s32) -> s32;
+
+    /// Returns the raw biome cell ID, including custom biomes, when loaded.
+    biome-id: func(%world: borrow<%world>, pos: block-pos) -> option<u8>;
+
+    /// Returns the sky light at an absolute block position.
+    sky-light: func(%world: borrow<%world>, pos: block-pos) -> u8;
+
+    /// Returns block light when the cell is available. A dark cell returns zero.
+    block-light: func(%world: borrow<%world>, pos: block-pos) -> option<u8>;
+
+    /// Writes sky light in the range 0 to 15. Fails if the cell is unavailable.
+    set-sky-light: func(%world: borrow<%world>, pos: block-pos, level: u8) -> result<_, string>;
+
+    /// Writes block light in the range 0 to 15. Fails if the cell is unavailable.
+    set-block-light: func(%world: borrow<%world>, pos: block-pos, level: u8) -> result<_, string>;
+}

@@ -83,7 +83,12 @@
       "pumpkin:plugin/world/[method]world.get-id": "world_name",
       "pumpkin:plugin/world/[method]world.get-time-of-day": "day_time",
       "pumpkin:plugin/world/[method]world.set-time-of-day": "set_day_time",
-      "pumpkin:plugin/world/[method]world.save": "save_world"
+      "pumpkin:plugin/world/[method]world.save": "save_world",
+      "pumpkin:plugin/world/[method]world.get-motion-blocking-height": "motion_blocking_height",
+      "pumpkin:plugin/world/[method]world.get-block-light": "block_light",
+      "pumpkin:plugin/world/[method]world.set-block-light": "set_block_light",
+      "pumpkin:plugin/world/[method]world.set-sky-light": "set_sky_light",
+      "pumpkin:plugin/world/[method]world.set-custom-data": "set_world_data"
     },
     "renames": {
       "pumpkin:plugin/world/[method]chunk-buffer.get-x": "pumpkin:plugin/world/[method]chunk-buffer.x",
@@ -186,7 +191,18 @@
       "pumpkin:plugin/world/[method]world.get-thunder-duration": "pumpkin:plugin/weather/thunder-ticks",
       "pumpkin:plugin/world/[method]world.set-thunder-duration": "pumpkin:plugin/weather/set-thunder-ticks",
       "pumpkin:plugin/world/[method]world.get-clear-weather-duration": "pumpkin:plugin/weather/clear-ticks",
-      "pumpkin:plugin/world/[method]world.set-clear-weather-duration": "pumpkin:plugin/weather/set-clear-ticks"
+      "pumpkin:plugin/world/[method]world.set-clear-weather-duration": "pumpkin:plugin/weather/set-clear-ticks",
+      "pumpkin:plugin/world/[method]world.get-top-block-y": "pumpkin:plugin/terrain/surface-y",
+      "pumpkin:plugin/world/[method]world.get-heightmap-height": "pumpkin:plugin/terrain/height-at",
+      "pumpkin:plugin/world/[method]world.get-max-y": "pumpkin:plugin/terrain/max-y-exclusive",
+      "pumpkin:plugin/world/[method]world.get-min-y": "pumpkin:plugin/terrain/min-y",
+      "pumpkin:plugin/world/[method]world.get-sea-level": "pumpkin:plugin/terrain/sea-level",
+      "pumpkin:plugin/world/[method]world.get-height": "pumpkin:plugin/terrain/height",
+      "pumpkin:plugin/world/[method]world.get-logical-height": "pumpkin:plugin/terrain/logical-height",
+      "pumpkin:plugin/world/[method]world.get-sky-light": "pumpkin:plugin/terrain/sky-light",
+      "pumpkin:plugin/world/[method]world.get-custom-data": "pumpkin:plugin/worlds/custom-data",
+      "pumpkin:plugin/world/[method]world.has-custom-data": "pumpkin:plugin/worlds/has-custom-data",
+      "pumpkin:plugin/world/[method]world.remove-custom-data": "pumpkin:plugin/worlds/remove-custom-data"
     }
   }
 }

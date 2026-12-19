@@ -1,4 +1,12 @@
-use pumpkin_plugin_api::{Context, Plugin, PluginMetadata, Result, host::logging, register_plugin};
+use pumpkin_plugin_api::{
+    Context, Plugin, PluginMetadata, Result,
+    host::{
+        common::{BlockPos, NbtTag, NbtTree},
+        logging,
+        world::HeightmapType,
+    },
+    register_plugin,
+};
 
 struct Probe;
 impl Plugin for Probe {
@@ -26,6 +34,24 @@ impl Plugin for Probe {
         if world.get_id() != world.get_name() {
             return Err("world ID no longer aliases the storage name".into());
         }
+        let ns = "releasedprobe";
+        let key = "test";
+        world.set_custom_data(
+            ns,
+            key,
+            &NbtTree {
+                root: 0,
+                tags: vec![NbtTag::Int(42)],
+            },
+        );
+        if !world.has_custom_data(ns, key)
+            || !world.get_custom_data(ns, key).is_some_and(|data| {
+                matches!(data.tags.get(data.root as usize), Some(NbtTag::Int(42)))
+            })
+        {
+            return Err("legacy NBT did not round-trip".into());
+        }
+        world.remove_custom_data(ns, key);
         let time = world.get_time_of_day();
         world.set_time_of_day(u64::MAX);
         let restored_bits = world.get_time_of_day();
@@ -47,6 +73,16 @@ impl Plugin for Probe {
             .ok_or("legacy load failed")?;
         if loaded.get_x() != chunk.get_x() || loaded.get_z() != chunk.get_z() {
             return Err("legacy chunk handles disagree".into());
+        }
+        if world.get_motion_blocking_height(-48, 16)
+            != world.get_heightmap_height(HeightmapType::MotionBlocking, -48, 16)
+            || world.get_block_light(BlockPos {
+                x: -48,
+                y: world.get_max_y(),
+                z: 16,
+            }) != 0
+        {
+            return Err("legacy terrain adapters disagree".into());
         }
         drop(loaded);
         drop(worlds);

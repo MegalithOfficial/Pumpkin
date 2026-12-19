@@ -364,23 +364,6 @@ impl pumpkin::plugin::world::HostWorld for PluginHostState {
         Ok(pumpkin_data::BlockId::from_state_id(state.id).as_u16())
     }
 
-    fn get_top_block_y(&mut self, world: Resource<World>, x: i32, z: i32) -> wasmtime::Result<i32> {
-        Ok(self
-            .get(&world)?
-            .get_top_block(pumpkin_util::math::vector2::Vector2::new(x, z)))
-    }
-
-    fn get_motion_blocking_height(
-        &mut self,
-        world: Resource<World>,
-        x: i32,
-        z: i32,
-    ) -> wasmtime::Result<i32> {
-        Ok(self
-            .get(&world)?
-            .get_heightmap_height(ChunkHeightmapType::MotionBlocking, x, z))
-    }
-
     fn broadcast_system_message(
         &mut self,
         world: Resource<World>,
@@ -530,78 +513,6 @@ impl pumpkin::plugin::world::HostWorld for PluginHostState {
         );
         world_ref.broadcast_packet_all(&packet);
         Ok(())
-    }
-
-    fn get_sea_level(&mut self, world: Resource<World>) -> wasmtime::Result<i32> {
-        Ok(self.get(&world)?.sea_level)
-    }
-
-    fn get_min_y(&mut self, world: Resource<World>) -> wasmtime::Result<i32> {
-        Ok(self.get(&world)?.min_y)
-    }
-
-    fn get_max_y(&mut self, world: Resource<World>) -> wasmtime::Result<i32> {
-        let world_ref = self.get(&world)?;
-        Ok(world_ref.min_y + world_ref.dimension.height)
-    }
-
-    fn get_height(&mut self, world: Resource<World>) -> wasmtime::Result<u32> {
-        Ok(self.get(&world)?.dimension.height.max(0) as u32)
-    }
-
-    fn get_logical_height(&mut self, world: Resource<World>) -> wasmtime::Result<u32> {
-        Ok(self.get(&world)?.dimension.logical_height.max(0) as u32)
-    }
-
-    fn get_sky_light(&mut self, world: Resource<World>, pos: WitBlockPos) -> wasmtime::Result<u8> {
-        let world_ref = self.get(&world)?;
-        let internal_pos = BlockPos::new(pos.x, pos.y, pos.z);
-        Ok(world_ref.get_sky_light_level(&internal_pos))
-    }
-
-    fn set_sky_light(
-        &mut self,
-        world: Resource<World>,
-        pos: WitBlockPos,
-        level: u8,
-    ) -> wasmtime::Result<()> {
-        let world_ref = self.get(&world)?;
-        let internal_pos = BlockPos::new(pos.x, pos.y, pos.z);
-        world_ref.set_sky_light_level(&internal_pos, level);
-        Ok(())
-    }
-
-    fn get_block_light(
-        &mut self,
-        world: Resource<World>,
-        pos: WitBlockPos,
-    ) -> wasmtime::Result<u8> {
-        let world_ref = self.get(&world)?;
-        let internal_pos = BlockPos::new(pos.x, pos.y, pos.z);
-        Ok(world_ref.get_block_light_level(&internal_pos).unwrap_or(0))
-    }
-
-    fn set_block_light(
-        &mut self,
-        world: Resource<World>,
-        pos: WitBlockPos,
-        level: u8,
-    ) -> wasmtime::Result<()> {
-        let world_ref = self.get(&world)?;
-        let internal_pos = BlockPos::new(pos.x, pos.y, pos.z);
-        world_ref.set_block_light_level(&internal_pos, level);
-        Ok(())
-    }
-
-    fn get_biome_raw_id(
-        &mut self,
-        world: Resource<World>,
-        pos: WitBlockPos,
-    ) -> wasmtime::Result<Option<u8>> {
-        Ok(self
-            .get(&world)?
-            .level
-            .get_rough_biome_id(&BlockPos::new(pos.x, pos.y, pos.z)))
     }
 
     fn get_biome(
@@ -979,51 +890,6 @@ impl pumpkin::plugin::world::HostWorld for PluginHostState {
         Ok(())
     }
 
-    fn set_custom_data(
-        &mut self,
-        world: Resource<World>,
-        namespace: String,
-        key: String,
-        value: super::common::WitNbtTree,
-    ) -> wasmtime::Result<()> {
-        let world_res = self.get(&world)?;
-        let tag = super::common::from_wit_nbt_tree(&value).map_err(wasmtime::Error::msg)?;
-        world_res.set_custom_data(&namespace, &key, tag);
-        Ok(())
-    }
-
-    fn get_custom_data(
-        &mut self,
-        world: Resource<World>,
-        namespace: String,
-        key: String,
-    ) -> wasmtime::Result<Option<super::common::WitNbtTree>> {
-        let world_res = self.get(&world)?;
-        let tag = world_res.get_custom_data(&namespace, &key);
-        Ok(tag.map(super::common::to_wit_nbt_tree))
-    }
-
-    fn remove_custom_data(
-        &mut self,
-        world: Resource<World>,
-        namespace: String,
-        key: String,
-    ) -> wasmtime::Result<()> {
-        let world_res = self.get(&world)?;
-        world_res.remove_custom_data(&namespace, &key);
-        Ok(())
-    }
-
-    fn has_custom_data(
-        &mut self,
-        world: Resource<World>,
-        namespace: String,
-        key: String,
-    ) -> wasmtime::Result<bool> {
-        let world_res = self.get(&world)?;
-        Ok(world_res.has_custom_data(&namespace, &key))
-    }
-
     fn get_game_rule(
         &mut self,
         world: Resource<World>,
@@ -1075,26 +941,6 @@ impl pumpkin::plugin::world::HostWorld for PluginHostState {
         };
         world_res.set_difficulty(diff);
         Ok(())
-    }
-
-    fn get_heightmap_height(
-        &mut self,
-        world: Resource<World>,
-        heightmap: pumpkin::plugin::world::HeightmapType,
-        x: i32,
-        z: i32,
-    ) -> wasmtime::Result<i32> {
-        let world_res = self.get(&world)?;
-        let heightmap_type = match heightmap {
-            pumpkin::plugin::world::HeightmapType::WorldSurface => ChunkHeightmapType::WorldSurface,
-            pumpkin::plugin::world::HeightmapType::MotionBlocking => {
-                ChunkHeightmapType::MotionBlocking
-            }
-            pumpkin::plugin::world::HeightmapType::MotionBlockingNoLeaves => {
-                ChunkHeightmapType::MotionBlockingNoLeaves
-            }
-        };
-        Ok(world_res.get_heightmap_height(heightmap_type, x, z))
     }
 
     fn remove_block_entity(
@@ -1683,6 +1529,17 @@ impl pumpkin::plugin::world::HostWorldWithStore<PluginHostState> for HasSelf<Plu
             ),
         );
         spawn_entity_with_rotation(accessor, world, entity, yaw, pitch).await
+    }
+}
+
+impl From<pumpkin::plugin::world::HeightmapType> for ChunkHeightmapType {
+    fn from(value: pumpkin::plugin::world::HeightmapType) -> Self {
+        use pumpkin::plugin::world::HeightmapType;
+        match value {
+            HeightmapType::WorldSurface => Self::WorldSurface,
+            HeightmapType::MotionBlocking => Self::MotionBlocking,
+            HeightmapType::MotionBlockingNoLeaves => Self::MotionBlockingNoLeaves,
+        }
     }
 }
 

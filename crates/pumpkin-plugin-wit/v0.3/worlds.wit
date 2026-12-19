@@ -1,5 +1,6 @@
 // Generated from pumpkin-plugin-host by pumpkin-api-compiler.
 interface worlds {
+    use common.{nbt-tree};
     use server.{dimension};
     use uuid.{uuid};
     use player.{player};
@@ -54,4 +55,16 @@ interface worlds {
 
     /// Saves this world's loaded data without unloading the world.
     save: async func(%world: borrow<%world>);
+
+    /// Stores a namespaced NBT value. An invalid tree leaves the previous value intact.
+    set-custom-data: func(%world: borrow<%world>, namespace: string, key: string, value: nbt-tree) -> result<_, string>;
+
+    /// Returns a copy of the stored NBT value, or none if the key is absent.
+    custom-data: func(%world: borrow<%world>, namespace: string, key: string) -> option<nbt-tree>;
+
+    /// Removes the key if present, leaving other namespaces untouched.
+    remove-custom-data: func(%world: borrow<%world>, namespace: string, key: string);
+
+    /// Returns whether the namespace contains the key.
+    has-custom-data: func(%world: borrow<%world>, namespace: string, key: string) -> bool;
 }

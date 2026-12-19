@@ -5,6 +5,7 @@
 //! Provides namespaced persistent data storage on entities, block entities, chunks,
 //! worlds, and item stacks that is automatically persisted to disk in NBT format.
 
+use crate::host::worlds;
 use crate::wit::pumpkin::plugin::block_entity::BlockEntity;
 use crate::wit::pumpkin::plugin::common::{NbtTag, NbtTree};
 use crate::wit::pumpkin::plugin::item_stack::ItemStack;
@@ -115,6 +116,8 @@ pub fn long_array_tree(val: Vec<i64>) -> NbtTree {
 /// Analogous to Bukkit's `PersistentDataHolder` interface.
 pub trait PersistentDataHolder {
     /// Sets a raw NBT tree under the specified namespace and key.
+    /// For worlds, use [`worlds::set_custom_data`] to handle invalid trees directly.
+    /// This convenience method logs world write errors.
     async fn set_custom_data(&self, namespace: &str, key: &str, value: &NbtTree);
 
     /// Gets a raw NBT tree under the specified namespace and key, if present.
@@ -376,19 +379,21 @@ impl PersistentDataHolder for Chunk {
 
 impl PersistentDataHolder for World {
     async fn set_custom_data(&self, namespace: &str, key: &str, value: &NbtTree) {
-        self.set_custom_data(namespace, key, value);
+        if let Err(error) = worlds::set_custom_data(self, namespace, key, value) {
+            tracing::error!("Failed to store world data for {namespace}:{key}: {error}");
+        }
     }
 
     async fn get_custom_data(&self, namespace: &str, key: &str) -> Option<NbtTree> {
-        self.get_custom_data(namespace, key)
+        worlds::custom_data(self, namespace, key)
     }
 
     async fn remove_custom_data(&self, namespace: &str, key: &str) {
-        self.remove_custom_data(namespace, key);
+        worlds::remove_custom_data(self, namespace, key);
     }
 
     async fn has_custom_data(&self, namespace: &str, key: &str) -> bool {
-        self.has_custom_data(namespace, key)
+        worlds::has_custom_data(self, namespace, key)
     }
 }
 

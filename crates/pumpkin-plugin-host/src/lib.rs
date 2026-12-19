@@ -30,6 +30,7 @@ pub mod scoreboard;
 pub mod server_control;
 pub mod server_status;
 pub mod tags;
+pub mod terrain;
 pub mod text;
 pub mod uuid;
 pub mod weather;

@@ -1,6 +1,10 @@
 use pumpkin_plugin_api::{
-    Context, Plugin, PluginMetadata, Result, WorldBorder,
-    host::{chunks, datapack, logging, server_status, weather, worlds},
+    Context, PersistentDataHolder, Plugin, PluginMetadata, Result, WorldBorder,
+    host::{
+        chunks,
+        common::{BlockPos, NbtTag, NbtTree},
+        datapack, logging, server_status, terrain, weather, worlds,
+    },
     register_plugin,
 };
 
@@ -36,10 +40,53 @@ impl Plugin for Probe {
         let id = worlds::unique_id(world);
         let rain = weather::rain_ticks(world);
         let dimension = worlds::dimension_key(world);
+        let ns = "currentprobe";
+        let key = "test";
+        worlds::set_custom_data(
+            world,
+            ns,
+            key,
+            &NbtTree {
+                root: 0,
+                tags: vec![NbtTag::Int(42)],
+            },
+        )?;
+        let invalid = NbtTree {
+            root: 0,
+            tags: vec![],
+        };
+        if worlds::set_custom_data(world, ns, key, &invalid).is_ok()
+            || !worlds::has_custom_data(world, ns, key)
+            || world.get_int(ns, key).await != Some(42)
+        {
+            return Err("invalid NBT replaced world data".into());
+        }
+        worlds::remove_custom_data(world, ns, key);
+        if worlds::has_custom_data(world, ns, key) {
+            return Err("world data was not removed".into());
+        }
         let border = WorldBorder::of(&worlds[0]);
         let chunk = chunks::load(&worlds[0], -3, 1, true)
             .await
             .ok_or("missing chunk")?;
+        let pos = BlockPos {
+            x: -48,
+            y: terrain::min_y(world) + 1,
+            z: 16,
+        };
+        let neighbor = BlockPos {
+            x: pos.x + 1,
+            ..pos
+        };
+        let before = terrain::block_light(world, neighbor).ok_or("missing light cell")?;
+        if terrain::set_block_light(world, pos, 255).is_ok()
+            || terrain::block_light(world, neighbor) != Some(before)
+            || terrain::set_sky_light(world, pos, 16).is_ok()
+            || terrain::sky_light(world, BlockPos { y: i32::MAX, ..pos }) != 15
+            || terrain::block_light(world, BlockPos { y: i32::MIN, ..pos }).is_some()
+        {
+            return Err("invalid light position or level accepted".into());
+        }
         drop(worlds);
         let x = chunk.x();
         let z = chunk.z();

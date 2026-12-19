@@ -61,6 +61,7 @@ world plugin {
     import server-control;
     import server-status;
     import tags;
+    import terrain;
     import text;
     import uuid;
     import weather;

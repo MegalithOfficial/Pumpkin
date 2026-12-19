@@ -11,6 +11,7 @@ use crate::{
         player::{BanIpOptions, BanPlayerOptions, Player},
         screens::Screen,
         server::Dimension,
+        terrain,
         text::TextComponent,
         uuid::Uuid,
         world::{
@@ -361,6 +362,60 @@ pub(super) fn delete_by_id(state: &PluginHostState, id: i32) -> wasmtime::Result
         &pumpkin_protocol::java::client::play::CDeleteChat::from_cache_id(id),
     );
     Ok(())
+}
+
+// Invalid NBT trapped before the released setter had an error result.
+pub(super) fn set_world_data(
+    state: &mut PluginHostState,
+    world: Resource<World>,
+    namespace: String,
+    key: String,
+    value: crate::common::WitNbtTree,
+) -> wasmtime::Result<()> {
+    worlds::Host::set_custom_data(state, world, namespace, key, value)?
+        .map_err(wasmtime::Error::msg)
+}
+
+pub(super) fn motion_blocking_height(
+    state: &mut PluginHostState,
+    world: Resource<World>,
+    x: i32,
+    z: i32,
+) -> wasmtime::Result<i32> {
+    terrain::Host::height_at(
+        state,
+        world,
+        crate::pumpkin::plugin::world::HeightmapType::MotionBlocking,
+        x,
+        z,
+    )
+}
+
+pub(super) fn block_light(
+    state: &mut PluginHostState,
+    world: Resource<World>,
+    pos: BlockPos,
+) -> wasmtime::Result<u8> {
+    Ok(terrain::Host::block_light(state, world, pos)?.unwrap_or(0))
+}
+
+// Released light setters did not report unavailable cells. Keep host errors distinct.
+pub(super) fn set_block_light(
+    state: &mut PluginHostState,
+    world: Resource<World>,
+    pos: BlockPos,
+    level: u8,
+) -> wasmtime::Result<()> {
+    terrain::Host::set_block_light(state, world, pos, level).map(|_| ())
+}
+
+pub(super) fn set_sky_light(
+    state: &mut PluginHostState,
+    world: Resource<World>,
+    pos: BlockPos,
+    level: u8,
+) -> wasmtime::Result<()> {
+    terrain::Host::set_sky_light(state, world, pos, level).map(|_| ())
 }
 
 // The old ID was an alias for the storage name, not the UUID.

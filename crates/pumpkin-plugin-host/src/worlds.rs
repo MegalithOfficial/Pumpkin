@@ -129,3 +129,40 @@ pub fn set_age(world: &World, age: i64) {
 pub async fn save(world: &World) {
     world.save().await;
 }
+
+#[api(import = "common", name = "nbt-tree")]
+pub type NbtInput = crate::world::NbtInput;
+#[api(import = "common", name = "nbt-tree")]
+pub type NbtOutput = crate::world::NbtOutput;
+
+/// Stores a namespaced NBT value. An invalid tree leaves the previous value intact.
+#[api]
+pub fn set_custom_data(
+    world: &World,
+    namespace: &str,
+    key: &str,
+    value: NbtInput,
+) -> Result<(), String> {
+    world.set_custom_data(namespace, key, value?);
+    Ok(())
+}
+
+/// Returns a copy of the stored NBT value, or none if the key is absent.
+#[api]
+#[must_use]
+pub fn custom_data(world: &World, namespace: &str, key: &str) -> Option<NbtOutput> {
+    world.get_custom_data(namespace, key)
+}
+
+/// Removes the key if present, leaving other namespaces untouched.
+#[api]
+pub fn remove_custom_data(world: &World, namespace: &str, key: &str) {
+    world.remove_custom_data(namespace, key);
+}
+
+/// Returns whether the namespace contains the key.
+#[api]
+#[must_use]
+pub fn has_custom_data(world: &World, namespace: &str, key: &str) -> bool {
+    world.has_custom_data(namespace, key)
+}

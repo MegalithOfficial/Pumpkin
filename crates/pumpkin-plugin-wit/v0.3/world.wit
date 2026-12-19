@@ -811,12 +811,6 @@ interface %world {
         /// Sets the shared spawn location for this world.
         set-spawn-location: func(location: world-spawn-location);
 
-        /// Gets the highest non-air block Y coordinate at the specified X and Z.
-        get-top-block-y: func(x: s32, z: s32) -> s32;
-
-        /// Gets the highest motion-blocking block Y coordinate.
-        get-motion-blocking-height: func(x: s32, z: s32) -> s32;
-
         /// Broadcasts a system message to all players in this world.
         broadcast-system-message: func(message: text-component, overlay: bool);
 
@@ -835,40 +829,9 @@ interface %world {
         /// Creates an explosion at the specified position.
         create-explosion: async func(pos: position, power: f32, create-fire: bool, interaction: explosion-interaction);
 
-        /// Returns the sea level of this world.
-        get-sea-level: func() -> s32;
-
-        /// Returns the minimum Y coordinate (bottom of the world).
-        get-min-y: func() -> s32;
-
-        /// Returns the maximum Y coordinate (exclusive top build limit, `min-y + height`) of this world.
-        get-max-y: func() -> s32;
-
-        /// Returns the total vertical height of this world in blocks.
-        get-height: func() -> u32;
-
-        /// Returns the logical height of this world in blocks (e.g. for chorus fruit and nether portals).
-        get-logical-height: func() -> u32;
-
-        /// Returns the sky light level at the specified position.
-        get-sky-light: func(pos: block-pos) -> u8;
-
-        /// Sets the sky light level at the specified position.
-        set-sky-light: func(pos: block-pos, level: u8);
-
-        /// Returns the block light level at the specified position.
-        get-block-light: func(pos: block-pos) -> u8;
-
-        /// Sets the block light level at the specified position.
-        set-block-light: func(pos: block-pos, level: u8);
-
         /// Returns the biome at the specified position.
         /// Custom biomes use plains for vanilla-only gameplay and enum lookups.
         get-biome: func(pos: block-pos) -> biome;
-
-        /// Returns the actual network ID, including custom biomes, when loaded.
-        @since(version = 0.3.0)
-        get-biome-raw-id: func(pos: block-pos) -> option<u8>;
 
         /// Sets the 4x4x4 biome cell containing the specified position (if the chunk is loaded).
         set-biome: func(pos: block-pos, biome: biome);
@@ -955,15 +918,6 @@ interface %world {
         @since(version = 0.3.0)
         remove-worldgen-worker: async func(id: u32) -> result<_, string>;
 
-        /// Sets a namespaced custom data value on this world.
-        set-custom-data: func(namespace: string, key: string, value: nbt-tree);
-        /// Returns a namespaced custom data value from this world, if set.
-        get-custom-data: func(namespace: string, key: string) -> option<nbt-tree>;
-        /// Removes a namespaced custom data value from this world.
-        remove-custom-data: func(namespace: string, key: string);
-        /// Returns whether this world has a namespaced custom data value.
-        has-custom-data: func(namespace: string, key: string) -> bool;
-
         /// Gets the value of a game rule in this world.
         get-game-rule: func(rule: game-rule) -> game-rule-value;
         /// Sets the value of a game rule in this world.
@@ -974,9 +928,6 @@ interface %world {
 
         /// Sets this world's difficulty level.
         set-difficulty: func(difficulty: world-difficulty);
-
-        /// Gets the heightmap Y coordinate at `(x, z)` for the requested heightmap type.
-        get-heightmap-height: func(heightmap: heightmap-type, x: s32, z: s32) -> s32;
 
         /// Removes the block entity at the specified position, if any.
         remove-block-entity: func(pos: block-pos);
