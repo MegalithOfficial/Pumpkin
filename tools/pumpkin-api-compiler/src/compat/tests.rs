@@ -280,6 +280,17 @@ fn converters_require_the_retained_input_layout() -> Result<(), String> {
         "convert".into(),
     );
     let valid = make(input)?;
+    let removed = make("interface common { resource text; }")?;
+    let routes = plan(&[&old, &removed], std::slice::from_ref(&rules))?;
+    let method = services::interface_fn(&old, "fixture:api/hub", "[method]meter.reset")?;
+    let mut defs = types::Definitions::new();
+    types::wire(&old, method.params[1].ty, &routes[0].layout, &mut defs)?;
+    assert!(defs["v0_2_common"].contains_key("fixture:api/common/type:options"));
+    let missing_handle = make("interface common {}")?;
+    assert!(
+        plan(&[&old, &missing_handle], std::slice::from_ref(&rules))
+            .is_err_and(|error| error.contains("common/type:text changed"))
+    );
     let changed = make(&input.replace(
         "reason: option<text>, kick: bool",
         "kick: bool, reason: option<text>",
@@ -813,5 +824,53 @@ fn method_move_forwards_an_identical_borrow_only() -> Result<(), String> {
             );
         }
     }
+    Ok(())
+}
+
+#[test]
+fn ordinary_adapter_lifts_removed_record_with_retained_handle() -> Result<(), String> {
+    let fixture = |minor, input: &str| {
+        let mut resolve = Resolve::default();
+        resolve
+            .push_str(
+                "probe.wit",
+                &format!(
+                    "package pumpkin:plugin@0.{minor}.0;
+            interface probe {{
+                resource text;
+                variant target {{ label(text), point(tuple<u32, u32>) }}
+                {input}
+            }}
+            world plugin {{ import probe; }}"
+                ),
+            )
+            .map_err(|error| error.to_string())?;
+        Ok::<_, String>(resolve)
+    };
+    let old = fixture(
+        2,
+        "record options { reason: option<text> } submit: func(dest: target, opts: options);",
+    )?;
+    let current = fixture(3, "submit: func(dest: target);")?;
+    let mut rules = Rules::default();
+    rules
+        .adapters
+        .insert("pumpkin:plugin/probe/submit".into(), "convert".into());
+    let output = fixture(
+        2,
+        "record options { reason: option<text> } submit: func(dest: target) -> options;",
+    )?;
+    assert!(
+        plan(&[&output, &current], std::slice::from_ref(&rules))
+            .is_err_and(|e| e.contains("submit: result") && e.contains("type:options"))
+    );
+    let routes = plan(&[&old, &current], &[rules])?;
+    let mut bindings = RustBindings::default();
+    bindings
+        .adapters
+        .insert("convert".into(), syn::parse_quote!(host::convert));
+    let mut defs = types::Definitions::new();
+    tracks::imports(&old, &current, &routes, &bindings, &mut defs)?;
+    assert!(defs["v0_2_probe"].contains_key("pumpkin:plugin/probe/type:options"));
     Ok(())
 }

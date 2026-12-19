@@ -198,24 +198,50 @@ pub(super) fn expand(
     Ok(result)
 }
 
-// The generated historical variant can outlive its declaration. Payload
-// resources must still refer to the same live host bindings.
+// A removed record can use its generated historical layout. Its fields must
+// still bind to live types so receiver failure can release owned handles.
 pub(super) fn adapter_input(
     old: &Resolve,
     ty: Type,
     original: &Schema,
     new: &Schema,
+    route: &super::Route,
 ) -> Result<(), String> {
-    if let Type::Id(id) = ty
-        && let Kind::Variant(variant) = &old.types[canonical(old, id)].kind
-    {
-        return variant
+    let Type::Id(id) = ty else { return Ok(()) };
+    let def = &old.types[canonical(old, id)];
+    match &def.kind {
+        Kind::Variant(variant) if route.receiver.is_some() => variant
             .cases
             .iter()
             .filter_map(|case| case.ty)
-            .try_for_each(|payload| retained(old, payload, original, new));
+            .try_for_each(|payload| retained(old, payload, original, new)),
+        Kind::Record(record)
+            if binding_key(old, def)?.is_some_and(|key| {
+                route.layout.contains_key(&key) && !new.declarations.contains_key(&key)
+            }) =>
+        {
+            record
+                .fields
+                .iter()
+                .try_for_each(|field| retained(old, field.ty, original, new))
+        }
+        _ => retained(old, ty, original, new),
     }
-    retained(old, ty, original, new)
+}
+
+fn binding_key(old: &Resolve, def: &wit_parser::TypeDef) -> Result<Option<String>, String> {
+    if let (wit_parser::TypeOwner::Interface(owner), Some(name)) = (def.owner, &def.name) {
+        let i = &old.interfaces[owner];
+        let pkg = &old.packages[i.package.ok_or("unbound package")?].name;
+        let key = format!(
+            "{}:{}/{}/type:{name}",
+            pkg.namespace,
+            pkg.name,
+            i.name.as_deref().ok_or("anonymous interface")?
+        );
+        return Ok(Some(key));
+    }
+    Ok(None)
 }
 
 // Handwritten operations use the historical Rust signature. A bindgen type
@@ -228,21 +254,17 @@ pub(super) fn retained(
 ) -> Result<(), String> {
     let Type::Id(id) = ty else { return Ok(()) };
     let def = &old.types[canonical(old, id)];
-    if let (wit_parser::TypeOwner::Interface(owner), Some(name)) = (def.owner, &def.name) {
-        let i = &old.interfaces[owner];
-        let pkg = &old.packages[i.package.ok_or("unbound package")?].name;
-        let key = format!(
-            "{}:{}/{}/type:{name}",
-            pkg.namespace,
-            pkg.name,
-            i.name.as_deref().ok_or("anonymous interface")?
-        );
+    if let Some(key) = binding_key(old, def)? {
         if original.declarations.get(&key) != new.declarations.get(&key) {
             return Err(format!("{key} changed"));
         }
         return Ok(());
     }
     match &def.kind {
+        Kind::Tuple(tuple) => tuple
+            .types
+            .iter()
+            .try_for_each(|t| retained(old, *t, original, new)),
         Kind::List(t) | Kind::Option(t) => retained(old, *t, original, new),
         Kind::Result(r) => {
             r.ok.into_iter()

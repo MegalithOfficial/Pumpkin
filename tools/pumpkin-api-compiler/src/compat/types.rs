@@ -552,7 +552,7 @@ pub(super) fn wire(
                 wit_parser::Int::U32 => quote!(u32),
                 wit_parser::Int::U64 => quote!(u64),
             };
-            quote!(#derives #[derive(Clone,Copy)] #[component(enum)] #[repr(#repr)] pub(super) enum #ident {#(#cases,)*})
+            quote!(#derives #[allow(dead_code, reason = "Historical cases may only be constructed by Wasmtime when lifting guest inputs")] #[derive(Clone,Copy)] #[component(enum)] #[repr(#repr)] pub(super) enum #ident {#(#cases,)*})
         }
         TypeDefKind::Record(r) => {
             let mut members = Vec::new();

@@ -264,34 +264,49 @@ pub fn plan(versions: &[&Resolve], rules: &[Rules]) -> Result<Vec<Route>, String
         old = new;
     }
     for route in routes.values().flatten().chain(&detached) {
-        let Some(receiver) = &route.receiver else {
-            continue;
-        };
-        let provider = receiver.getter.as_ref().unwrap_or(&route.source);
-        let (module, getter) = provider
-            .rsplit_once('/')
-            .ok_or("missing receiver operation")?;
-        let handle = services::interface_fn(versions[0], module, getter)?
-            .kind
-            .resource()
-            .ok_or("missing receiver")?;
-        if let Err(e) = services::retained(versions[0], wit_parser::Type::Id(handle), first, old) {
-            issues.insert(format!("{provider}: invalid legacy receiver: {e}"));
+        if let Some(receiver) = &route.receiver {
+            let provider = receiver.getter.as_ref().unwrap_or(&route.source);
+            let (module, getter) = provider
+                .rsplit_once('/')
+                .ok_or("missing receiver operation")?;
+            let handle = services::interface_fn(versions[0], module, getter)?
+                .kind
+                .resource()
+                .ok_or("missing receiver")?;
+            if let Err(e) =
+                services::retained(versions[0], wit_parser::Type::Id(handle), first, old)
+            {
+                issues.insert(format!("{provider}: invalid legacy receiver: {e}"));
+            }
         }
         if route.adapter.is_none() {
             continue;
         }
-        let (owner, name) = route.source.rsplit_once('/').ok_or("missing method")?;
+        let (owner, name) = route
+            .source
+            .rsplit_once('/')
+            .ok_or("missing adapter source")?;
         let f = services::interface_fn(versions[0], owner, name)?;
-        for param in f.params.iter().skip(1) {
-            if let Err(e) = services::adapter_input(versions[0], param.ty, first, old) {
-                issues.insert(format!("{}: legacy converter input {e}", route.source));
+        let sig = &first.operations[&route.source];
+        // Service converters use current bindings. Full-operation adapters can
+        // use historical layouts except where a handle needs a live resource.
+        let service = route.receiver.is_some();
+        for (param, (_, key)) in f.params.iter().zip(&sig.params).skip(usize::from(service)) {
+            if !service && !first.handles.contains(key) {
+                continue;
+            }
+            if let Err(e) = services::adapter_input(versions[0], param.ty, first, old, route) {
+                issues.insert(format!(
+                    "{}: converter input {}: {e}",
+                    route.source, param.name
+                ));
             }
         }
-        if let Some(ty) = f.result
+        if let (Some(ty), Some(key)) = (f.result, &sig.result)
+            && (service || first.handles.contains(key))
             && let Err(e) = services::retained(versions[0], ty, first, old)
         {
-            issues.insert(format!("{}: legacy converter result {e}", route.source));
+            issues.insert(format!("{}: result: {e}", route.source));
         }
     }
     if !issues.is_empty() {

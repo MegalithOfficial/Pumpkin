@@ -240,7 +240,17 @@ mod tests {
         rules
             .adapters
             .insert(method.into(), "legacy_enabled".into());
-        let routes = plan(&versions, &[rules])?;
+        // An explicit adapter still needs the receiver's resource binding.
+        let error = plan(&versions, std::slice::from_ref(&rules)).unwrap_err();
+        assert!(error.contains(method) && error.contains("type:manager"));
+        let mut retained = Resolve::default();
+        retained.push_str(
+            "new.wit",
+            &format!(
+                "package fixture:api@0.3.0; interface packs {{ resource manager; {declaration} }}"
+            ),
+        )?;
+        let routes = plan(&[&old, &retained], &[rules])?;
         let route = routes
             .iter()
             .find(|r| r.source == method)
@@ -369,6 +379,56 @@ mod tests {
         assert_eq!(direct[0].adapter.as_deref(), Some("manual"));
         assert!(direct[0].inputs.is_empty() && direct[0].output.is_none());
         Ok(())
+    }
+
+    #[test]
+    fn rejected_receiver_releases_only_owned_result_and_tuple_members()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use crate::compat::{legacy, services, types};
+
+        let mut old = Resolve::default();
+        old.push_str(
+            "old.wit",
+            "package fixture:api@0.2.0; interface probe {
+            resource text;
+            record batch {
+                items: list<result<tuple<text, borrow<text>, option<text>>, text>>,
+                success: result<text>,
+                failure: result<_, text>,
+            }
+            resource actor { submit: func(input: batch); }
+        }",
+        )?;
+        let method = services::interface_fn(&old, "fixture:api/probe", "[method]actor.submit")?;
+        let cleanup = legacy::discard(
+            &old,
+            method.params[1].ty,
+            quote!(input),
+            &types::Layout::default(),
+            &mut types::Definitions::new(),
+        )?;
+        compile_and_run(quote! {
+            struct Handle(u32);
+            struct State(Vec<u32>);
+            impl State {
+                fn discard(&mut self, handle: Handle) { self.0.push(handle.0); }
+            }
+            struct Batch {
+                items: Vec<Result<(Handle, Handle, Option<Handle>), Handle>>,
+                success: Result<Handle, ()>,
+                failure: Result<(), Handle>,
+            }
+            fn main() {
+                let mut state = State(Vec::new());
+                let input = Batch {
+                    items: vec![Ok((Handle(1), Handle(99), Some(Handle(2)))), Err(Handle(3))],
+                    success: Ok(Handle(4)),
+                    failure: Err(Handle(5)),
+                };
+                #cleanup
+                assert_eq!(state.0, vec![1, 2, 3, 4, 5]);
+            }
+        })
     }
 
     fn compile_and_run(source: TokenStream) -> Result<(), Box<dyn std::error::Error>> {

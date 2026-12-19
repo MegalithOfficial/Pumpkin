@@ -17,26 +17,6 @@ pub(crate) fn imports(
     let after = schema(current)?;
     for route in routes {
         bindings.check_migration(route)?;
-        if route.adapter.is_some() && route.receiver.is_none() {
-            let sig = &before.operations[&route.source];
-            let (owner, name) = route
-                .source
-                .rsplit_once('/')
-                .ok_or("invalid adapter source")?;
-            let f = interface_fn(old, owner, name)?;
-            for (ty, key) in f
-                .params
-                .iter()
-                .map(|p| p.ty)
-                .chain(f.result)
-                .zip(sig.params.iter().map(|p| &p.1).chain(&sig.result))
-            {
-                if before.handles.contains(key) {
-                    super::services::retained(old, ty, &before, &after)
-                        .map_err(|e| format!("{}: {e}", route.source))?;
-                }
-            }
-        }
         if route.callback && !unchanged(route) {
             return Err(format!(
                 "{}: callback adapters are not supported",

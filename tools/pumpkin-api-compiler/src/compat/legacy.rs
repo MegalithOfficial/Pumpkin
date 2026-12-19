@@ -294,6 +294,31 @@ pub(super) fn discard(
             }
             Ok(code)
         }
+        TypeDefKind::Tuple(tuple) => {
+            let mut code = TokenStream::new();
+            for (index, &ty) in tuple.types.iter().enumerate() {
+                let index = syn::Index::from(index);
+                code.extend(discard(resolve, ty, quote!(#value.#index), layout, defs)?);
+            }
+            Ok(code)
+        }
+        TypeDefKind::Result(result) => {
+            let mut arm = |ty: Option<Type>| {
+                ty.map(|ty| discard(resolve, ty, quote!(item), layout, defs))
+                    .transpose()
+                    .map(Option::unwrap_or_default)
+            };
+            let ok = arm(result.ok)?;
+            let err = arm(result.err)?;
+            Ok(match (ok.is_empty(), err.is_empty()) {
+                (true, true) => TokenStream::new(),
+                (false, true) => quote!(if let Ok(item) = #value { #ok }),
+                (true, false) => quote!(if let Err(item) = #value { #err }),
+                (false, false) => {
+                    quote!(match #value { Ok(item) => { #ok }, Err(item) => { #err } })
+                }
+            })
+        }
         TypeDefKind::Variant(variant) => {
             let mut cases = Vec::new();
             for case in &variant.cases {
