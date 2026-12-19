@@ -5,11 +5,13 @@
 
 use std::ops::Deref;
 
+pub use crate::wit::pumpkin::plugin::mob_control::{
+    AgeableData, CatData, CreeperData, EndermanData, FoxData, IronGolemData, MobData, SheepData,
+    ShulkerData, SlimeData, VillagerData, WolfData, ZombieData,
+};
 pub use crate::wit::pumpkin::plugin::uuid::Uuid;
 pub use crate::wit::pumpkin::plugin::world::{
-    AgeableData, BlockDirection, CatData, CreeperData, DyeColor, EndermanData, Entity, FoxData,
-    IronGolemData, LivingEntity, Mob, MobData, SheepData, ShulkerData, SlimeData, VillagerData,
-    VillagerProfession, WolfData, ZombieData,
+    BlockDirection, DyeColor, Entity, LivingEntity, Mob, VillagerProfession,
 };
 
 /// Trait implemented by all specialized mob wrappers to allow generic downcasting via `.cast::<T>()`.
@@ -64,7 +66,7 @@ macro_rules! define_mob_wrapper {
             /// Wraps a borrowed [`Mob`] reference if this mob is of the matching type.
             #[must_use]
             pub fn from_mob(mob: &'a Mob) -> Option<Self> {
-                if matches!(mob.get_mob_data(), MobData::$variant(_)) {
+                if matches!(crate::mob_control::data(mob), MobData::$variant(_)) {
                     Some(Self { mob: MobHandle::Borrowed(mob) })
                 } else {
                     None
@@ -86,7 +88,7 @@ macro_rules! define_mob_wrapper {
             }
 
             fn from_mob_owned(mob: Mob) -> Option<Self> {
-                if matches!(mob.get_mob_data(), MobData::$variant(_)) {
+                if matches!(crate::mob_control::data(&mob), MobData::$variant(_)) {
                     Some(Self { mob: MobHandle::Owned(mob) })
                 } else {
                     None
@@ -96,7 +98,7 @@ macro_rules! define_mob_wrapper {
             /// Retrieves the underlying data record for this mob.
             #[must_use]
             pub fn get_data(&self) -> Option<$data_ty> {
-                match self.mob.get_mob_data() {
+                match crate::mob_control::data(&self.mob) {
                     MobData::$variant(data) => Some(data),
                     _ => None,
                 }
@@ -104,7 +106,7 @@ macro_rules! define_mob_wrapper {
 
             /// Updates the underlying data record for this mob.
             pub fn set_data(&self, data: $data_ty) -> bool {
-                self.mob.set_mob_data(MobData::$variant(data))
+                crate::mob_control::set_data(&self.mob, MobData::$variant(data))
             }
         }
 
@@ -352,12 +354,13 @@ impl Villager<'_> {
         self.get_data().map_or(1, |d| d.level)
     }
 
-    /// Sets the trading level of this villager (1-5).
-    pub fn set_level(&self, level: u8) {
-        if let Some(mut data) = self.get_data() {
+    /// Sets the trading level of this villager.
+    /// Returns false for levels outside 1–5.
+    pub fn set_level(&self, level: u8) -> bool {
+        self.get_data().is_some_and(|mut data| {
             data.level = level;
-            self.set_data(data);
-        }
+            self.set_data(data)
+        })
     }
 
     /// Gets the trading experience points of this villager.
@@ -367,11 +370,12 @@ impl Villager<'_> {
     }
 
     /// Sets the trading experience points of this villager.
-    pub fn set_experience(&self, experience: u32) {
-        if let Some(mut data) = self.get_data() {
+    /// Returns false for values above `i32::MAX`.
+    pub fn set_experience(&self, experience: u32) -> bool {
+        self.get_data().is_some_and(|mut data| {
             data.experience = experience;
-            self.set_data(data);
-        }
+            self.set_data(data)
+        })
     }
 }
 
@@ -478,23 +482,18 @@ impl Enderman<'_> {
     }
 
     /// Sets the carried block state ID for this enderman.
-    pub fn set_carried_block(&self, block_state: Option<u16>) {
-        if let Some(mut data) = self.get_data() {
+    /// Pass `None` to clear the block. Returns false for an invalid state ID.
+    pub fn set_carried_block(&self, block_state: Option<u16>) -> bool {
+        self.get_data().is_some_and(|mut data| {
             data.carried_block_state = block_state;
-            self.set_data(data);
-        }
+            self.set_data(data)
+        })
     }
 
     /// Returns whether this enderman is currently screaming (angry).
     #[must_use]
     pub fn is_screaming(&self) -> bool {
         self.get_data().is_some_and(|d| d.is_screaming)
-    }
-
-    /// Returns whether this enderman is staring at a player.
-    #[must_use]
-    pub fn is_staring(&self) -> bool {
-        self.get_data().is_some_and(|d| d.is_staring)
     }
 }
 
@@ -675,13 +674,11 @@ impl AgeableData {
     }
 
     const fn update_baby(&mut self, baby: bool) {
-        const BABY_START_AGE: i32 = -24_000;
-        let age = match (baby, self.age) {
-            (true, 0..) => BABY_START_AGE,
-            (false, ..0) => 0,
-            (_, age) => age,
-        };
-        self.update_age(age);
+        // A baby request with a nonnegative age lets the host choose the species' starting age.
+        self.is_baby = baby;
+        if !baby && self.age < 0 {
+            self.age = 0;
+        }
     }
 }
 
@@ -693,11 +690,12 @@ impl Ageable<'_> {
     }
 
     /// Sets whether this animal is a baby.
-    pub fn set_baby(&self, baby: bool) {
-        if let Some(mut data) = self.get_data() {
+    /// Returns false when requesting a baby form that this species lacks.
+    pub fn set_baby(&self, baby: bool) -> bool {
+        self.get_data().is_some_and(|mut data| {
             data.update_baby(baby);
-            self.set_data(data);
-        }
+            self.set_data(data)
+        })
     }
 
     /// Gets the age of this animal in ticks (negative for babies).
@@ -707,11 +705,12 @@ impl Ageable<'_> {
     }
 
     /// Sets the age of this animal in ticks.
-    pub fn set_age(&self, age: i32) {
-        if let Some(mut data) = self.get_data() {
+    /// Returns false if this species cannot have the requested age.
+    pub fn set_age(&self, age: i32) -> bool {
+        self.get_data().is_some_and(|mut data| {
             data.update_age(age);
-            self.set_data(data);
-        }
+            self.set_data(data)
+        })
     }
 }
 
@@ -744,7 +743,7 @@ mod tests {
     use super::AgeableData;
 
     #[test]
-    fn age_and_baby_flag_stay_in_sync() {
+    fn baby_request_preserves_existing_age_or_defers_to_species_start_age() {
         let mut data = AgeableData {
             is_baby: true,
             age: -100,
@@ -757,7 +756,7 @@ mod tests {
         assert_eq!((data.is_baby, data.age), (false, 0));
 
         data.update_baby(true);
-        assert_eq!((data.is_baby, data.age), (true, -24_000));
+        assert_eq!((data.is_baby, data.age), (true, 0));
         data.update_age(0);
         assert_eq!((data.is_baby, data.age), (false, 0));
         data.update_age(-5);

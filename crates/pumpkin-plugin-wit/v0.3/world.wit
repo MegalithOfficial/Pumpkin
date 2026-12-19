@@ -10,8 +10,6 @@ interface %world {
     use damage-types.{damage-type};
     use status-effect.{status-effect-instance, status-effect-type};
 
-    use uuid.{uuid};
-
     /// Equipment slots available on living entities (mobs, armor stands, players).
     enum equipment-slot {
         main-hand,
@@ -36,21 +34,6 @@ interface %world {
         ignore,
         /// The block can only be pushed, not pulled.
         push-only
-    }
-
-    /// Predefined AI goals that can be added to mob entities.
-    variant builtin-ai-goal {
-        swim,
-        wander-around(f32),
-        melee-attack(f32),
-        look-at-player(f32),
-        look-around,
-        escape-danger(f32),
-        avoid-entity(f32),
-        blaze-attack,
-        creeper-ignite,
-        eat-grass,
-        zombie-attack(f32),
     }
 
     /// Node and terrain classification types evaluated during mob pathfinding.
@@ -120,106 +103,6 @@ interface %world {
         shepherd,
         toolsmith,
         weaponsmith,
-    }
-
-    /// Specialized data for sheep entities.
-    record sheep-data {
-        color: dye-color,
-        is-sheared: bool,
-    }
-
-    /// Specialized data for wolf entities.
-    record wolf-data {
-        is-tamed: bool,
-        owner: option<uuid>,
-        is-sitting: bool,
-        collar-color: dye-color,
-        is-angry: bool,
-        is-begging: bool,
-    }
-
-    /// Specialized data for cat entities.
-    record cat-data {
-        is-tamed: bool,
-        owner: option<uuid>,
-        is-sitting: bool,
-        collar-color: dye-color,
-    }
-
-    /// Specialized data for villager entities.
-    record villager-data {
-        profession: villager-profession,
-        level: u8,
-        experience: u32,
-    }
-
-    /// Specialized data for creeper entities.
-    record creeper-data {
-        is-powered: bool,
-        fuse: s32,
-        is-ignited: bool,
-        explosion-radius: u8,
-    }
-
-    /// Specialized data for slime and magma cube entities.
-    record slime-data {
-        size: s32,
-    }
-
-    /// Specialized data for enderman entities.
-    record enderman-data {
-        carried-block-state: option<u16>,
-        is-screaming: bool,
-        is-staring: bool,
-    }
-
-    /// Specialized data for iron golem entities.
-    record iron-golem-data {
-        is-player-created: bool,
-    }
-
-    /// Specialized data for fox entities.
-    record fox-data {
-        is-sitting: bool,
-        is-sleeping: bool,
-        is-crouching: bool,
-    }
-
-    /// Specialized data for ageable animal mobs.
-    record ageable-data {
-        is-baby: bool,
-        age: s32,
-        in-love-ticks: s32,
-    }
-
-    /// Specialized data for zombie entities.
-    record zombie-data {
-        is-baby: bool,
-        can-break-doors: bool,
-    }
-
-    /// Specialized data for shulker entities.
-    record shulker-data {
-        attached-face: block-direction,
-        peek-amount: u8,
-        color: option<dye-color>,
-    }
-
-    /// Tagged variant holding specialized data for specific mob types.
-    variant mob-data {
-        sheep(sheep-data),
-        wolf(wolf-data),
-        cat(cat-data),
-        villager(villager-data),
-        creeper(creeper-data),
-        slime(slime-data),
-        enderman(enderman-data),
-        iron-golem(iron-golem-data),
-        fox(fox-data),
-        ageable(ageable-data),
-        zombie(zombie-data),
-        shulker(shulker-data),
-        generic,
     }
 
     /// Defines how an explosion interacts with blocks in the world.
@@ -407,15 +290,7 @@ interface %world {
 
     /// Represents an AI-driven mob entity with goals, targeting, and pathfinding navigation (e.g. zombies, villagers).
     resource mob {
-        add-ai-goal: func(priority: u8, goal: builtin-ai-goal);
         add-custom-ai-goal: func(priority: u8, goal-id: u32);
-
-        /// Returns the specialized mob-specific data for this mob.
-        get-mob-data: func() -> mob-data;
-
-        /// Sets the specialized mob-specific data for this mob.
-        /// Returns false if the provided data variant is incompatible with this mob.
-        set-mob-data: func(data: mob-data) -> bool;
     }
 
     /// Detailed result of a block ray-trace operation.

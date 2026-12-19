@@ -245,15 +245,6 @@ fn value_conversion(
                 )
             },
         ),
-        Conversion::Option(inner)
-            if **inner == Conversion::Enum
-                && field.ty == Wit::option(Wit::named("block-direction")) =>
-        {
-            (
-                quote!(#value.map(crate::mob::to_wit_block_direction)),
-                quote!(#input.map(crate::mob::from_wit_block_direction)),
-            )
-        }
         Conversion::Option(inner) if **inner == Conversion::Enum => (
             quote!(#value.map(Into::into)),
             quote!(#input.map(Into::into)),

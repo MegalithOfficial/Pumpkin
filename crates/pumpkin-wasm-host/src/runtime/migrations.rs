@@ -170,6 +170,54 @@ use crate::pumpkin::plugin::world::Mob;
 use pumpkin_plugin_host::{entity_state, mob_control};
 
 #[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn mob_add_ai_goal(
+    state: &PluginHostState,
+    mob: Resource<Mob>,
+    priority: u8,
+    goal: super::v0_2_world::BuiltinAiGoal,
+) -> wasmtime::Result<()> {
+    use super::v0_2_world::BuiltinAiGoal as Legacy;
+    use mob_control::BuiltinAiGoal;
+
+    let entity = state.get(&mob)?;
+    let Some(owner) = entity.get_mob() else {
+        return Ok(());
+    };
+    let goal = match goal {
+        Legacy::Swim => BuiltinAiGoal::Swim,
+        Legacy::WanderAround(speed) => BuiltinAiGoal::WanderAround(speed),
+        Legacy::MeleeAttack(speed) => BuiltinAiGoal::MeleeAttack(speed),
+        Legacy::LookAround => BuiltinAiGoal::LookAround,
+        Legacy::EscapeDanger(speed) => BuiltinAiGoal::EscapeDanger(speed),
+        Legacy::LookAtPlayer(range) => {
+            use pumpkin_core::entity::{
+                ai::goal::look_at_entity::LookAtEntityGoal, mob::zombie::zombie::ZombieEntity,
+            };
+            use pumpkin_data::entity::EntityType;
+            use std::sync::Weak;
+
+            // 0.2 registered this goal with an empty owner. It still ticks in the selector.
+            owner.get_mob_entity().goals_selector.add_goal(
+                priority,
+                LookAtEntityGoal::with_default(
+                    Weak::<ZombieEntity>::new(),
+                    &EntityType::PLAYER,
+                    range,
+                ),
+            );
+            return Ok(());
+        }
+        // These cases were accepted but never registered a goal in 0.2.
+        Legacy::AvoidEntity(_)
+        | Legacy::BlazeAttack
+        | Legacy::CreeperIgnite
+        | Legacy::EatGrass
+        | Legacy::ZombieAttack(_) => return Ok(()),
+    };
+    mob_control::add_ai_goal(entity, priority, goal).map_err(wasmtime::Error::msg)
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
 pub(super) fn mob_target(
     state: &mut PluginHostState,
     mob: Resource<Mob>,
@@ -2714,6 +2762,185 @@ pub(super) fn bedrock_set_ability(
     // 0.2 sent the update even for unsupported flags.
     player.send_abilities_update();
     Ok(())
+}
+
+use super::v0_2_world as old_mob;
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn mob_data(
+    state: &PluginHostState,
+    mob: Resource<Mob>,
+) -> wasmtime::Result<old_mob::MobData> {
+    use mob_control::MobData;
+    let entity = state.get(&mob)?;
+    Ok(match mob_control::data(entity) {
+        MobData::Sheep(value) => old_mob::MobData::Sheep(old_mob::SheepData {
+            color: value.color.into(),
+            is_sheared: value.is_sheared,
+        }),
+        MobData::Wolf(value) => old_mob::MobData::Wolf(old_mob::WolfData {
+            is_tamed: value.is_tamed,
+            owner: value.owner.map(Into::into),
+            is_sitting: value.is_sitting,
+            collar_color: value.collar_color.into(),
+            is_angry: false,
+            is_begging: false,
+        }),
+        MobData::Cat(value) => old_mob::MobData::Cat(old_mob::CatData {
+            is_tamed: value.is_tamed,
+            owner: value.owner.map(Into::into),
+            is_sitting: value.is_sitting,
+            collar_color: value.collar_color.into(),
+        }),
+        MobData::Villager(value) => old_mob::MobData::Villager(old_mob::VillagerData {
+            profession: value.profession.into(),
+            level: value.level,
+            experience: value.experience,
+        }),
+        MobData::Creeper(value) => old_mob::MobData::Creeper(old_mob::CreeperData {
+            is_powered: value.is_powered,
+            fuse: value.fuse,
+            is_ignited: value.is_ignited,
+            explosion_radius: value.explosion_radius,
+        }),
+        MobData::Slime(value) => old_mob::MobData::Slime(old_mob::SlimeData { size: value.size }),
+        MobData::Enderman(value) => old_mob::MobData::Enderman(old_mob::EndermanData {
+            carried_block_state: value.carried_block_state,
+            is_screaming: value.is_screaming,
+            is_staring: value.is_screaming,
+        }),
+        MobData::IronGolem(value) => old_mob::MobData::IronGolem(old_mob::IronGolemData {
+            is_player_created: value.is_player_created,
+        }),
+        MobData::Fox(value) => old_mob::MobData::Fox(old_mob::FoxData {
+            is_sitting: value.is_sitting,
+            is_sleeping: value.is_sleeping,
+            is_crouching: value.is_crouching,
+        }),
+        MobData::Ageable(value) => old_mob::MobData::Ageable(old_mob::AgeableData {
+            is_baby: value.age < 0,
+            age: value.age,
+            in_love_ticks: 0,
+        }),
+        MobData::Zombie(value) => old_mob::MobData::Zombie(old_mob::ZombieData {
+            is_baby: value.is_baby,
+            can_break_doors: value.can_break_doors,
+        }),
+        MobData::Shulker(value) => old_mob::MobData::Shulker(old_mob::ShulkerData {
+            attached_face: value.attached_face.into(),
+            peek_amount: value.peek_amount,
+            color: value.color.map(Into::into),
+        }),
+        MobData::Generic => {
+            entity
+                .get_living_entity()
+                .map_or(old_mob::MobData::Generic, |living| {
+                    let age = living.entity.age.load(std::sync::atomic::Ordering::Relaxed);
+                    old_mob::MobData::Ageable(old_mob::AgeableData {
+                        age,
+                        is_baby: age < 0,
+                        in_love_ticks: 0,
+                    })
+                })
+        }
+    })
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn mob_set_data(
+    state: &PluginHostState,
+    mob: Resource<Mob>,
+    data: old_mob::MobData,
+) -> wasmtime::Result<bool> {
+    use old_mob::MobData;
+    let entity = state.get(&mob)?;
+    let current = match data {
+        MobData::Sheep(value) => mob_control::MobData::Sheep(mob_control::SheepData {
+            color: value.color.into(),
+            is_sheared: value.is_sheared,
+        }),
+        MobData::Wolf(value) => mob_control::MobData::Wolf(mob_control::WolfData {
+            is_tamed: value.is_tamed,
+            owner: value.owner.map(Into::into),
+            is_sitting: value.is_sitting,
+            collar_color: value.collar_color.into(),
+            is_angry: value.is_angry,
+        }),
+        MobData::Cat(value) => mob_control::MobData::Cat(mob_control::CatData {
+            is_tamed: value.is_tamed,
+            owner: value.owner.map(Into::into),
+            is_sitting: value.is_sitting,
+            collar_color: value.collar_color.into(),
+        }),
+        MobData::Villager(value) => {
+            // Released writes changed the raw trades metadata without refreshing client state or offers.
+            let Some(villager) = entity
+                .cast_any()
+                .downcast_ref::<pumpkin_core::entity::passive::villager::VillagerEntity>(
+            ) else {
+                return Ok(false);
+            };
+            let mut data = villager.villager_data.lock_ignore_poison();
+            let profession: mob_control::VillagerProfession = value.profession.into();
+            data.profession = (profession as i32).into();
+            data.level = i32::from(value.level).into();
+            drop(data);
+            villager.xp.store(
+                value.experience.cast_signed(),
+                std::sync::atomic::Ordering::Relaxed,
+            );
+            return Ok(true);
+        }
+        MobData::Creeper(value) => mob_control::MobData::Creeper(mob_control::CreeperData {
+            is_powered: value.is_powered,
+            fuse: value.fuse,
+            is_ignited: value.is_ignited,
+            explosion_radius: value.explosion_radius,
+        }),
+        MobData::Slime(value) => {
+            mob_control::MobData::Slime(mob_control::SlimeData { size: value.size })
+        }
+        MobData::Enderman(value) => mob_control::MobData::Enderman(mob_control::EndermanData {
+            carried_block_state: value
+                .carried_block_state
+                .filter(|id| pumpkin_data::BlockStateId::new(*id).is_some()),
+            is_screaming: value.is_screaming || value.is_staring,
+        }),
+        MobData::IronGolem(value) => mob_control::MobData::IronGolem(mob_control::IronGolemData {
+            is_player_created: value.is_player_created,
+        }),
+        MobData::Fox(value) => mob_control::MobData::Fox(mob_control::FoxData {
+            is_sitting: value.is_sitting,
+            is_sleeping: value.is_sleeping,
+            is_crouching: value.is_crouching,
+        }),
+        MobData::Ageable(value) => {
+            let Some(living) = entity.get_living_entity() else {
+                return Ok(false);
+            };
+            let age = if value.is_baby && value.age >= 0 {
+                pumpkin_core::entity::ageable::BABY_START_AGE
+            } else {
+                value.age
+            };
+            living
+                .entity
+                .age
+                .store(age, std::sync::atomic::Ordering::Relaxed);
+            return Ok(true);
+        }
+        MobData::Zombie(value) => mob_control::MobData::Zombie(mob_control::ZombieData {
+            is_baby: value.is_baby,
+            can_break_doors: value.can_break_doors,
+        }),
+        MobData::Shulker(value) => mob_control::MobData::Shulker(mob_control::ShulkerData {
+            attached_face: value.attached_face.into(),
+            peek_amount: value.peek_amount,
+            color: value.color.map(Into::into),
+        }),
+        MobData::Generic => return Ok(true),
+    };
+    Ok(mob_control::set_data(entity, current))
 }
 
 #[cfg(test)]

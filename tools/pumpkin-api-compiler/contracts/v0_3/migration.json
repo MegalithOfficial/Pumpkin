@@ -239,7 +239,10 @@
       "pumpkin:plugin/player/[method]player.ban": "player_ban",
       "pumpkin:plugin/player/[method]player.ban-ip": "player_ban_ip",
       "pumpkin:plugin/player/[method]player.launch-projectile": "player_launch_projectile",
-      "pumpkin:plugin/player/[method]player.send-bossbar-raw": "player_send_bossbar_raw"
+      "pumpkin:plugin/player/[method]player.send-bossbar-raw": "player_send_bossbar_raw",
+      "pumpkin:plugin/world/[method]mob.add-ai-goal": "mob_add_ai_goal",
+      "pumpkin:plugin/world/[method]mob.get-mob-data": "mob_data",
+      "pumpkin:plugin/world/[method]mob.set-mob-data": "mob_set_data"
     },
     "renames": {
       "pumpkin:plugin/world/[method]chunk-buffer.get-x": "pumpkin:plugin/world/[method]chunk-buffer.x",

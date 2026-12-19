@@ -1385,3 +1385,51 @@ async fn open_gui_shares_slots_but_snapshots_permissions() -> wasmtime::Result<(
     assert!(!players::has_open_inventory(player));
     Ok(())
 }
+
+#[tokio::test]
+async fn rejected_mob_data_preserves_enderman_state() -> wasmtime::Result<()> {
+    use pumpkin_core::entity::{Entity, mob::enderman::EndermanEntity};
+    use pumpkin_data::{Block, BlockStateId, dimension::Dimension, entity::EntityType};
+    use pumpkin_util::math::vector3::Vector3;
+    use pumpkin_wasm_host::pumpkin::plugin::{
+        mob_control::{EndermanData, Host, MobData, SlimeData},
+        world::{HostMob, Mob},
+    };
+
+    let (_dir, server) = test_server().await?;
+    let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
+    let enderman = EndermanEntity::new(Entity::new(
+        world,
+        Vector3::new(0., 64., 0.),
+        &EntityType::ENDERMAN,
+    ));
+    let mut state = PluginHostState::new();
+    let mob = state.add::<Mob>(enderman)?;
+    let borrow = || Resource::new_borrow(mob.rep());
+    let carrying = |id, is_screaming| {
+        MobData::Enderman(EndermanData {
+            carried_block_state: Some(id),
+            is_screaming,
+        })
+    };
+    let stone = Block::STONE.default_state.id.as_u16();
+    assert!(Host::set_data(&mut state, borrow(), carrying(stone, true))?);
+    assert!(!Host::set_data(
+        &mut state,
+        borrow(),
+        carrying(BlockStateId::COUNT, false)
+    )?);
+    assert!(!Host::set_data(
+        &mut state,
+        borrow(),
+        MobData::Slime(SlimeData { size: 2 })
+    )?);
+    let MobData::Enderman(data) = Host::data(&mut state, borrow())? else {
+        wasmtime::bail!("expected enderman data after rejected updates");
+    };
+    assert_eq!(data.carried_block_state, Some(stone));
+    assert!(data.is_screaming);
+    HostMob::drop(&mut state, mob)?;
+    assert!(state.resource_table.is_empty());
+    Ok(())
+}
