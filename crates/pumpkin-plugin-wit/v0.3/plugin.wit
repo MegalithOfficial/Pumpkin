@@ -38,6 +38,7 @@ world plugin {
     /// Provides advancement definitions and progress types.
     import advancement;
     import bans;
+    import bedrock-clients;
     import biome-registry;
     import blocks;
     import boss-bar;
@@ -53,6 +54,7 @@ world plugin {
     import inventory;
     import ipc;
     import item-stack;
+    import java-clients;
     import living;
     import logging;
     import messages;

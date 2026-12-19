@@ -1,4 +1,5 @@
 //! Semantic conversions for legacy guest operations.
+use super::v0_2_player::{BanIpOptions, BanPlayerOptions, BedrockAbility};
 use crate::{
     AccessorExt, LockIgnorePoison, RequireServer,
     pumpkin::plugin::{
@@ -10,7 +11,7 @@ use crate::{
         common::{BlockPos, Position},
         gui::{Gui, HostGui},
         item_stack::ItemStack,
-        player::{BanIpOptions, BanPlayerOptions, Player},
+        player::{BedrockPlayer, Player},
         screens::Screen,
         server::Dimension,
         sounds::{Sound, SoundCategory},
@@ -26,6 +27,7 @@ use crate::{
     run_blocking,
     state::PluginHostState,
 };
+use pumpkin_plugin_host::bans::{BanTarget, ConnectedBan};
 use pumpkin_plugin_host::{entity_movement, entity_queries, world_spawns};
 use wasmtime::component::{Accessor, HasSelf, Resource};
 
@@ -455,6 +457,31 @@ pub(super) fn entity_is_mob(
     Ok(state.get(&entity)?.get_mob().is_some())
 }
 
+// Both 0.2 operations transferred ownership of the argument before checking the player.
+pub(super) async fn player_open_gui(
+    accessor: Store<'_>,
+    player: Resource<Player>,
+    gui: Resource<Gui>,
+) -> wasmtime::Result<()> {
+    let gui = pumpkin_plugin_host::gui::Gui(accessor.take_res(gui)?);
+    let player = accessor.get_res(&player)?;
+    run_blocking(accessor, move || gui.open(&player)).await
+}
+
+pub(super) async fn player_send_equipment_change(
+    accessor: Store<'_>,
+    player: Resource<Player>,
+    entity_id: u32,
+    slot: EquipmentSlot,
+    item: Option<Resource<ItemStack>>,
+) -> wasmtime::Result<()> {
+    let item = item.map(|stack| accessor.take_res(stack)).transpose()?;
+    let player = accessor.get_res(&player)?;
+    player_effects::show_equipment(&player, entity_id.cast_signed(), slot.into(), item.as_ref())
+        .await;
+    Ok(())
+}
+
 // The original constructor named the screen parameter `type`.
 pub(super) fn create_gui(
     state: &mut PluginHostState,
@@ -690,6 +717,81 @@ pub(super) fn unsupported_command_requirement(
     Err(wasmtime::Error::msg(
         "require_with_handler_id not implemented",
     ))
+}
+
+// This released stub never spawned a projectile.
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_launch_projectile(
+    state: &PluginHostState,
+    player: Resource<Player>,
+    _kind: super::v0_2_player::ProjectileType,
+) -> wasmtime::Result<Option<Resource<Entity>>> {
+    state.get(&player)?;
+    Ok(None)
+}
+
+// The released raw packet API addressed arbitrary UUIDs. Current callers use owned boss bars.
+#[expect(
+    clippy::too_many_arguments,
+    clippy::needless_pass_by_value,
+    reason = "Released boss bar method signature"
+)]
+pub(super) fn player_send_bossbar_raw(
+    state: &mut PluginHostState,
+    player: Resource<Player>,
+    id: Uuid,
+    action: u8,
+    title: Option<Resource<TextComponent>>,
+    health: f32,
+    color: u8,
+    division: u8,
+    flags: u8,
+) -> wasmtime::Result<()> {
+    use pumpkin_core::world::bossbar::{Bossbar, BossbarColor, BossbarDivisions, BossbarFlags};
+    let title_comp = title.map(|t| state.take(t)).transpose()?;
+    let player = state.get(&player)?;
+    let bossbar_uuid = <Uuid as crate::uuid::UuidExt>::from_wit(&id);
+    let color = match color {
+        0 => BossbarColor::Pink,
+        1 => BossbarColor::Blue,
+        2 => BossbarColor::Red,
+        3 => BossbarColor::Green,
+        4 => BossbarColor::Yellow,
+        5 => BossbarColor::Purple,
+        _ => BossbarColor::White,
+    };
+    let division = match division {
+        1 => BossbarDivisions::Notches6,
+        2 => BossbarDivisions::Notches10,
+        3 => BossbarDivisions::Notches12,
+        4 => BossbarDivisions::Notches20,
+        _ => BossbarDivisions::NoDivision,
+    };
+    let flags = BossbarFlags::from_bits_truncate(flags);
+    match action {
+        0 => {
+            let bar = Bossbar {
+                uuid: bossbar_uuid,
+                title: title_comp.unwrap_or_else(|| pumpkin_util::text::TextComponent::text("")),
+                health: health.clamp(0.0, 1.0),
+                color,
+                division,
+                flags,
+            };
+            player.send_bossbar(&bar);
+        }
+        1 => player.remove_bossbar(bossbar_uuid),
+        2 => player.update_bossbar_health(&bossbar_uuid, health.clamp(0.0, 1.0)),
+        3 => {
+            if let Some(title) = title_comp {
+                player.update_bossbar_title(&bossbar_uuid, title);
+            }
+        }
+        4 => player.update_bossbar_style(&bossbar_uuid, color, division),
+        5 => player.update_bossbar_flags(&bossbar_uuid, flags),
+        _ => {}
+    }
+    Ok(())
 }
 
 // Released calls transferred the player. Current calls only borrow it.
@@ -1304,6 +1406,48 @@ pub(super) async fn create_world_with_seed(
     .map_err(wasmtime::Error::msg)
 }
 
+pub(super) async fn player_ban(
+    accessor: Store<'_>,
+    player: Resource<Player>,
+    options: BanPlayerOptions,
+) -> wasmtime::Result<()> {
+    ban_connected(accessor, player, BanTarget::Profile, options).await
+}
+
+pub(super) async fn player_ban_ip(
+    accessor: Store<'_>,
+    player: Resource<Player>,
+    options: BanIpOptions,
+) -> wasmtime::Result<()> {
+    ban_connected(accessor, player, BanTarget::Ip, options.into()).await
+}
+
+async fn ban_connected(
+    accessor: Store<'_>,
+    player: Resource<Player>,
+    target: BanTarget,
+    options: BanPlayerOptions,
+) -> wasmtime::Result<()> {
+    let (player, server, reason) = accessor.with(|mut host| -> wasmtime::Result<_> {
+        let state = host.get();
+        let reason = options.reason.map(|t| state.take(t)).transpose()?;
+        Ok((
+            state.get(&player)?.clone(),
+            state.require_server().cloned()?,
+            reason,
+        ))
+    })?;
+    let ban = ConnectedBan {
+        reason,
+        source: options.source,
+        expires: legacy_deadline(options.expires_at_utc.as_deref(), options.duration_seconds)
+            .map_err(wasmtime::Error::msg)?,
+        kick: options.kick_if_online,
+        log_to_console: options.log_to_console,
+    };
+    run_blocking(accessor, move || ban.apply(&server, &player, target)).await
+}
+
 pub(super) async fn ban_player(
     accessor: &Accessor<PluginHostState, HasSelf<PluginHostState>>,
     name: String,
@@ -1328,14 +1472,19 @@ pub(super) async fn ban_ip(
 }
 
 // Legacy durations start before the call queues for blocking execution.
-fn legacy_expiry(
-    absolute: Option<String>,
+// Only the released API treated unrecognized timestamps as permanent bans.
+fn legacy_deadline(
+    absolute: Option<&str>,
     seconds: Option<u64>,
-) -> wasmtime::Result<Option<String>> {
-    if seconds.is_none() {
-        return Ok(absolute);
+) -> pumpkin_plugin_host::HostResult<Option<time::OffsetDateTime>> {
+    match pumpkin_plugin_host::bans::parse_ban_expiry(absolute, seconds) {
+        Err(_) if seconds.is_none() => Ok(None),
+        result => result,
     }
-    Ok(pumpkin_plugin_host::bans::parse_ban_expiry(None, seconds)
+}
+
+fn legacy_expiry(absolute: Option<&str>, seconds: Option<u64>) -> wasmtime::Result<Option<String>> {
+    Ok(legacy_deadline(absolute, seconds)
         .map_err(wasmtime::Error::msg)?
         .map(|time| time.format(&time::format_description::well_known::Rfc3339))
         .transpose()?)
@@ -1352,7 +1501,7 @@ fn ban_player_options(
             .transpose()?
             .map(pumpkin_util::text::TextComponent::to_pretty_console),
         source: options.source,
-        expires_at_utc: legacy_expiry(options.expires_at_utc, options.duration_seconds)?,
+        expires_at_utc: legacy_expiry(options.expires_at_utc.as_deref(), options.duration_seconds)?,
         duration_seconds: None,
         kick: options.kick_if_online,
         log_to_console: options.log_to_console,
@@ -1363,17 +1512,20 @@ fn ban_ip_options(
     state: &mut PluginHostState,
     options: BanIpOptions,
 ) -> wasmtime::Result<BanOptions> {
-    ban_player_options(
-        state,
-        BanPlayerOptions {
+    ban_player_options(state, options.into())
+}
+
+impl From<BanIpOptions> for BanPlayerOptions {
+    fn from(options: BanIpOptions) -> Self {
+        Self {
             reason: options.reason,
             source: options.source,
             expires_at_utc: options.expires_at_utc,
             duration_seconds: options.duration_seconds,
             kick_if_online: options.kick_matching_players,
             log_to_console: options.log_to_console,
-        },
-    )
+        }
+    }
 }
 
 // The released methods transfer ownership of the world even for a query.
@@ -2476,6 +2628,94 @@ pub(super) fn player_set_absorption(
         .map_err(wasmtime::Error::msg)
 }
 
+// 0.2 always returned true after dispatch, even if parsing failed.
+pub(super) async fn player_perform_command(
+    accessor: Store<'_>,
+    player: Resource<Player>,
+    command: String,
+) -> wasmtime::Result<bool> {
+    <HasSelf<PluginHostState> as crate::pumpkin::plugin::players::HostWithStore<PluginHostState>>::execute_command(accessor, player, command).await?;
+    Ok(true)
+}
+
+#[expect(
+    clippy::unused_async,
+    reason = "The released guest operation is asynchronous"
+)]
+pub(super) async fn player_delete_message_by_signature(
+    accessor: Store<'_>,
+    player: Resource<Player>,
+    signature: Vec<u8>,
+) -> wasmtime::Result<()> {
+    let player = accessor.get_res(&player)?;
+    if player.client.java().is_some() {
+        pumpkin_plugin_host::java_clients::delete_message(&player, &signature)
+            .map_err(wasmtime::Error::msg)?;
+    }
+    Ok(())
+}
+
+#[expect(
+    clippy::unused_async,
+    reason = "The released guest operation is asynchronous"
+)]
+pub(super) async fn player_delete_message_by_id(
+    accessor: Store<'_>,
+    player: Resource<Player>,
+    id: i32,
+) -> wasmtime::Result<()> {
+    let player = accessor.get_res(&player)?;
+    if player.client.java().is_some() {
+        pumpkin_plugin_host::java_clients::delete_cached_message(&player, id)
+            .map_err(wasmtime::Error::msg)?;
+    }
+    Ok(())
+}
+
+// The original Bedrock API exposed only these shared flags. Build and mine were aliases.
+const fn ability_flag(
+    abilities: &mut players::PlayerAbilities,
+    ability: BedrockAbility,
+) -> Option<&mut bool> {
+    match ability {
+        BedrockAbility::Build | BedrockAbility::Mine => Some(&mut abilities.allow_modify_world),
+        BedrockAbility::Invulnerable => Some(&mut abilities.invulnerable),
+        BedrockAbility::Flying => Some(&mut abilities.flying),
+        BedrockAbility::MayFly => Some(&mut abilities.allow_flying),
+        BedrockAbility::Instabuild => Some(&mut abilities.creative),
+        _ => None,
+    }
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn bedrock_get_ability(
+    state: &PluginHostState,
+    player: Resource<BedrockPlayer>,
+    ability: BedrockAbility,
+) -> wasmtime::Result<bool> {
+    let mut abilities = players::abilities(state.get(&player)?);
+    Ok(ability_flag(&mut abilities, ability).is_some_and(|flag| *flag))
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn bedrock_set_ability(
+    state: &PluginHostState,
+    player: Resource<BedrockPlayer>,
+    ability: BedrockAbility,
+    value: bool,
+) -> wasmtime::Result<()> {
+    let player = state.get(&player)?;
+    {
+        let mut abilities = player.abilities.lock_ignore_poison();
+        if let Some(flag) = ability_flag(&mut abilities, ability) {
+            *flag = value;
+        }
+    }
+    // 0.2 sent the update even for unsupported flags.
+    player.send_abilities_update();
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2486,6 +2726,13 @@ mod tests {
         let missing = Resource::new_own(u32::MAX);
         assert!(set_tab_list(&mut state, missing, second).is_err());
         assert!(state.resource_table.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn unrecognized_legacy_deadlines_remain_permanent() -> wasmtime::Result<()> {
+        assert_eq!(legacy_expiry(Some("invalid"), None)?, None);
+        assert_eq!(legacy_deadline(Some("invalid"), None), Ok(None));
         Ok(())
     }
 

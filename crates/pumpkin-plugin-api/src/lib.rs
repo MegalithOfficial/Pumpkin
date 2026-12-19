@@ -82,16 +82,16 @@ pub mod command {
 }
 
 pub use wit::pumpkin::plugin::{
-    advancement as advancement_wit, bans, bedrock_packets, biome_registry, block_entity, blocks,
-    boss_bar, chunks, command as command_wit, common,
+    advancement as advancement_wit, bans, bedrock_clients, bedrock_packets, biome_registry,
+    block_entity, blocks, boss_bar, chunks, command as command_wit, common,
     context::{self, MarketplaceMetadata},
     damage_types as damage_types_wit, data_components, datapack as datapack_wit,
     display as display_wit, enchantments as enchantments_wit, entity, entity_movement,
     entity_queries, entity_state, entity_statuses as entity_statuses_wit,
     entity_types::EntityType,
     event as events_wit, game_events as game_events_wit, gui, i18n, inventory as inventory_wit,
-    ipc, item_stack, java_dialogs, java_packets, living, messages, mob_control, operators,
-    particles, permission, player, player_effects, players, potions as potions_wit,
+    ipc, item_stack, java_clients, java_dialogs, java_packets, living, messages, mob_control,
+    operators, particles, permission, player, player_effects, players, potions as potions_wit,
     recipe as recipe_wit, scoreboard, screens as screens_wit, server, server_control,
     server_status, statistics as statistics_wit, tags, terrain, uuid, weather, whitelist, world,
     world_block_entities, world_blocks, world_effects, world_generation, world_queries,

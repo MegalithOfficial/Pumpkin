@@ -1,15 +1,8 @@
-use super::{AccessorExt, in_active_context, run_blocking};
-use crate::LockIgnorePoison;
-use crate::RequireServer;
+use super::{AccessorExt, in_active_context};
 
-use crate::forms::FormsHostStateExt;
-use pumpkin_protocol::bedrock::client::PackIdVersion;
-use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use pumpkin_protocol::bedrock::client::{CResourcePacksInfo, PackIdVersion, PackInfoData};
 use wasmtime::component::{Accessor, HasSelf, Resource};
 
-use crate::pumpkin::plugin::forms::Form;
-use crate::pumpkin::plugin::java_dialogs::Dialog;
 use crate::state::PluginHostState;
 use crate::{
     pumpkin::{
@@ -21,40 +14,55 @@ use crate::{
     },
     uuid::UuidExt,
 };
-use pumpkin_core::plugin::api::gui::PluginScreenHandler;
-use pumpkin_core::{entity::EntityBase, net::DisconnectReason};
-use pumpkin_protocol::Property;
-use pumpkin_protocol::bedrock::client::modal_form_request::CModalFormRequest;
-use pumpkin_protocol::java::client::dialog::DialogNBT;
-use pumpkin_util::translation::Locale;
-use std::str::FromStr;
+use pumpkin_core::net::DisconnectReason;
 
-use pumpkin_protocol::bedrock::client::set_actor_data::{
-    CSetActorData, MetadataValue, PropertySyncData, SyncedActorDataList, entity_data_key,
-};
-use pumpkin_protocol::codec::var_ulong::VarULong;
 use pumpkin_util::version::{BedrockMinecraftVersion, JavaMinecraftVersion};
 
-const fn from_wit_client_game_event(
-    event: pumpkin::plugin::player::ClientGameEvent,
-) -> pumpkin_protocol::java::client::play::GameEvent {
-    use pumpkin::plugin::player::ClientGameEvent as W;
-    use pumpkin_protocol::java::client::play::GameEvent as G;
-    match event {
-        W::NoRespawnBlockAvailable => G::NoRespawnBlockAvailable,
-        W::BeginRaining => G::BeginRaining,
-        W::EndRaining => G::EndRaining,
-        W::ChangeGameMode => G::ChangeGameMode,
-        W::WinGame => G::WinGame,
-        W::DemoEvent => G::DemoEvent,
-        W::ArrowHitPlayer => G::ArrowHitPlayer,
-        W::RainLevelChange => G::RainLevelChange,
-        W::ThunderLevelChange => G::ThunderLevelChange,
-        W::PlayPufferfishStringSound => G::PlayPufferfishStringSound,
-        W::PlayElderGuardianMobAppearance => G::PlayElderGuardianMobAppearance,
-        W::EnabledRespawnScreen => G::EnabledRespawnScreen,
-        W::LimitedCrafting => G::LimitedCrafting,
-        W::StartWaitingChunks => G::StartWaitingChunks,
+impl pumpkin::plugin::player::JavaKickOptions {
+    pub(crate) fn into_host(
+        self,
+        state: &mut PluginHostState,
+    ) -> wasmtime::Result<pumpkin_plugin_host::java_clients::JavaKickOptions> {
+        Ok(pumpkin_plugin_host::java_clients::KickOptions {
+            reason: state.take(self.reason)?,
+            log_to_console: self.log_to_console,
+            send_packet: self.teardown_policy
+                != pumpkin::plugin::player::SocketTeardownPolicy::DropConnection,
+        })
+    }
+}
+
+impl From<pumpkin::plugin::player::BedrockKickOptions>
+    for pumpkin_plugin_host::bedrock_clients::KickOptions
+{
+    fn from(options: pumpkin::plugin::player::BedrockKickOptions) -> Self {
+        Self {
+            reason: from_wasm_bedrock_disconnect_reason(options.reason),
+            message: options.message,
+            skip_message: options.skip_message,
+            filtered_message: options.filtered_message,
+            log_to_console: options.log_to_console,
+            send_packet: options.teardown_policy
+                != pumpkin::plugin::player::SocketTeardownPolicy::DropConnection,
+        }
+    }
+}
+
+impl pumpkin::plugin::player::JavaResourcePack {
+    pub(crate) fn into_host(
+        self,
+        state: &mut PluginHostState,
+    ) -> wasmtime::Result<pumpkin_plugin_host::java_clients::JavaResourcePack> {
+        Ok(pumpkin_plugin_host::java_clients::ResourcePack {
+            id: Uuid::from_wit(&self.id),
+            url: self.url,
+            hash: self.hash,
+            forced: self.forced,
+            prompt_message: self
+                .prompt_message
+                .map(|text| state.take(text))
+                .transpose()?,
+        })
     }
 }
 
@@ -112,6 +120,12 @@ impl pumpkin::plugin::player::ServerLink {
             }
         };
         Ok((label, self.url))
+    }
+}
+
+impl From<JavaMinecraftVersion> for pumpkin::plugin::player::JavaMinecraftVersion {
+    fn from(value: JavaMinecraftVersion) -> Self {
+        to_wasm_java_version(value)
     }
 }
 
@@ -237,6 +251,45 @@ pub(crate) const fn from_wasm_java_version(
     }
 }
 
+impl From<pumpkin::plugin::player::BedrockResourcePacksInfo> for CResourcePacksInfo {
+    fn from(info: pumpkin::plugin::player::BedrockResourcePacksInfo) -> Self {
+        let template = info
+            .world_template_id
+            .map_or_else(uuid::Uuid::nil, |id| Uuid::from_wit(&id));
+        Self {
+            resource_pack_required: info.required,
+            has_addon_packs: info.has_addon_packs,
+            has_scripts: info.has_scripts,
+            force_disable_vibrant_visuals: info.is_vibrant_visuals_force_disabled,
+            world_template_id_and_version: PackIdVersion::new(
+                template,
+                info.world_template_version.unwrap_or_default(),
+            ),
+            resource_packs: info
+                .packs
+                .into_iter()
+                .map(|pack| PackInfoData {
+                    pack_id_version: PackIdVersion::new(Uuid::from_wit(&pack.id), pack.version),
+                    pack_size: pack.size,
+                    cdn_url: pack.download_url,
+                    content_key: pack.content_key.unwrap_or_default(),
+                    subpack_name: pack.sub_pack_name.unwrap_or_default(),
+                    content_identity: pack.content_id.unwrap_or_default(),
+                    has_scripts: pack.has_scripts,
+                    is_addon_pack: pack.addon_pack,
+                    is_ray_tracing_capable: pack.rtx_enabled,
+                })
+                .collect(),
+        }
+    }
+}
+
+impl From<BedrockMinecraftVersion> for pumpkin::plugin::player::BedrockMinecraftVersion {
+    fn from(value: BedrockMinecraftVersion) -> Self {
+        to_wasm_bedrock_version(value)
+    }
+}
+
 pub(crate) const fn to_wasm_bedrock_version(
     version: BedrockMinecraftVersion,
 ) -> pumpkin::plugin::player::BedrockMinecraftVersion {
@@ -253,6 +306,57 @@ pub(crate) const fn to_wasm_bedrock_version(
         }
         BedrockMinecraftVersion::Unknown => {
             pumpkin::plugin::player::BedrockMinecraftVersion::Unknown
+        }
+    }
+}
+
+impl From<pumpkin_plugin_host::java_clients::JavaPlayerSettings>
+    for pumpkin::plugin::player::JavaPlayerSettings
+{
+    fn from(config: pumpkin_plugin_host::java_clients::JavaPlayerSettings) -> Self {
+        Self {
+            locale: config.locale,
+            view_distance: config.view_distance.get(),
+            chat_mode: to_wasm_chat_mode(&config.chat_mode),
+            chat_colors: config.chat_colors,
+            skin_parts: config.skin_parts.into(),
+            main_hand: match config.main_hand {
+                pumpkin_util::Hand::Left => pumpkin::plugin::common::Hand::Left,
+                pumpkin_util::Hand::Right => pumpkin::plugin::common::Hand::Right,
+            },
+            text_filtering: config.text_filtering,
+            server_listing: config.server_listing,
+        }
+    }
+}
+
+impl From<pumpkin_plugin_host::bedrock_clients::BedrockPlayerSettings>
+    for pumpkin::plugin::player::BedrockPlayerSettings
+{
+    fn from(data: pumpkin_plugin_host::bedrock_clients::BedrockPlayerSettings) -> Self {
+        Self {
+            game_version: data.game_version.clone(),
+            device_os: to_wasm_bedrock_device_os(data.device_os),
+            device_id: data.device_id.clone(),
+            device_model: data.device_model.clone(),
+            language_code: data.language_code.clone(),
+            current_input_mode: to_wasm_bedrock_input_mode(data.current_input_mode),
+            default_input_mode: to_wasm_bedrock_input_mode(data.default_input_mode),
+            ui_profile: to_wasm_bedrock_ui_profile(data.ui_profile),
+            gui_scale: data.gui_scale,
+            is_editor_mode: data.client_is_editor_capable,
+            max_view_distance: data.max_view_distance,
+            memory_tier: data.memory_tier,
+            graphics_mode: to_wasm_bedrock_graphics_mode(data.graphics_mode),
+            playfab_id: data.play_fab_id.clone(),
+            client_random_id: data.client_random_id,
+            platform_offline_id: data.platform_offline_id.clone(),
+            platform_online_id: data.platform_online_id.clone(),
+            skin_id: data.skin_id.clone(),
+            arm_size: data.arm_size.clone(),
+            is_persona_skin: data.persona_skin,
+            is_premium_skin: data.premium_skin,
+            is_trusted_skin: data.trusted_skin,
         }
     }
 }
@@ -319,266 +423,219 @@ const fn to_wasm_bedrock_graphics_mode(mode: i32) -> pumpkin::plugin::player::Be
     }
 }
 
-const fn from_wasm_bedrock_ability(
-    ability: pumpkin::plugin::player::BedrockAbility,
-) -> pumpkin_protocol::bedrock::client::update_abilities::Ability {
-    match ability {
-        pumpkin::plugin::player::BedrockAbility::Build => {
-            pumpkin_protocol::bedrock::client::update_abilities::Ability::Build
-        }
-        pumpkin::plugin::player::BedrockAbility::Mine => {
-            pumpkin_protocol::bedrock::client::update_abilities::Ability::Mine
-        }
-        pumpkin::plugin::player::BedrockAbility::DoorsAndSwitches => {
-            pumpkin_protocol::bedrock::client::update_abilities::Ability::DoorsAndSwitches
-        }
-        pumpkin::plugin::player::BedrockAbility::OpenContainers => {
-            pumpkin_protocol::bedrock::client::update_abilities::Ability::OpenContainers
-        }
-        pumpkin::plugin::player::BedrockAbility::AttackPlayers => {
-            pumpkin_protocol::bedrock::client::update_abilities::Ability::AttackPlayers
-        }
-        pumpkin::plugin::player::BedrockAbility::AttackMobs => {
-            pumpkin_protocol::bedrock::client::update_abilities::Ability::AttackMobs
-        }
-        pumpkin::plugin::player::BedrockAbility::OperatorCommands => {
-            pumpkin_protocol::bedrock::client::update_abilities::Ability::OperatorCommands
-        }
-        pumpkin::plugin::player::BedrockAbility::Teleport => {
-            pumpkin_protocol::bedrock::client::update_abilities::Ability::Teleport
-        }
-        pumpkin::plugin::player::BedrockAbility::Invulnerable => {
-            pumpkin_protocol::bedrock::client::update_abilities::Ability::Invulnerable
-        }
-        pumpkin::plugin::player::BedrockAbility::Flying => {
-            pumpkin_protocol::bedrock::client::update_abilities::Ability::Flying
-        }
-        pumpkin::plugin::player::BedrockAbility::MayFly => {
-            pumpkin_protocol::bedrock::client::update_abilities::Ability::MayFly
-        }
-        pumpkin::plugin::player::BedrockAbility::Instabuild => {
-            pumpkin_protocol::bedrock::client::update_abilities::Ability::Instabuild
-        }
-        pumpkin::plugin::player::BedrockAbility::Lightning => {
-            pumpkin_protocol::bedrock::client::update_abilities::Ability::Lightning
-        }
-        pumpkin::plugin::player::BedrockAbility::FlySpeed => {
-            pumpkin_protocol::bedrock::client::update_abilities::Ability::FlySpeed
-        }
-        pumpkin::plugin::player::BedrockAbility::WalkSpeed => {
-            pumpkin_protocol::bedrock::client::update_abilities::Ability::WalkSpeed
-        }
-        pumpkin::plugin::player::BedrockAbility::Muted => {
-            pumpkin_protocol::bedrock::client::update_abilities::Ability::Muted
-        }
-        pumpkin::plugin::player::BedrockAbility::WorldBuilder => {
-            pumpkin_protocol::bedrock::client::update_abilities::Ability::WorldBuilder
-        }
-        pumpkin::plugin::player::BedrockAbility::NoClip => {
-            pumpkin_protocol::bedrock::client::update_abilities::Ability::NoClip
-        }
-        pumpkin::plugin::player::BedrockAbility::PrivilegedBuilder => {
-            pumpkin_protocol::bedrock::client::update_abilities::Ability::PrivilegedBuilder
-        }
-        pumpkin::plugin::player::BedrockAbility::VerticalFlySpeed => {
-            pumpkin_protocol::bedrock::client::update_abilities::Ability::VerticalFlySpeed
-        }
-    }
-}
-
 #[allow(clippy::too_many_lines)]
-const fn from_wasm_bedrock_status_flag(flag: pumpkin::plugin::player::BedrockStatusFlag) -> u32 {
-    use pumpkin_protocol::bedrock::client::set_actor_data::entity_data_flag;
-    match flag {
-        pumpkin::plugin::player::BedrockStatusFlag::OnFire => entity_data_flag::ON_FIRE,
-        pumpkin::plugin::player::BedrockStatusFlag::Sneaking => entity_data_flag::SNEAKING,
-        pumpkin::plugin::player::BedrockStatusFlag::Riding => entity_data_flag::RIDING,
-        pumpkin::plugin::player::BedrockStatusFlag::Sprinting => entity_data_flag::SPRINTING,
-        pumpkin::plugin::player::BedrockStatusFlag::UsingItem => entity_data_flag::USING_ITEM,
-        pumpkin::plugin::player::BedrockStatusFlag::Invisible => entity_data_flag::INVISIBLE,
-        pumpkin::plugin::player::BedrockStatusFlag::Tempted => entity_data_flag::TEMPTED,
-        pumpkin::plugin::player::BedrockStatusFlag::InLove => entity_data_flag::IN_LOVE,
-        pumpkin::plugin::player::BedrockStatusFlag::Saddled => entity_data_flag::SADDLED,
-        pumpkin::plugin::player::BedrockStatusFlag::Powered => entity_data_flag::POWERED,
-        pumpkin::plugin::player::BedrockStatusFlag::Ignited => entity_data_flag::IGNITED,
-        pumpkin::plugin::player::BedrockStatusFlag::Baby => entity_data_flag::BABY,
-        pumpkin::plugin::player::BedrockStatusFlag::Converting => entity_data_flag::CONVERTING,
-        pumpkin::plugin::player::BedrockStatusFlag::Critical => entity_data_flag::CRITICAL,
-        pumpkin::plugin::player::BedrockStatusFlag::ShowName => entity_data_flag::SHOW_NAME,
-        pumpkin::plugin::player::BedrockStatusFlag::AlwaysShowName => {
-            entity_data_flag::ALWAYS_SHOW_NAME
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::NoAi => entity_data_flag::NO_AI,
-        pumpkin::plugin::player::BedrockStatusFlag::Silent => entity_data_flag::SILENT,
-        pumpkin::plugin::player::BedrockStatusFlag::WallClimbing => entity_data_flag::WALL_CLIMBING,
-        pumpkin::plugin::player::BedrockStatusFlag::Climb => entity_data_flag::CLIMB,
-        pumpkin::plugin::player::BedrockStatusFlag::Swim => entity_data_flag::SWIM,
-        pumpkin::plugin::player::BedrockStatusFlag::Fly => entity_data_flag::FLY,
-        pumpkin::plugin::player::BedrockStatusFlag::Walk => entity_data_flag::WALK,
-        pumpkin::plugin::player::BedrockStatusFlag::Resting => entity_data_flag::RESTING,
-        pumpkin::plugin::player::BedrockStatusFlag::Sitting => entity_data_flag::SITTING,
-        pumpkin::plugin::player::BedrockStatusFlag::Angry => entity_data_flag::ANGRY,
-        pumpkin::plugin::player::BedrockStatusFlag::Interested => entity_data_flag::INTERESTED,
-        pumpkin::plugin::player::BedrockStatusFlag::Charged => entity_data_flag::CHARGED,
-        pumpkin::plugin::player::BedrockStatusFlag::Tamed => entity_data_flag::TAMED,
-        pumpkin::plugin::player::BedrockStatusFlag::Orphaned => entity_data_flag::ORPHANED,
-        pumpkin::plugin::player::BedrockStatusFlag::Leashed => entity_data_flag::LEASHED,
-        pumpkin::plugin::player::BedrockStatusFlag::Sheared => entity_data_flag::SHEARED,
-        pumpkin::plugin::player::BedrockStatusFlag::Gliding => entity_data_flag::GLIDING,
-        pumpkin::plugin::player::BedrockStatusFlag::Elder => entity_data_flag::ELDER,
-        pumpkin::plugin::player::BedrockStatusFlag::Moving => entity_data_flag::MOVING,
-        pumpkin::plugin::player::BedrockStatusFlag::Breathing => entity_data_flag::BREATHING,
-        pumpkin::plugin::player::BedrockStatusFlag::Chested => entity_data_flag::CHESTED,
-        pumpkin::plugin::player::BedrockStatusFlag::Stackable => entity_data_flag::STACKABLE,
-        pumpkin::plugin::player::BedrockStatusFlag::ShowBottom => entity_data_flag::SHOW_BOTTOM,
-        pumpkin::plugin::player::BedrockStatusFlag::Standing => entity_data_flag::STANDING,
-        pumpkin::plugin::player::BedrockStatusFlag::Shaking => entity_data_flag::SHAKING,
-        pumpkin::plugin::player::BedrockStatusFlag::Idling => entity_data_flag::IDLING,
-        pumpkin::plugin::player::BedrockStatusFlag::Casting => entity_data_flag::CASTING,
-        pumpkin::plugin::player::BedrockStatusFlag::Charging => entity_data_flag::CHARGING,
-        pumpkin::plugin::player::BedrockStatusFlag::KeyboardControlled => {
-            entity_data_flag::KEYBOARD_CONTROLLED
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::PowerJump => entity_data_flag::POWER_JUMP,
-        pumpkin::plugin::player::BedrockStatusFlag::Dash => entity_data_flag::DASH,
-        pumpkin::plugin::player::BedrockStatusFlag::Lingering => entity_data_flag::LINGERING,
-        pumpkin::plugin::player::BedrockStatusFlag::HasCollision => entity_data_flag::HAS_COLLISION,
-        pumpkin::plugin::player::BedrockStatusFlag::HasGravity => entity_data_flag::HAS_GRAVITY,
-        pumpkin::plugin::player::BedrockStatusFlag::FireImmune => entity_data_flag::FIRE_IMMUNE,
-        pumpkin::plugin::player::BedrockStatusFlag::Dancing => entity_data_flag::DANCING,
-        pumpkin::plugin::player::BedrockStatusFlag::Enchanted => entity_data_flag::ENCHANTED,
-        pumpkin::plugin::player::BedrockStatusFlag::ReturnTrident => {
-            entity_data_flag::RETURN_TRIDENT
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::ContainerPrivate => {
-            entity_data_flag::CONTAINER_PRIVATE
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::Transforming => entity_data_flag::TRANSFORMING,
-        pumpkin::plugin::player::BedrockStatusFlag::DamageNearbyMobs => {
-            entity_data_flag::DAMAGE_NEARBY_MOBS
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::Swimming => entity_data_flag::SWIMMING,
-        pumpkin::plugin::player::BedrockStatusFlag::Bribed => entity_data_flag::BRIBED,
-        pumpkin::plugin::player::BedrockStatusFlag::Pregnant => entity_data_flag::PREGNANT,
-        pumpkin::plugin::player::BedrockStatusFlag::LayingEgg => entity_data_flag::LAYING_EGG,
-        pumpkin::plugin::player::BedrockStatusFlag::PassengerCanPick => {
-            entity_data_flag::PASSENGER_CAN_PICK
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::TransitionSitting => {
-            entity_data_flag::TRANSITION_SITTING
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::Eating => entity_data_flag::EATING,
-        pumpkin::plugin::player::BedrockStatusFlag::LayingDown => entity_data_flag::LAYING_DOWN,
-        pumpkin::plugin::player::BedrockStatusFlag::Sneezing => entity_data_flag::SNEEZING,
-        pumpkin::plugin::player::BedrockStatusFlag::Trusting => entity_data_flag::TRUSTING,
-        pumpkin::plugin::player::BedrockStatusFlag::Rolling => entity_data_flag::ROLLING,
-        pumpkin::plugin::player::BedrockStatusFlag::Scared => entity_data_flag::SCARED,
-        pumpkin::plugin::player::BedrockStatusFlag::InScaffolding => {
-            entity_data_flag::IN_SCAFFOLDING
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::OverScaffolding => {
-            entity_data_flag::OVER_SCAFFOLDING
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::DescendThroughBlock => {
-            entity_data_flag::DESCEND_THROUGH_BLOCK
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::Blocking => entity_data_flag::BLOCKING,
-        pumpkin::plugin::player::BedrockStatusFlag::TransitionBlocking => {
-            entity_data_flag::TRANSITION_BLOCKING
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::BlockedUsingShield => {
-            entity_data_flag::BLOCKED_USING_SHIELD
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::BlockedUsingDamagedShield => {
-            entity_data_flag::BLOCKED_USING_DAMAGED_SHIELD
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::Sleeping => entity_data_flag::SLEEPING,
-        pumpkin::plugin::player::BedrockStatusFlag::WantsToWake => entity_data_flag::WANTS_TO_WAKE,
-        pumpkin::plugin::player::BedrockStatusFlag::TradeInterest => {
-            entity_data_flag::TRADE_INTEREST
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::DoorBreaker => entity_data_flag::DOOR_BREAKER,
-        pumpkin::plugin::player::BedrockStatusFlag::BreakingObstruction => {
-            entity_data_flag::BREAKING_OBSTRUCTION
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::DoorOpener => entity_data_flag::DOOR_OPENER,
-        pumpkin::plugin::player::BedrockStatusFlag::Captain => entity_data_flag::CAPTAIN,
-        pumpkin::plugin::player::BedrockStatusFlag::Stunned => entity_data_flag::STUNNED,
-        pumpkin::plugin::player::BedrockStatusFlag::Roaring => entity_data_flag::ROARING,
-        pumpkin::plugin::player::BedrockStatusFlag::DelayedAttack => {
-            entity_data_flag::DELAYED_ATTACK
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::AvoidingMobs => entity_data_flag::AVOIDING_MOBS,
-        pumpkin::plugin::player::BedrockStatusFlag::AvoidingBlock => {
-            entity_data_flag::AVOIDING_BLOCK
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::FacingTargetToRangeAttack => {
-            entity_data_flag::FACING_TARGET_TO_RANGE_ATTACK
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::HiddenWhenInvisible => {
-            entity_data_flag::HIDDEN_WHEN_INVISIBLE
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::InUi => entity_data_flag::IN_UI,
-        pumpkin::plugin::player::BedrockStatusFlag::Stalking => entity_data_flag::STALKING,
-        pumpkin::plugin::player::BedrockStatusFlag::Emoting => entity_data_flag::EMOTING,
-        pumpkin::plugin::player::BedrockStatusFlag::Celebrating => entity_data_flag::CELEBRATING,
-        pumpkin::plugin::player::BedrockStatusFlag::Admiring => entity_data_flag::ADMIRING,
-        pumpkin::plugin::player::BedrockStatusFlag::CelebratingSpecial => {
-            entity_data_flag::CELEBRATING_SPECIAL
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::OutOfControl => {
-            entity_data_flag::OUT_OF_CONTROL
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::RamAttack => entity_data_flag::RAM_ATTACK,
-        pumpkin::plugin::player::BedrockStatusFlag::PlayingDead => entity_data_flag::PLAYING_DEAD,
-        pumpkin::plugin::player::BedrockStatusFlag::InAscendingBlock => {
-            entity_data_flag::IN_ASCENDING_BLOCK
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::OverDescendingBlock => {
-            entity_data_flag::OVER_DESCENDING_BLOCK
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::Croaking => entity_data_flag::CROAKING,
-        pumpkin::plugin::player::BedrockStatusFlag::DigestMob => entity_data_flag::DIGEST_MOB,
-        pumpkin::plugin::player::BedrockStatusFlag::JumpGoal => entity_data_flag::JUMP_GOAL,
-        pumpkin::plugin::player::BedrockStatusFlag::Emerging => entity_data_flag::EMERGING,
-        pumpkin::plugin::player::BedrockStatusFlag::Sniffing => entity_data_flag::SNIFFING,
-        pumpkin::plugin::player::BedrockStatusFlag::Digging => entity_data_flag::DIGGING,
-        pumpkin::plugin::player::BedrockStatusFlag::SonicBoom => entity_data_flag::SONIC_BOOM,
-        pumpkin::plugin::player::BedrockStatusFlag::HasDashTimeout => {
-            entity_data_flag::HAS_DASH_TIMEOUT
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::PushTowardsClosestSpace => {
-            entity_data_flag::PUSH_TOWARDS_CLOSEST_SPACE
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::Scenting => entity_data_flag::SCENTING,
-        pumpkin::plugin::player::BedrockStatusFlag::Rising => entity_data_flag::RISING,
-        pumpkin::plugin::player::BedrockStatusFlag::FeelingHappy => entity_data_flag::FEELING_HAPPY,
-        pumpkin::plugin::player::BedrockStatusFlag::Searching => entity_data_flag::SEARCHING,
-        pumpkin::plugin::player::BedrockStatusFlag::Crawling => entity_data_flag::CRAWLING,
-        pumpkin::plugin::player::BedrockStatusFlag::BodyRotationBlocked => {
-            entity_data_flag::BODY_ROTATION_BLOCKED
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::RenderWhenInvisible => {
-            entity_data_flag::RENDER_WHEN_INVISIBLE
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::BodyRotationAxisAligned => {
-            entity_data_flag::BODY_ROTATION_AXIS_ALIGNED
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::Collidable => entity_data_flag::COLLIDABLE,
-        pumpkin::plugin::player::BedrockStatusFlag::WasdAirControlled => {
-            entity_data_flag::WASD_AIR_CONTROLLED
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::DoesServerAuthOnlyDismount => {
-            entity_data_flag::DOES_SERVER_AUTH_ONLY_DISMOUNT
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::BodyRotationAlwaysFollowsHead => {
-            entity_data_flag::BODY_ROTATION_ALWAYS_FOLLOWS_HEAD
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::CanUseVerticalMovementAction => {
-            entity_data_flag::CAN_USE_VERTICAL_MOVEMENT_ACTION
-        }
-        pumpkin::plugin::player::BedrockStatusFlag::RotationLockedToVehicle => {
-            entity_data_flag::ROTATION_LOCKED_TO_VEHICLE
+impl From<pumpkin::plugin::player::BedrockStatusFlag> for u32 {
+    fn from(flag: pumpkin::plugin::player::BedrockStatusFlag) -> Self {
+        use pumpkin_protocol::bedrock::client::set_actor_data::entity_data_flag;
+        match flag {
+            pumpkin::plugin::player::BedrockStatusFlag::OnFire => entity_data_flag::ON_FIRE,
+            pumpkin::plugin::player::BedrockStatusFlag::Sneaking => entity_data_flag::SNEAKING,
+            pumpkin::plugin::player::BedrockStatusFlag::Riding => entity_data_flag::RIDING,
+            pumpkin::plugin::player::BedrockStatusFlag::Sprinting => entity_data_flag::SPRINTING,
+            pumpkin::plugin::player::BedrockStatusFlag::UsingItem => entity_data_flag::USING_ITEM,
+            pumpkin::plugin::player::BedrockStatusFlag::Invisible => entity_data_flag::INVISIBLE,
+            pumpkin::plugin::player::BedrockStatusFlag::Tempted => entity_data_flag::TEMPTED,
+            pumpkin::plugin::player::BedrockStatusFlag::InLove => entity_data_flag::IN_LOVE,
+            pumpkin::plugin::player::BedrockStatusFlag::Saddled => entity_data_flag::SADDLED,
+            pumpkin::plugin::player::BedrockStatusFlag::Powered => entity_data_flag::POWERED,
+            pumpkin::plugin::player::BedrockStatusFlag::Ignited => entity_data_flag::IGNITED,
+            pumpkin::plugin::player::BedrockStatusFlag::Baby => entity_data_flag::BABY,
+            pumpkin::plugin::player::BedrockStatusFlag::Converting => entity_data_flag::CONVERTING,
+            pumpkin::plugin::player::BedrockStatusFlag::Critical => entity_data_flag::CRITICAL,
+            pumpkin::plugin::player::BedrockStatusFlag::ShowName => entity_data_flag::SHOW_NAME,
+            pumpkin::plugin::player::BedrockStatusFlag::AlwaysShowName => {
+                entity_data_flag::ALWAYS_SHOW_NAME
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::NoAi => entity_data_flag::NO_AI,
+            pumpkin::plugin::player::BedrockStatusFlag::Silent => entity_data_flag::SILENT,
+            pumpkin::plugin::player::BedrockStatusFlag::WallClimbing => {
+                entity_data_flag::WALL_CLIMBING
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::Climb => entity_data_flag::CLIMB,
+            pumpkin::plugin::player::BedrockStatusFlag::Swim => entity_data_flag::SWIM,
+            pumpkin::plugin::player::BedrockStatusFlag::Fly => entity_data_flag::FLY,
+            pumpkin::plugin::player::BedrockStatusFlag::Walk => entity_data_flag::WALK,
+            pumpkin::plugin::player::BedrockStatusFlag::Resting => entity_data_flag::RESTING,
+            pumpkin::plugin::player::BedrockStatusFlag::Sitting => entity_data_flag::SITTING,
+            pumpkin::plugin::player::BedrockStatusFlag::Angry => entity_data_flag::ANGRY,
+            pumpkin::plugin::player::BedrockStatusFlag::Interested => entity_data_flag::INTERESTED,
+            pumpkin::plugin::player::BedrockStatusFlag::Charged => entity_data_flag::CHARGED,
+            pumpkin::plugin::player::BedrockStatusFlag::Tamed => entity_data_flag::TAMED,
+            pumpkin::plugin::player::BedrockStatusFlag::Orphaned => entity_data_flag::ORPHANED,
+            pumpkin::plugin::player::BedrockStatusFlag::Leashed => entity_data_flag::LEASHED,
+            pumpkin::plugin::player::BedrockStatusFlag::Sheared => entity_data_flag::SHEARED,
+            pumpkin::plugin::player::BedrockStatusFlag::Gliding => entity_data_flag::GLIDING,
+            pumpkin::plugin::player::BedrockStatusFlag::Elder => entity_data_flag::ELDER,
+            pumpkin::plugin::player::BedrockStatusFlag::Moving => entity_data_flag::MOVING,
+            pumpkin::plugin::player::BedrockStatusFlag::Breathing => entity_data_flag::BREATHING,
+            pumpkin::plugin::player::BedrockStatusFlag::Chested => entity_data_flag::CHESTED,
+            pumpkin::plugin::player::BedrockStatusFlag::Stackable => entity_data_flag::STACKABLE,
+            pumpkin::plugin::player::BedrockStatusFlag::ShowBottom => entity_data_flag::SHOW_BOTTOM,
+            pumpkin::plugin::player::BedrockStatusFlag::Standing => entity_data_flag::STANDING,
+            pumpkin::plugin::player::BedrockStatusFlag::Shaking => entity_data_flag::SHAKING,
+            pumpkin::plugin::player::BedrockStatusFlag::Idling => entity_data_flag::IDLING,
+            pumpkin::plugin::player::BedrockStatusFlag::Casting => entity_data_flag::CASTING,
+            pumpkin::plugin::player::BedrockStatusFlag::Charging => entity_data_flag::CHARGING,
+            pumpkin::plugin::player::BedrockStatusFlag::KeyboardControlled => {
+                entity_data_flag::KEYBOARD_CONTROLLED
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::PowerJump => entity_data_flag::POWER_JUMP,
+            pumpkin::plugin::player::BedrockStatusFlag::Dash => entity_data_flag::DASH,
+            pumpkin::plugin::player::BedrockStatusFlag::Lingering => entity_data_flag::LINGERING,
+            pumpkin::plugin::player::BedrockStatusFlag::HasCollision => {
+                entity_data_flag::HAS_COLLISION
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::HasGravity => entity_data_flag::HAS_GRAVITY,
+            pumpkin::plugin::player::BedrockStatusFlag::FireImmune => entity_data_flag::FIRE_IMMUNE,
+            pumpkin::plugin::player::BedrockStatusFlag::Dancing => entity_data_flag::DANCING,
+            pumpkin::plugin::player::BedrockStatusFlag::Enchanted => entity_data_flag::ENCHANTED,
+            pumpkin::plugin::player::BedrockStatusFlag::ReturnTrident => {
+                entity_data_flag::RETURN_TRIDENT
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::ContainerPrivate => {
+                entity_data_flag::CONTAINER_PRIVATE
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::Transforming => {
+                entity_data_flag::TRANSFORMING
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::DamageNearbyMobs => {
+                entity_data_flag::DAMAGE_NEARBY_MOBS
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::Swimming => entity_data_flag::SWIMMING,
+            pumpkin::plugin::player::BedrockStatusFlag::Bribed => entity_data_flag::BRIBED,
+            pumpkin::plugin::player::BedrockStatusFlag::Pregnant => entity_data_flag::PREGNANT,
+            pumpkin::plugin::player::BedrockStatusFlag::LayingEgg => entity_data_flag::LAYING_EGG,
+            pumpkin::plugin::player::BedrockStatusFlag::PassengerCanPick => {
+                entity_data_flag::PASSENGER_CAN_PICK
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::TransitionSitting => {
+                entity_data_flag::TRANSITION_SITTING
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::Eating => entity_data_flag::EATING,
+            pumpkin::plugin::player::BedrockStatusFlag::LayingDown => entity_data_flag::LAYING_DOWN,
+            pumpkin::plugin::player::BedrockStatusFlag::Sneezing => entity_data_flag::SNEEZING,
+            pumpkin::plugin::player::BedrockStatusFlag::Trusting => entity_data_flag::TRUSTING,
+            pumpkin::plugin::player::BedrockStatusFlag::Rolling => entity_data_flag::ROLLING,
+            pumpkin::plugin::player::BedrockStatusFlag::Scared => entity_data_flag::SCARED,
+            pumpkin::plugin::player::BedrockStatusFlag::InScaffolding => {
+                entity_data_flag::IN_SCAFFOLDING
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::OverScaffolding => {
+                entity_data_flag::OVER_SCAFFOLDING
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::DescendThroughBlock => {
+                entity_data_flag::DESCEND_THROUGH_BLOCK
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::Blocking => entity_data_flag::BLOCKING,
+            pumpkin::plugin::player::BedrockStatusFlag::TransitionBlocking => {
+                entity_data_flag::TRANSITION_BLOCKING
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::BlockedUsingShield => {
+                entity_data_flag::BLOCKED_USING_SHIELD
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::BlockedUsingDamagedShield => {
+                entity_data_flag::BLOCKED_USING_DAMAGED_SHIELD
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::Sleeping => entity_data_flag::SLEEPING,
+            pumpkin::plugin::player::BedrockStatusFlag::WantsToWake => {
+                entity_data_flag::WANTS_TO_WAKE
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::TradeInterest => {
+                entity_data_flag::TRADE_INTEREST
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::DoorBreaker => {
+                entity_data_flag::DOOR_BREAKER
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::BreakingObstruction => {
+                entity_data_flag::BREAKING_OBSTRUCTION
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::DoorOpener => entity_data_flag::DOOR_OPENER,
+            pumpkin::plugin::player::BedrockStatusFlag::Captain => entity_data_flag::CAPTAIN,
+            pumpkin::plugin::player::BedrockStatusFlag::Stunned => entity_data_flag::STUNNED,
+            pumpkin::plugin::player::BedrockStatusFlag::Roaring => entity_data_flag::ROARING,
+            pumpkin::plugin::player::BedrockStatusFlag::DelayedAttack => {
+                entity_data_flag::DELAYED_ATTACK
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::AvoidingMobs => {
+                entity_data_flag::AVOIDING_MOBS
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::AvoidingBlock => {
+                entity_data_flag::AVOIDING_BLOCK
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::FacingTargetToRangeAttack => {
+                entity_data_flag::FACING_TARGET_TO_RANGE_ATTACK
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::HiddenWhenInvisible => {
+                entity_data_flag::HIDDEN_WHEN_INVISIBLE
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::InUi => entity_data_flag::IN_UI,
+            pumpkin::plugin::player::BedrockStatusFlag::Stalking => entity_data_flag::STALKING,
+            pumpkin::plugin::player::BedrockStatusFlag::Emoting => entity_data_flag::EMOTING,
+            pumpkin::plugin::player::BedrockStatusFlag::Celebrating => {
+                entity_data_flag::CELEBRATING
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::Admiring => entity_data_flag::ADMIRING,
+            pumpkin::plugin::player::BedrockStatusFlag::CelebratingSpecial => {
+                entity_data_flag::CELEBRATING_SPECIAL
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::OutOfControl => {
+                entity_data_flag::OUT_OF_CONTROL
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::RamAttack => entity_data_flag::RAM_ATTACK,
+            pumpkin::plugin::player::BedrockStatusFlag::PlayingDead => {
+                entity_data_flag::PLAYING_DEAD
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::InAscendingBlock => {
+                entity_data_flag::IN_ASCENDING_BLOCK
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::OverDescendingBlock => {
+                entity_data_flag::OVER_DESCENDING_BLOCK
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::Croaking => entity_data_flag::CROAKING,
+            pumpkin::plugin::player::BedrockStatusFlag::DigestMob => entity_data_flag::DIGEST_MOB,
+            pumpkin::plugin::player::BedrockStatusFlag::JumpGoal => entity_data_flag::JUMP_GOAL,
+            pumpkin::plugin::player::BedrockStatusFlag::Emerging => entity_data_flag::EMERGING,
+            pumpkin::plugin::player::BedrockStatusFlag::Sniffing => entity_data_flag::SNIFFING,
+            pumpkin::plugin::player::BedrockStatusFlag::Digging => entity_data_flag::DIGGING,
+            pumpkin::plugin::player::BedrockStatusFlag::SonicBoom => entity_data_flag::SONIC_BOOM,
+            pumpkin::plugin::player::BedrockStatusFlag::HasDashTimeout => {
+                entity_data_flag::HAS_DASH_TIMEOUT
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::PushTowardsClosestSpace => {
+                entity_data_flag::PUSH_TOWARDS_CLOSEST_SPACE
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::Scenting => entity_data_flag::SCENTING,
+            pumpkin::plugin::player::BedrockStatusFlag::Rising => entity_data_flag::RISING,
+            pumpkin::plugin::player::BedrockStatusFlag::FeelingHappy => {
+                entity_data_flag::FEELING_HAPPY
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::Searching => entity_data_flag::SEARCHING,
+            pumpkin::plugin::player::BedrockStatusFlag::Crawling => entity_data_flag::CRAWLING,
+            pumpkin::plugin::player::BedrockStatusFlag::BodyRotationBlocked => {
+                entity_data_flag::BODY_ROTATION_BLOCKED
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::RenderWhenInvisible => {
+                entity_data_flag::RENDER_WHEN_INVISIBLE
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::BodyRotationAxisAligned => {
+                entity_data_flag::BODY_ROTATION_AXIS_ALIGNED
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::Collidable => entity_data_flag::COLLIDABLE,
+            pumpkin::plugin::player::BedrockStatusFlag::WasdAirControlled => {
+                entity_data_flag::WASD_AIR_CONTROLLED
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::DoesServerAuthOnlyDismount => {
+                entity_data_flag::DOES_SERVER_AUTH_ONLY_DISMOUNT
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::BodyRotationAlwaysFollowsHead => {
+                entity_data_flag::BODY_ROTATION_ALWAYS_FOLLOWS_HEAD
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::CanUseVerticalMovementAction => {
+                entity_data_flag::CAN_USE_VERTICAL_MOVEMENT_ACTION
+            }
+            pumpkin::plugin::player::BedrockStatusFlag::RotationLockedToVehicle => {
+                entity_data_flag::ROTATION_LOCKED_TO_VEHICLE
+            }
         }
     }
 }
@@ -1019,520 +1076,93 @@ const fn from_wasm_bedrock_disconnect_reason(
 
 impl pumpkin::plugin::player::Host for PluginHostState {}
 
-use crate::pumpkin::plugin::item_stack::ItemStack as WitHostItemStack;
+impl From<pumpkin::plugin::player::PlayerAbilities>
+    for pumpkin_plugin_host::players::PlayerAbilities
+{
+    fn from(value: pumpkin::plugin::player::PlayerAbilities) -> Self {
+        Self {
+            invulnerable: value.invulnerable,
+            flying: value.flying,
+            allow_flying: value.allow_flying,
+            creative: value.creative,
+            allow_modify_world: value.allow_modify_world,
+            fly_speed: value.fly_speed,
+            walk_speed: value.walk_speed,
+        }
+    }
+}
+impl From<pumpkin_plugin_host::players::PlayerAbilities>
+    for pumpkin::plugin::player::PlayerAbilities
+{
+    fn from(value: pumpkin_plugin_host::players::PlayerAbilities) -> Self {
+        Self {
+            invulnerable: value.invulnerable,
+            flying: value.flying,
+            allow_flying: value.allow_flying,
+            creative: value.creative,
+            allow_modify_world: value.allow_modify_world,
+            fly_speed: value.fly_speed,
+            walk_speed: value.walk_speed,
+        }
+    }
+}
+impl From<PlayerSkin> for pumpkin_plugin_host::players::PlayerSkin {
+    fn from(value: PlayerSkin) -> Self {
+        Self {
+            value: value.value,
+            signature: value.signature,
+        }
+    }
+}
+impl From<pumpkin_plugin_host::players::PlayerSkin> for PlayerSkin {
+    fn from(value: pumpkin_plugin_host::players::PlayerSkin) -> Self {
+        Self {
+            value: value.value,
+            signature: value.signature,
+        }
+    }
+}
+
+// Protocol and WIT assign these bits in the same order. Ignore unknown client bits.
+impl From<u8> for SkinParts {
+    fn from(mask: u8) -> Self {
+        let mut parts = Self::empty();
+        for (bit, part) in SKIN_PARTS {
+            if mask & bit != 0 {
+                parts |= part;
+            }
+        }
+        parts
+    }
+}
+impl From<SkinParts> for u8 {
+    fn from(parts: SkinParts) -> Self {
+        let mut mask = 0;
+        for (bit, part) in SKIN_PARTS {
+            if parts.contains(part) {
+                mask |= bit;
+            }
+        }
+        mask
+    }
+}
+const SKIN_PARTS: [(u8, SkinParts); 7] = [
+    (0x01, SkinParts::CAPE),
+    (0x02, SkinParts::JACKET),
+    (0x04, SkinParts::LEFT_SLEEVE),
+    (0x08, SkinParts::RIGHT_SLEEVE),
+    (0x10, SkinParts::LEFT_PANTS_LEG),
+    (0x20, SkinParts::RIGHT_PANTS_LEG),
+    (0x40, SkinParts::HAT),
+];
 
 impl pumpkin::plugin::player::HostPlayer for PluginHostState {
-    fn set_server_links(
-        &mut self,
-        player: Resource<Player>,
-        links: Vec<pumpkin::plugin::player::ServerLink>,
-    ) -> wasmtime::Result<()> {
-        let links = pumpkin::plugin::player::ServerLink::into_host_list(self, links)?;
-        let player = self.get(&player)?;
-        pumpkin_plugin_host::server_control::with_protocol_links(links, |view| {
-            player.set_server_links(view);
-        });
-        Ok(())
-    }
-
-    fn launch_projectile(
-        &mut self,
-        _player: Resource<Player>,
-        _type_: crate::pumpkin::plugin::player::ProjectileType,
-    ) -> wasmtime::Result<Option<Resource<crate::pumpkin::plugin::world::Entity>>> {
-        Ok(None)
-    }
-
-    fn get_abilities(
-        &mut self,
-        player: Resource<Player>,
-    ) -> wasmtime::Result<pumpkin::plugin::player::PlayerAbilities> {
-        let player = self.get(&player)?;
-        let abilities = player.abilities.lock_ignore_poison();
-        Ok(pumpkin::plugin::player::PlayerAbilities {
-            invulnerable: abilities.invulnerable,
-            flying: abilities.flying,
-            allow_flying: abilities.allow_flying,
-            creative: abilities.creative,
-            allow_modify_world: abilities.allow_modify_world,
-            fly_speed: abilities.fly_speed,
-            walk_speed: abilities.walk_speed,
-        })
-    }
-
-    fn set_abilities(
-        &mut self,
-        player: Resource<Player>,
-        abilities: pumpkin::plugin::player::PlayerAbilities,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        {
-            let mut a = player.abilities.lock_ignore_poison();
-            a.invulnerable = abilities.invulnerable;
-            a.flying = abilities.flying;
-            a.allow_flying = abilities.allow_flying;
-            a.creative = abilities.creative;
-            a.allow_modify_world = abilities.allow_modify_world;
-            a.fly_speed = abilities.fly_speed;
-            a.walk_speed = abilities.walk_speed;
-        };
-        player.send_abilities_update();
-        Ok(())
-    }
-
-    fn get_skin(&mut self, player: Resource<Player>) -> wasmtime::Result<Option<PlayerSkin>> {
-        let player = self.get(&player)?;
-        Ok(player
-            .gameprofile
-            .properties
-            .load()
-            .iter()
-            .find(|p| p.name.as_ref() == "textures")
-            .map(|p| PlayerSkin {
-                value: p.value.to_string(),
-                signature: p.signature.as_ref().map(std::string::ToString::to_string),
-            }))
-    }
-
-    fn set_skin(&mut self, player: Resource<Player>, skin: PlayerSkin) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        let mut properties = (**player.gameprofile.properties.load()).clone();
-
-        properties.retain(|p| p.name.as_ref() != "textures");
-        properties.push(Property {
-            name: "textures".into(),
-            value: skin.value.into(),
-            signature: skin.signature.map(std::convert::Into::into),
-        });
-
-        player.gameprofile.properties.store(Arc::new(properties));
-
-        Ok(())
-    }
-
-    fn get_skin_parts(&mut self, player: Resource<Player>) -> wasmtime::Result<SkinParts> {
-        let player = self.get(&player)?;
-        let mask = player.config.load().skin_parts;
-        let mut parts = SkinParts::empty();
-        if mask & 0x01 != 0 {
-            parts |= SkinParts::CAPE;
-        }
-        if mask & 0x02 != 0 {
-            parts |= SkinParts::JACKET;
-        }
-        if mask & 0x04 != 0 {
-            parts |= SkinParts::LEFT_SLEEVE;
-        }
-        if mask & 0x08 != 0 {
-            parts |= SkinParts::RIGHT_SLEEVE;
-        }
-        if mask & 0x10 != 0 {
-            parts |= SkinParts::LEFT_PANTS_LEG;
-        }
-        if mask & 0x20 != 0 {
-            parts |= SkinParts::RIGHT_PANTS_LEG;
-        }
-        if mask & 0x40 != 0 {
-            parts |= SkinParts::HAT;
-        }
-        Ok(parts)
-    }
-
-    fn set_skin_parts(
-        &mut self,
-        player: Resource<Player>,
-        parts: SkinParts,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        let mut mask = 0u8;
-        if parts.contains(SkinParts::CAPE) {
-            mask |= 0x01;
-        }
-        if parts.contains(SkinParts::JACKET) {
-            mask |= 0x02;
-        }
-        if parts.contains(SkinParts::LEFT_SLEEVE) {
-            mask |= 0x04;
-        }
-        if parts.contains(SkinParts::RIGHT_SLEEVE) {
-            mask |= 0x08;
-        }
-        if parts.contains(SkinParts::LEFT_PANTS_LEG) {
-            mask |= 0x10;
-        }
-        if parts.contains(SkinParts::RIGHT_PANTS_LEG) {
-            mask |= 0x20;
-        }
-        if parts.contains(SkinParts::HAT) {
-            mask |= 0x40;
-        }
-
-        {
-            let mut config = (**player.config.load()).clone();
-            config.skin_parts = mask;
-            player.config.store(Arc::new(config));
-        };
-        player.send_client_information();
-        Ok(())
-    }
-
-    fn as_java(
-        &mut self,
-        player: Resource<Player>,
-    ) -> wasmtime::Result<Option<Resource<pumpkin::plugin::player::JavaPlayer>>> {
-        let player = self.get(&player)?.clone();
-        if let pumpkin_core::net::ClientPlatform::Java(_) = player.client.as_ref() {
-            Ok(Some(self.add(player)?))
-        } else {
-            Ok(None)
-        }
-    }
-
-    fn as_bedrock(
-        &mut self,
-        player: Resource<Player>,
-    ) -> wasmtime::Result<Option<Resource<pumpkin::plugin::player::BedrockPlayer>>> {
-        let player = self.get(&player)?.clone();
-        if let pumpkin_core::net::ClientPlatform::Bedrock(_) = player.client.as_ref() {
-            Ok(Some(self.add(player)?))
-        } else {
-            Ok(None)
-        }
-    }
-
-    fn send_bossbar_raw(
-        &mut self,
-        player: Resource<Player>,
-        id: Uuid,
-        action: u8,
-        title: Option<Resource<pumpkin::plugin::text::TextComponent>>,
-        health: f32,
-        color: u8,
-        division: u8,
-        flags: u8,
-    ) -> wasmtime::Result<()> {
-        use pumpkin_core::world::bossbar::{Bossbar, BossbarColor, BossbarDivisions, BossbarFlags};
-        let title_comp = title.map(|t| self.take(t)).transpose()?;
-        let player = self.get(&player)?;
-        let bossbar_uuid = Uuid::from_wit(&id);
-        let color = match color {
-            0 => BossbarColor::Pink,
-            1 => BossbarColor::Blue,
-            2 => BossbarColor::Red,
-            3 => BossbarColor::Green,
-            4 => BossbarColor::Yellow,
-            5 => BossbarColor::Purple,
-            _ => BossbarColor::White,
-        };
-        let division = match division {
-            1 => BossbarDivisions::Notches6,
-            2 => BossbarDivisions::Notches10,
-            3 => BossbarDivisions::Notches12,
-            4 => BossbarDivisions::Notches20,
-            _ => BossbarDivisions::NoDivision,
-        };
-        let flags = BossbarFlags::from_bits_truncate(flags);
-        match action {
-            0 => {
-                let bar = Bossbar {
-                    uuid: bossbar_uuid,
-                    title: title_comp
-                        .unwrap_or_else(|| pumpkin_util::text::TextComponent::text("")),
-                    health: health.clamp(0.0, 1.0),
-                    color,
-                    division,
-                    flags,
-                };
-                player.send_bossbar(&bar);
-            }
-            1 => player.remove_bossbar(bossbar_uuid),
-            2 => player.update_bossbar_health(&bossbar_uuid, health.clamp(0.0, 1.0)),
-            3 => {
-                if let Some(title) = title_comp {
-                    player.update_bossbar_title(&bossbar_uuid, title);
-                }
-            }
-            4 => player.update_bossbar_style(&bossbar_uuid, color, division),
-            5 => player.update_bossbar_flags(&bossbar_uuid, flags),
-            _ => {}
-        }
-        Ok(())
-    }
-
     fn drop(&mut self, rep: Resource<Player>) -> wasmtime::Result<()> {
         self.drop(rep)
     }
 }
 
-impl pumpkin::plugin::player::HostPlayerWithStore<PluginHostState> for HasSelf<PluginHostState> {
-    async fn perform_command(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<Player>,
-        command: String,
-    ) -> wasmtime::Result<bool> {
-        let (player, server) = accessor.with(|mut host| -> wasmtime::Result<_> {
-            let state = host.get();
-            Ok((
-                state.get(&player)?.clone(),
-                state.require_server().cloned()?,
-            ))
-        })?;
-
-        let command_str = command.strip_prefix('/').unwrap_or(&command);
-        let dispatcher = server.command_dispatcher.load();
-        let source = player.get_command_source(&server);
-        dispatcher.handle_command(&source, command_str);
-        Ok(true)
-    }
-
-    async fn chat(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<Player>,
-        message: String,
-    ) -> wasmtime::Result<()> {
-        let (player, server) = accessor.with(|mut host| -> wasmtime::Result<_> {
-            let state = host.get();
-            Ok((
-                state.get(&player)?.clone(),
-                state.require_server().cloned()?,
-            ))
-        })?;
-
-        if let Some(command) = message.strip_prefix('/') {
-            let dispatcher = server.command_dispatcher.load();
-            let source = player.get_command_source(&server);
-            dispatcher.handle_command(&source, command);
-        } else {
-            let config = &server.advanced_config;
-            let decorated = pumpkin_util::text::TextComponent::chat_decorated(
-                &config.chat.format,
-                &player.gameprofile.name,
-                &message,
-            );
-            server.broadcast_message(
-                &decorated,
-                &pumpkin_util::text::TextComponent::text(player.gameprofile.name.clone()),
-                0,
-                None,
-            );
-        }
-        Ok(())
-    }
-
-    async fn send_equipment_change(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<Player>,
-        entity_id: u32,
-        slot: pumpkin::plugin::world::EquipmentSlot,
-        item: Option<Resource<WitHostItemStack>>,
-    ) -> wasmtime::Result<()> {
-        let stack = if let Some(stack_res) = item {
-            accessor.take_res(stack_res)?.lock().await.clone()
-        } else {
-            pumpkin_data::item_stack::ItemStack::EMPTY.clone()
-        };
-        let player = accessor.get_res(&player)?;
-        let slot = crate::living_entity::from_wit_equipment_slot(slot);
-        let equipment = vec![(
-            slot.discriminant(),
-            pumpkin_protocol::codec::item_stack_seralizer::ItemStackSerializer::from(stack),
-        )];
-        let packet = pumpkin_protocol::java::client::play::CSetEquipment::new(
-            pumpkin_protocol::codec::var_int::VarInt(entity_id as i32),
-            equipment,
-        );
-        player.try_send_client_packet(&packet);
-        Ok(())
-    }
-    async fn delete_message_by_signature(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<Player>,
-        signature: Vec<u8>,
-    ) -> wasmtime::Result<()> {
-        let player = accessor.get_res(&player)?;
-        if let Some(client) = player.client.java() {
-            let packet =
-                pumpkin_protocol::java::client::play::CDeleteChat::from_signature(&signature);
-            client.try_send_packet(&packet);
-        }
-        Ok(())
-    }
-
-    async fn delete_message_by_id(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<Player>,
-        signature_id: i32,
-    ) -> wasmtime::Result<()> {
-        let player = accessor.get_res(&player)?;
-        if let Some(client) = player.client.java() {
-            let packet =
-                pumpkin_protocol::java::client::play::CDeleteChat::from_cache_id(signature_id);
-            client.try_send_packet(&packet);
-        }
-        Ok(())
-    }
-
-    async fn transfer(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<Player>,
-        host: String,
-        port: u16,
-    ) -> wasmtime::Result<bool> {
-        let player = accessor.get_res(&player)?;
-        run_blocking(accessor, move || player.transfer(&host, port).is_some()).await
-    }
-
-    async fn open_gui(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<Player>,
-        gui: Resource<pumpkin::plugin::gui::Gui>,
-    ) -> wasmtime::Result<()> {
-        let (player, gui) = accessor.with(|mut host| -> wasmtime::Result<_> {
-            let state = host.get();
-            let gui = state.take(gui)?;
-            Ok((state.get(&player)?.clone(), gui))
-        })?;
-
-        let (window_type, inventory, allow_grab_items, allow_put_items, title) = (async move {
-            let gui = gui.lock().await;
-            (
-                gui.window_type,
-                gui.inventory.clone(),
-                gui.allow_grab_items,
-                gui.allow_put_items,
-                gui.title.clone(),
-            )
-        })
-        .await;
-
-        run_blocking(accessor, move || {
-            player.increment_screen_handler_sync_id();
-            let sync_id = player.screen_handler_sync_id.load(Ordering::Relaxed);
-            let screen_handler: Arc<
-                std::sync::Mutex<dyn pumpkin_inventory::screen_handler::ScreenHandler>,
-            > = Arc::new(std::sync::Mutex::new(PluginScreenHandler::new(
-                sync_id,
-                window_type,
-                player.inventory(),
-                &inventory,
-                allow_grab_items,
-                allow_put_items,
-            )));
-            player.open_handled_screen_direct(screen_handler, &title);
-        })
-        .await
-    }
-
-    async fn ban(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<Player>,
-        options: pumpkin::plugin::player::BanPlayerOptions,
-    ) -> wasmtime::Result<()> {
-        let pumpkin::plugin::player::BanPlayerOptions {
-            reason,
-            source,
-            expires_at_utc,
-            duration_seconds,
-            kick_if_online,
-            log_to_console,
-        } = options;
-        let (player, server, reason) = accessor.with(|mut host| -> wasmtime::Result<_> {
-            let state = host.get();
-            let reason = reason.map(|t| state.take(t)).transpose()?;
-            Ok((
-                state.get(&player)?.clone(),
-                state.require_server().cloned()?,
-                reason,
-            ))
-        })?;
-        let expires = pumpkin_plugin_host::bans::parse_ban_expiry(
-            expires_at_utc.as_deref(),
-            duration_seconds,
-        )
-        .map_err(wasmtime::Error::msg)?;
-
-        run_blocking(accessor, move || {
-            player.ban_explicit(
-                &server,
-                reason,
-                source,
-                expires,
-                kick_if_online,
-                log_to_console,
-            );
-        })
-        .await
-    }
-
-    async fn ban_ip(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<Player>,
-        options: pumpkin::plugin::player::BanIpOptions,
-    ) -> wasmtime::Result<()> {
-        let pumpkin::plugin::player::BanIpOptions {
-            reason,
-            source,
-            expires_at_utc,
-            duration_seconds,
-            kick_matching_players,
-            log_to_console,
-        } = options;
-        let (player, server, reason) = accessor.with(|mut host| -> wasmtime::Result<_> {
-            let state = host.get();
-            let reason = reason.map(|t| state.take(t)).transpose()?;
-            Ok((
-                state.get(&player)?.clone(),
-                state.require_server().cloned()?,
-                reason,
-            ))
-        })?;
-        let expires = pumpkin_plugin_host::bans::parse_ban_expiry(
-            expires_at_utc.as_deref(),
-            duration_seconds,
-        )
-        .map_err(wasmtime::Error::msg)?;
-
-        run_blocking(accessor, move || {
-            player.ban_ip_explicit(
-                &server,
-                reason,
-                source,
-                expires,
-                kick_matching_players,
-                log_to_console,
-            );
-        })
-        .await
-    }
-}
-
 impl pumpkin::plugin::player::HostJavaPlayer for PluginHostState {
-    fn get_version(
-        &mut self,
-        player: Resource<pumpkin::plugin::player::JavaPlayer>,
-    ) -> wasmtime::Result<pumpkin::plugin::player::JavaMinecraftVersion> {
-        let player = self.get(&player)?.clone();
-
-        let client = player
-            .client
-            .java()
-            .ok_or_else(|| wasmtime::Error::msg("Not a java player"))?;
-        Ok(to_wasm_java_version(client.version.load()))
-    }
-
-    fn get_connection_id(
-        &mut self,
-        player: Resource<pumpkin::plugin::player::JavaPlayer>,
-    ) -> wasmtime::Result<u64> {
-        let player = self.get(&player)?.clone();
-
-        let client = player
-            .client
-            .java()
-            .ok_or_else(|| wasmtime::Error::msg("Not a java player"))?;
-        Ok(client.id)
-    }
-
     fn send_raw_packet(
         &mut self,
         player: Resource<pumpkin::plugin::player::JavaPlayer>,
@@ -1546,127 +1176,6 @@ impl pumpkin::plugin::player::HostJavaPlayer for PluginHostState {
             .java()
             .ok_or_else(|| wasmtime::Error::msg("Not a java player"))?;
         client.try_enqueue_raw_packet_direct(packet_id, &payload);
-        Ok(())
-    }
-
-    fn get_brand(
-        &mut self,
-        player: Resource<pumpkin::plugin::player::JavaPlayer>,
-    ) -> wasmtime::Result<String> {
-        let player = self.get(&player)?.clone();
-
-        let client = player
-            .client
-            .java()
-            .ok_or_else(|| wasmtime::Error::msg("Not a java player"))?;
-        Ok(client.brand.load().as_ref().clone().unwrap_or_default())
-    }
-
-    fn get_server_address(
-        &mut self,
-        player: Resource<pumpkin::plugin::player::JavaPlayer>,
-    ) -> wasmtime::Result<String> {
-        let player = self.get(&player)?.clone();
-
-        let client = player
-            .client
-            .java()
-            .ok_or_else(|| wasmtime::Error::msg("Not a java player"))?;
-        Ok(client.server_address.clone())
-    }
-
-    fn get_settings(
-        &mut self,
-        player: Resource<pumpkin::plugin::player::JavaPlayer>,
-    ) -> wasmtime::Result<pumpkin::plugin::player::JavaPlayerSettings> {
-        let player = self.get(&player)?.clone();
-
-        let config = player.config.load();
-        let mask = config.skin_parts;
-        let mut parts = SkinParts::empty();
-        if mask & 0x01 != 0 {
-            parts |= SkinParts::CAPE;
-        }
-        if mask & 0x02 != 0 {
-            parts |= SkinParts::JACKET;
-        }
-        if mask & 0x04 != 0 {
-            parts |= SkinParts::LEFT_SLEEVE;
-        }
-        if mask & 0x08 != 0 {
-            parts |= SkinParts::RIGHT_SLEEVE;
-        }
-        if mask & 0x10 != 0 {
-            parts |= SkinParts::LEFT_PANTS_LEG;
-        }
-        if mask & 0x20 != 0 {
-            parts |= SkinParts::RIGHT_PANTS_LEG;
-        }
-        if mask & 0x40 != 0 {
-            parts |= SkinParts::HAT;
-        }
-
-        Ok(pumpkin::plugin::player::JavaPlayerSettings {
-            locale: config.locale.clone(),
-            view_distance: config.view_distance.get(),
-            chat_mode: to_wasm_chat_mode(&config.chat_mode),
-            chat_colors: config.chat_colors,
-            skin_parts: parts,
-            main_hand: match config.main_hand {
-                pumpkin_util::Hand::Left => pumpkin::plugin::common::Hand::Left,
-                pumpkin_util::Hand::Right => pumpkin::plugin::common::Hand::Right,
-            },
-            text_filtering: config.text_filtering,
-            server_listing: config.server_listing,
-        })
-    }
-
-    fn get_scoreboard(
-        &mut self,
-        player: Resource<pumpkin::plugin::player::JavaPlayer>,
-    ) -> wasmtime::Result<Resource<pumpkin::plugin::scoreboard::Scoreboard>> {
-        let player = self.get(&player)?.clone();
-        self.add(crate::state::ScoreboardProvider::Player(player))
-    }
-
-    fn reset_scoreboard(
-        &mut self,
-        player: Resource<pumpkin::plugin::player::JavaPlayer>,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?.clone();
-        player.reset_scoreboard();
-        Ok(())
-    }
-
-    fn send_game_event(
-        &mut self,
-        player: Resource<pumpkin::plugin::player::JavaPlayer>,
-        event: pumpkin::plugin::player::ClientGameEvent,
-        value: f32,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?.clone();
-
-        let internal_event = from_wit_client_game_event(event);
-        player.send_game_event(internal_event, value);
-        Ok(())
-    }
-
-    fn send_entity_status(
-        &mut self,
-        player: Resource<pumpkin::plugin::player::JavaPlayer>,
-        entity_id: i32,
-        status: pumpkin::plugin::entity_statuses::EntityStatus,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?.clone();
-
-        // SAFETY: The WIT enum variants and discriminants are 1:1 generated from entity_statuses.json
-        let internal_status: pumpkin_data::entity_status::EntityStatus =
-            unsafe { std::mem::transmute(status as u8) };
-        let packet = pumpkin_protocol::java::client::play::CEntityStatus::new(
-            entity_id,
-            internal_status as u8 as i8,
-        );
-        player.try_send_client_packet(&packet);
         Ok(())
     }
 
@@ -1711,271 +1220,9 @@ impl pumpkin::plugin::player::HostJavaPlayerWithStore<PluginHostState>
         }
         Ok(())
     }
-
-    async fn send_custom_payload(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<pumpkin::plugin::player::JavaPlayer>,
-        channel: String,
-        data: Vec<u8>,
-    ) -> wasmtime::Result<()> {
-        let player = accessor.get_res(&player)?.clone();
-
-        if let pumpkin_core::net::ClientPlatform::Java(_) = player.client.as_ref() {
-            player
-                .send_client_packet(&pumpkin_protocol::java::client::play::CCustomPayload::new(
-                    &channel, &data,
-                ))
-                .await;
-        }
-        Ok(())
-    }
-
-    async fn send_resource_pack(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<pumpkin::plugin::player::JavaPlayer>,
-        pack: pumpkin::plugin::player::JavaResourcePack,
-    ) -> wasmtime::Result<()> {
-        let player = accessor.get_res(&player)?;
-
-        let uuid = Uuid::from_wit(&pack.id);
-        let prompt_message = pack
-            .prompt_message
-            .map(|t| accessor.take_res(t))
-            .transpose()?;
-
-        if let pumpkin_core::net::ClientPlatform::Java(client) = player.client.as_ref() {
-            client.try_send_packet(
-                &pumpkin_protocol::java::client::play::CAddResourcePack::new(
-                    &uuid,
-                    &pack.url,
-                    &pack.hash,
-                    pack.forced,
-                    prompt_message,
-                ),
-            );
-        }
-        Ok(())
-    }
-
-    async fn remove_resource_pack(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<pumpkin::plugin::player::JavaPlayer>,
-        id: pumpkin::plugin::uuid::Uuid,
-    ) -> wasmtime::Result<()> {
-        let player = accessor.get_res(&player)?;
-
-        let uuid = Uuid::from_wit(&id);
-
-        if let pumpkin_core::net::ClientPlatform::Java(client) = player.client.as_ref() {
-            client.try_send_packet(
-                &pumpkin_protocol::java::client::play::CRemoveResourcePack::new(Some(&uuid)),
-            );
-        }
-        Ok(())
-    }
-
-    async fn clear_resource_packs(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<pumpkin::plugin::player::JavaPlayer>,
-    ) -> wasmtime::Result<()> {
-        let player = accessor.get_res(&player)?;
-
-        if let pumpkin_core::net::ClientPlatform::Java(client) = player.client.as_ref() {
-            client.try_send_packet(
-                &pumpkin_protocol::java::client::play::CRemoveResourcePack::new(None),
-            );
-        }
-        Ok(())
-    }
-
-    #[allow(clippy::too_many_lines)]
-    async fn show_dialog(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<pumpkin::plugin::player::JavaPlayer>,
-        dialog: Dialog,
-    ) -> wasmtime::Result<()> {
-        let (player, protocol_dialog) = accessor.with(|mut host| -> wasmtime::Result<_> {
-            let state = host.get();
-            let protocol_dialog = super::events::dialog::take_dialog(state, dialog)?;
-            Ok((state.get(&player)?.clone(), protocol_dialog))
-        })?;
-
-        let operation = async move {
-            if let Some(server) = player.world().server.upgrade() {
-                let mut event =
-                    pumpkin_core::plugin::api::events::dialog::dialog_show::DialogShowEvent::new(
-                        player.clone(),
-                        protocol_dialog.clone(),
-                    );
-                event = server.plugin_manager.fire(&server, event).await;
-                if event.cancelled {
-                    return Ok(());
-                }
-            }
-
-            if let pumpkin_core::net::ClientPlatform::Java(client) = player.client.as_ref() {
-                match client.connection_state.load() {
-                    pumpkin_protocol::ConnectionState::Config => {
-                        client.try_send_packet(
-                            &pumpkin_protocol::java::client::config::CConfigShowDialog::new(
-                                pumpkin_protocol::IdOr::Value(DialogNBT::from_dialog(
-                                    &protocol_dialog,
-                                )),
-                            ),
-                        );
-                    }
-                    pumpkin_protocol::ConnectionState::Play => {
-                        client.try_send_packet(
-                            &pumpkin_protocol::java::client::play::CPlayShowDialog::new(
-                                pumpkin_protocol::IdOr::Value(DialogNBT::from_dialog(
-                                    &protocol_dialog,
-                                )),
-                            ),
-                        );
-                    }
-                    _ => {}
-                }
-            }
-
-            Ok(())
-        };
-
-        in_active_context(accessor, operation).await?
-    }
-
-    async fn clear_dialog(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<pumpkin::plugin::player::JavaPlayer>,
-    ) -> wasmtime::Result<()> {
-        let player = accessor.with(|mut host| -> wasmtime::Result<_> {
-            let state = host.get();
-            let player = state.get(&player)?.clone();
-            Ok(player)
-        })?;
-
-        let operation = async move {
-            if let Some(server) = player.world().server.upgrade() {
-                let mut event =
-                    pumpkin_core::plugin::api::events::dialog::dialog_clear::DialogClearEvent::new(
-                        player.clone(),
-                    );
-                event = server.plugin_manager.fire(&server, event).await;
-                if event.cancelled {
-                    return Ok(());
-                }
-            }
-
-            if let pumpkin_core::net::ClientPlatform::Java(client) = player.client.as_ref() {
-                match client.connection_state.load() {
-                    pumpkin_protocol::ConnectionState::Config => {
-                        client.try_send_packet(
-                            &pumpkin_protocol::java::client::config::CConfigClearDialog::new(),
-                        );
-                    }
-                    pumpkin_protocol::ConnectionState::Play => {
-                        client.try_send_packet(
-                            &pumpkin_protocol::java::client::play::CPlayClearDialog::new(),
-                        );
-                    }
-                    _ => {}
-                }
-            }
-
-            Ok(())
-        };
-
-        in_active_context(accessor, operation).await?
-    }
-
-    async fn kick(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<pumpkin::plugin::player::JavaPlayer>,
-        options: pumpkin::plugin::player::JavaKickOptions,
-    ) -> wasmtime::Result<()> {
-        let (player, reason) = accessor.with(|mut host| -> wasmtime::Result<_> {
-            let state = host.get();
-            let player = state.get(&player)?.clone();
-            let reason = state.take(options.reason)?;
-            Ok((player, reason))
-        })?;
-
-        if options.log_to_console {
-            tracing::info!(
-                "Kicking Java player {} ({}): {}",
-                player.gameprofile.name,
-                player.gameprofile.id,
-                reason.clone().to_pretty_console()
-            );
-        }
-
-        let operation = async move {
-            if let Some(server) = player.world().server.upgrade()
-                && let Some(player_arc) = player.world().get_player_by_uuid(player.gameprofile.id)
-            {
-                let mut event =
-                    pumpkin_core::plugin::api::events::player::player_kick::PlayerKickEvent::new(
-                        player_arc,
-                        reason.clone().to_pretty_console(),
-                    );
-                event = server.plugin_manager.fire(&server, event).await;
-                if event.cancelled {
-                    return Ok(());
-                }
-            }
-
-            let send_packet = options.teardown_policy
-                != pumpkin::plugin::player::SocketTeardownPolicy::DropConnection;
-            if let pumpkin_core::net::ClientPlatform::Java(java) = player.client.as_ref() {
-                java.kick_explicit(&reason, send_packet).await;
-            }
-
-            Ok(())
-        };
-
-        in_active_context(accessor, operation).await?
-    }
 }
 
 impl pumpkin::plugin::player::HostBedrockPlayer for PluginHostState {
-    fn get_version(
-        &mut self,
-        player: Resource<pumpkin::plugin::player::BedrockPlayer>,
-    ) -> wasmtime::Result<pumpkin::plugin::player::BedrockMinecraftVersion> {
-        let player = self.get(&player)?;
-
-        if let pumpkin_core::net::ClientPlatform::Bedrock(client) = player.client.as_ref() {
-            Ok(to_wasm_bedrock_version(client.version.load()))
-        } else {
-            Ok(pumpkin::plugin::player::BedrockMinecraftVersion::Unknown)
-        }
-    }
-
-    fn get_protocol_version(
-        &mut self,
-        player: Resource<pumpkin::plugin::player::BedrockPlayer>,
-    ) -> wasmtime::Result<u32> {
-        let player = self.get(&player)?;
-
-        if let pumpkin_core::net::ClientPlatform::Bedrock(client) = player.client.as_ref() {
-            Ok(client.protocol_version.load(Ordering::Relaxed))
-        } else {
-            Ok(0)
-        }
-    }
-
-    fn get_connection_id(
-        &mut self,
-        player: Resource<pumpkin::plugin::player::BedrockPlayer>,
-    ) -> wasmtime::Result<u64> {
-        let player = self.get(&player)?;
-
-        if let pumpkin_core::net::ClientPlatform::Bedrock(client) = player.client.as_ref() {
-            Ok(client.id)
-        } else {
-            Ok(0)
-        }
-    }
-
     fn send_raw_packet(
         &mut self,
         player: Resource<pumpkin::plugin::player::BedrockPlayer>,
@@ -1990,156 +1237,6 @@ impl pumpkin::plugin::player::HostBedrockPlayer for PluginHostState {
         Ok(())
     }
 
-    fn get_ability(
-        &mut self,
-        player: Resource<pumpkin::plugin::player::BedrockPlayer>,
-        ability: pumpkin::plugin::player::BedrockAbility,
-    ) -> wasmtime::Result<bool> {
-        let player = self.get(&player)?.clone();
-
-        let ability = from_wasm_bedrock_ability(ability);
-        let abilities = player.abilities.lock_ignore_poison();
-
-        match ability {
-            pumpkin_protocol::bedrock::client::update_abilities::Ability::Build
-            | pumpkin_protocol::bedrock::client::update_abilities::Ability::Mine => {
-                Ok(abilities.allow_modify_world)
-            }
-            pumpkin_protocol::bedrock::client::update_abilities::Ability::Invulnerable => {
-                Ok(abilities.invulnerable)
-            }
-            pumpkin_protocol::bedrock::client::update_abilities::Ability::Flying => {
-                Ok(abilities.flying)
-            }
-            pumpkin_protocol::bedrock::client::update_abilities::Ability::MayFly => {
-                Ok(abilities.allow_flying)
-            }
-            pumpkin_protocol::bedrock::client::update_abilities::Ability::Instabuild => {
-                Ok(abilities.creative)
-            }
-            _ => Ok(false), // Most Bedrock-specific abilities aren't tracked in generic Abilities struct yet
-        }
-    }
-
-    fn set_ability(
-        &mut self,
-        player: Resource<pumpkin::plugin::player::BedrockPlayer>,
-        ability: pumpkin::plugin::player::BedrockAbility,
-        value: bool,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?.clone();
-
-        let ability = from_wasm_bedrock_ability(ability);
-        {
-            let mut abilities = player.abilities.lock_ignore_poison();
-            match ability {
-                pumpkin_protocol::bedrock::client::update_abilities::Ability::Build
-                | pumpkin_protocol::bedrock::client::update_abilities::Ability::Mine => {
-                    abilities.allow_modify_world = value;
-                }
-                pumpkin_protocol::bedrock::client::update_abilities::Ability::Invulnerable => {
-                    abilities.invulnerable = value;
-                }
-                pumpkin_protocol::bedrock::client::update_abilities::Ability::Flying => {
-                    abilities.flying = value;
-                }
-                pumpkin_protocol::bedrock::client::update_abilities::Ability::MayFly => {
-                    abilities.allow_flying = value;
-                }
-                pumpkin_protocol::bedrock::client::update_abilities::Ability::Instabuild => {
-                    abilities.creative = value;
-                }
-                _ => {} // Not supported yet
-            }
-        };
-        player.send_abilities_update();
-        Ok(())
-    }
-
-    fn get_status_flag(
-        &mut self,
-        player: Resource<pumpkin::plugin::player::BedrockPlayer>,
-        flag: pumpkin::plugin::player::BedrockStatusFlag,
-    ) -> wasmtime::Result<bool> {
-        let player = self.get(&player)?.clone();
-
-        let flag_index = from_wasm_bedrock_status_flag(flag);
-        if flag_index < 64 {
-            let flags = player
-                .living_entity
-                .entity
-                .bedrock_flags
-                .load(Ordering::Relaxed);
-            Ok((flags & (1 << flag_index)) != 0)
-        } else {
-            let flags = player
-                .living_entity
-                .entity
-                .bedrock_flags_two
-                .load(Ordering::Relaxed);
-            Ok((flags & (1 << (flag_index - 64))) != 0)
-        }
-    }
-
-    fn get_settings(
-        &mut self,
-        player: Resource<pumpkin::plugin::player::BedrockPlayer>,
-    ) -> wasmtime::Result<pumpkin::plugin::player::BedrockPlayerSettings> {
-        let player = self.get(&player)?.clone();
-
-        if let pumpkin_core::net::ClientPlatform::Bedrock(client) = player.client.as_ref() {
-            let data = client.client_data.load();
-            (**data).as_ref().map_or_else(
-                || Err(wasmtime::Error::msg("client data not available")),
-                |data| {
-                    Ok(pumpkin::plugin::player::BedrockPlayerSettings {
-                        game_version: data.game_version.clone(),
-                        device_os: to_wasm_bedrock_device_os(data.device_os),
-                        device_id: data.device_id.clone(),
-                        device_model: data.device_model.clone(),
-                        language_code: data.language_code.clone(),
-                        current_input_mode: to_wasm_bedrock_input_mode(data.current_input_mode),
-                        default_input_mode: to_wasm_bedrock_input_mode(data.default_input_mode),
-                        ui_profile: to_wasm_bedrock_ui_profile(data.ui_profile),
-                        gui_scale: data.gui_scale,
-                        is_editor_mode: data.client_is_editor_capable,
-                        max_view_distance: data.max_view_distance,
-                        memory_tier: data.memory_tier,
-                        graphics_mode: to_wasm_bedrock_graphics_mode(data.graphics_mode),
-                        playfab_id: data.play_fab_id.clone(),
-                        client_random_id: data.client_random_id,
-                        platform_offline_id: data.platform_offline_id.clone(),
-                        platform_online_id: data.platform_online_id.clone(),
-                        skin_id: data.skin_id.clone(),
-                        arm_size: data.arm_size.clone(),
-                        is_persona_skin: data.persona_skin,
-                        is_premium_skin: data.premium_skin,
-                        is_trusted_skin: data.trusted_skin,
-                    })
-                },
-            )
-        } else {
-            Err(wasmtime::Error::msg("not a bedrock player"))
-        }
-    }
-
-    fn get_scoreboard(
-        &mut self,
-        player: Resource<pumpkin::plugin::player::BedrockPlayer>,
-    ) -> wasmtime::Result<Resource<pumpkin::plugin::scoreboard::BedrockScoreboard>> {
-        let player = self.get(&player)?.clone();
-        self.add(player)
-    }
-
-    fn reset_scoreboard(
-        &mut self,
-        player: Resource<pumpkin::plugin::player::BedrockPlayer>,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?.clone();
-        player.reset_scoreboard();
-        Ok(())
-    }
-
     fn drop(
         &mut self,
         rep: Resource<pumpkin::plugin::player::BedrockPlayer>,
@@ -2151,88 +1248,6 @@ impl pumpkin::plugin::player::HostBedrockPlayer for PluginHostState {
 impl pumpkin::plugin::player::HostBedrockPlayerWithStore<PluginHostState>
     for HasSelf<PluginHostState>
 {
-    async fn set_status_flag(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<pumpkin::plugin::player::BedrockPlayer>,
-        flag: pumpkin::plugin::player::BedrockStatusFlag,
-        value: bool,
-    ) -> wasmtime::Result<()> {
-        let player = accessor.get_res(&player)?.clone();
-
-        let flag_index = from_wasm_bedrock_status_flag(flag);
-        if flag_index < 64 {
-            let mut flags = player
-                .living_entity
-                .entity
-                .bedrock_flags
-                .load(Ordering::Relaxed);
-            if value {
-                flags |= 1 << flag_index;
-            } else {
-                flags &= !(1 << flag_index);
-            }
-            player
-                .living_entity
-                .entity
-                .bedrock_flags
-                .store(flags, Ordering::Relaxed);
-        } else {
-            let mut flags = player
-                .living_entity
-                .entity
-                .bedrock_flags_two
-                .load(Ordering::Relaxed);
-            if value {
-                flags |= 1 << (flag_index - 64);
-            } else {
-                flags &= !(1 << (flag_index - 64));
-            }
-            player
-                .living_entity
-                .entity
-                .bedrock_flags_two
-                .store(flags, Ordering::Relaxed);
-        }
-
-        let mut metadata = SyncedActorDataList(std::collections::HashMap::new());
-        metadata.set(
-            entity_data_key::FLAGS,
-            MetadataValue::Int64(
-                player
-                    .living_entity
-                    .entity
-                    .bedrock_flags
-                    .load(Ordering::Relaxed),
-            ),
-        );
-        metadata.set(
-            entity_data_key::FLAGS_TWO,
-            MetadataValue::Int64(
-                player
-                    .living_entity
-                    .entity
-                    .bedrock_flags_two
-                    .load(Ordering::Relaxed),
-            ),
-        );
-
-        let packet = CSetActorData {
-            target_runtime_id: VarULong(player.get_entity().entity_id as u64),
-            actor_data: metadata,
-            synced_properties: PropertySyncData {
-                int_entries_list: std::collections::HashMap::new(),
-                float_entries_list: std::collections::HashMap::new(),
-            },
-            tick: VarULong(0),
-        };
-
-        if let pumpkin_core::net::ClientPlatform::Bedrock(client) = player.client.as_ref() {
-            in_active_context(accessor, client.send_packet(&packet)).await?;
-        }
-
-        Ok(())
-    }
-
     async fn send_packet(
         accessor: &Accessor<PluginHostState, Self>,
         player: Resource<pumpkin::plugin::player::BedrockPlayer>,
@@ -2244,146 +1259,5 @@ impl pumpkin::plugin::player::HostBedrockPlayerWithStore<PluginHostState>
             in_active_context(accessor, player.client.send_packet_now_data(bytes)).await?;
         }
         Ok(())
-    }
-
-    async fn open_form(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<pumpkin::plugin::player::BedrockPlayer>,
-        form: Form,
-    ) -> wasmtime::Result<u32> {
-        let player = accessor.get_res(&player)?.clone();
-
-        if let pumpkin_core::net::ClientPlatform::Bedrock(client) = player.client.as_ref() {
-            let form_id = client.next_form_id.fetch_add(1, Ordering::Relaxed);
-
-            let locale_str = player.config.load().locale.clone();
-            let locale = Locale::from_str(&locale_str).unwrap_or(Locale::EnUs);
-
-            let form_json = match form {
-                Form::Simple(simple) => {
-                    accessor.with(|mut host| host.get().serialize_simple_form(simple, locale))
-                }
-                Form::Modal(modal) => {
-                    accessor.with(|mut host| host.get().serialize_modal_form(modal, locale))
-                }
-                Form::Custom(custom) => {
-                    accessor.with(|mut host| host.get().serialize_custom_form(custom, locale))
-                }
-            };
-
-            let packet = CModalFormRequest {
-                form_id: pumpkin_protocol::codec::var_uint::VarUInt(form_id),
-                form_ui_json: form_json.to_string(),
-            };
-            in_active_context(accessor, client.send_packet(&packet)).await?;
-
-            Ok(form_id)
-        } else {
-            Ok(0)
-        }
-    }
-
-    async fn send_resource_packs_info(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<pumpkin::plugin::player::BedrockPlayer>,
-        info: pumpkin::plugin::player::BedrockResourcePacksInfo,
-    ) -> wasmtime::Result<()> {
-        let player = accessor.get_res(&player)?.clone();
-
-        if let pumpkin_core::net::ClientPlatform::Bedrock(client) = player.client.as_ref() {
-            let entries = info
-                .packs
-                .into_iter()
-                .map(
-                    |p| pumpkin_protocol::bedrock::client::resource_packs_info::PackInfoData {
-                        pack_id_version: PackIdVersion::new(Uuid::from_wit(&p.id), p.version),
-                        pack_size: p.size,
-                        cdn_url: p.download_url,
-                        content_key: p.content_key.unwrap_or_default(),
-                        subpack_name: p.sub_pack_name.unwrap_or_default(),
-                        content_identity: p.content_id.unwrap_or_default(),
-                        has_scripts: p.has_scripts,
-                        is_addon_pack: p.addon_pack,
-                        is_ray_tracing_capable: p.rtx_enabled,
-                    },
-                )
-                .collect();
-
-            let world_template_id = info
-                .world_template_id
-                .map_or_else(uuid::Uuid::nil, |id| Uuid::from_wit(&id));
-
-            let packs_info =
-                pumpkin_protocol::bedrock::client::resource_packs_info::CResourcePacksInfo {
-                    resource_pack_required: info.required,
-                    has_addon_packs: info.has_addon_packs,
-                    has_scripts: info.has_scripts,
-                    force_disable_vibrant_visuals: info.is_vibrant_visuals_force_disabled,
-                    world_template_id_and_version: PackIdVersion::new(
-                        world_template_id,
-                        info.world_template_version.unwrap_or_default(),
-                    ),
-                    resource_packs: entries,
-                };
-
-            in_active_context(accessor, client.send_packet(&packs_info)).await?;
-        }
-        Ok(())
-    }
-    async fn kick(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<pumpkin::plugin::player::BedrockPlayer>,
-        options: pumpkin::plugin::player::BedrockKickOptions,
-    ) -> wasmtime::Result<()> {
-        let player = accessor.with(|mut host| -> wasmtime::Result<_> {
-            let state = host.get();
-            let player = state.get(&player)?.clone();
-            Ok(player)
-        })?;
-
-        let disconnect_reason = from_wasm_bedrock_disconnect_reason(options.reason);
-        if options.log_to_console {
-            tracing::info!(
-                "Kicking Bedrock player {} ({}) [Reason: {:?}]: {}",
-                player.gameprofile.name,
-                player.gameprofile.id,
-                disconnect_reason,
-                options.message
-            );
-        }
-
-        let operation = async move {
-            if let Some(server) = player.world().server.upgrade()
-                && let Some(player_arc) = player.world().get_player_by_uuid(player.gameprofile.id)
-            {
-                let mut event =
-                    pumpkin_core::plugin::api::events::player::player_kick::PlayerKickEvent::new(
-                        player_arc,
-                        options.message.clone(),
-                    );
-                event = server.plugin_manager.fire(&server, event).await;
-                if event.cancelled {
-                    return Ok(());
-                }
-            }
-
-            let send_packet = options.teardown_policy
-                != pumpkin::plugin::player::SocketTeardownPolicy::DropConnection;
-            if let pumpkin_core::net::ClientPlatform::Bedrock(bedrock) = player.client.as_ref() {
-                bedrock
-                    .kick_explicit(
-                        disconnect_reason,
-                        options.message,
-                        options.skip_message,
-                        options.filtered_message,
-                        send_packet,
-                    )
-                    .await;
-            }
-
-            Ok(())
-        };
-
-        in_active_context(accessor, operation).await?
     }
 }

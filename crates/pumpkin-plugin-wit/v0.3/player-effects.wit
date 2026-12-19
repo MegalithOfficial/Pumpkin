@@ -4,6 +4,8 @@ interface player-effects {
     use particles.{particle};
     use sounds.{sound};
     use sounds.{sound-category};
+    use %world.{equipment-slot};
+    use item-stack.{item-stack};
     use player.{player};
     use text.{text-component};
     use %world.{entity};
@@ -14,6 +16,10 @@ interface player-effects {
         remove,
         replace,
     }
+
+    /// Overrides one equipment slot for this viewer without changing the entity's inventory.
+    /// A missing stack clears the displayed slot. The caller keeps the supplied stack.
+    show-equipment: async func(player: borrow<player>, entity-id: s32, slot: equipment-slot, item: option<borrow<item-stack>>);
 
     /// Sends a system message to chat, or to the action bar when overlay is true.
     send-system-message: func(player: borrow<player>, text: borrow<text-component>, overlay: bool);

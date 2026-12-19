@@ -8,6 +8,17 @@ use pumpkin_util::text::TextComponent;
 use std::{net::IpAddr, sync::RwLockWriteGuard};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
+#[api(resource = "player")]
+pub type Player = crate::players::Player;
+
+/// Selects the identity to ban using a live player handle.
+#[api]
+#[derive(Clone, Copy)]
+pub enum BanTarget {
+    Profile,
+    Ip,
+}
+
 /// Settings for a server-wide player or IP ban.
 #[api]
 pub struct BanOptions {
@@ -66,8 +77,7 @@ impl From<&data::BannedIpEntry> for BannedIpEntry {
     }
 }
 
-/// A relative duration overrides the timestamp. Legacy guests use a missing
-/// or unrecognized timestamp for a permanent ban.
+/// A relative duration overrides the timestamp. Invalid deadlines must not produce permanent bans.
 pub fn parse_ban_expiry(
     expires: Option<&str>,
     duration: Option<u64>,
@@ -87,9 +97,10 @@ pub fn parse_ban_expiry(
     let legacy = time::macros::format_description!(
         "[year]-[month]-[day] [hour]:[minute]:[second][offset_hour sign:mandatory]:[offset_minute]"
     );
-    Ok(OffsetDateTime::parse(text, &Rfc3339)
+    OffsetDateTime::parse(text, &Rfc3339)
         .or_else(|_| OffsetDateTime::parse(text, legacy))
-        .ok())
+        .map(Some)
+        .map_err(|_| "Invalid ban expiration timestamp")
 }
 
 fn players<'a>(ctx: &HostContext<'a>) -> HostResult<RwLockWriteGuard<'a, BannedPlayerList>> {
@@ -214,6 +225,56 @@ pub fn unban_ip(ctx: &HostContext<'_>, ip: &str) -> HostResult<bool> {
     Ok(true)
 }
 
+/// Bans a player's profile or current IP without requiring the guest to look up either.
+/// An IP ban can disconnect all players sharing the address. Simulated players have no IP.
+#[api(blocking)]
+pub fn ban_connected(
+    ctx: &HostContext<'_>,
+    player: &Player,
+    target: BanTarget,
+    options: BanOptions,
+) -> HostResult<()> {
+    let server = ctx.require_server()?;
+    let expires = parse_ban_expiry(options.expires_at_utc.as_deref(), options.duration_seconds)?;
+    ConnectedBan {
+        reason: options.reason.map(TextComponent::text),
+        source: options.source,
+        expires,
+        kick: options.kick,
+        log_to_console: options.log_to_console,
+    }
+    .apply(server, player, target);
+    Ok(())
+}
+
+/// Resolved ban details. Released players supplied formatted kick text and a deadline
+/// measured before the blocking task was queued.
+pub struct ConnectedBan {
+    pub reason: Option<TextComponent>,
+    pub source: Option<String>,
+    pub expires: Option<OffsetDateTime>,
+    pub kick: bool,
+    pub log_to_console: bool,
+}
+
+impl ConnectedBan {
+    pub fn apply(self, server: &pumpkin_core::server::Server, player: &Player, target: BanTarget) {
+        let ban = match target {
+            BanTarget::Profile => pumpkin_core::entity::player::Player::ban_explicit,
+            BanTarget::Ip => pumpkin_core::entity::player::Player::ban_ip_explicit,
+        };
+        ban(
+            player,
+            server,
+            self.reason,
+            self.source,
+            self.expires,
+            self.kick,
+            self.log_to_console,
+        );
+    }
+}
+
 /// Bans an offline or online player by UUID.
 #[api(blocking)]
 pub fn ban_player(
@@ -320,7 +381,7 @@ mod tests {
         assert!(parse_ban_expiry(Some("forever"), Some(60)).is_ok_and(|value| value.is_some()));
         assert!(parse_ban_expiry(None, Some(u64::MAX)).is_err());
         assert!(parse_ban_expiry(None, Some(i64::MAX as u64)).is_err());
-        assert_eq!(parse_ban_expiry(Some("invalid"), None), Ok(None));
+        assert!(parse_ban_expiry(Some("invalid"), None).is_err());
         assert_eq!(
             parse_ban_expiry(Some("1970-01-01 01:00:00+01:00"), None),
             Ok(Some(OffsetDateTime::UNIX_EPOCH))

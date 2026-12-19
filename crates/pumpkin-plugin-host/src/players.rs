@@ -976,3 +976,161 @@ pub fn remove_effect(player: &Player, effect: EffectType) {
 pub fn clear_effects(player: &Player) {
     player.remove_all_effects();
 }
+
+#[api(import = "player", name = "player-abilities")]
+pub type PlayerAbilities = pumpkin_core::entity::player::Abilities;
+#[api(import = "player", name = "player-skin")]
+pub type PlayerSkin = Textures;
+#[api(import = "player", name = "skin-parts")]
+pub type SkinParts = u8;
+
+pub struct Textures {
+    pub value: String,
+    pub signature: Option<String>,
+}
+
+/// Reads a consistent snapshot of flight, damage immunity and building abilities.
+#[api]
+#[must_use]
+pub fn abilities(player: &Player) -> PlayerAbilities {
+    *player
+        .abilities
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Replaces all abilities and sends the update without changing the game mode.
+#[api]
+pub fn set_abilities(player: &Player, abilities: PlayerAbilities) {
+    *player
+        .abilities
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = abilities;
+    player.send_abilities_update();
+}
+
+/// Returns the profile's encoded textures and optional signature, if present.
+#[api]
+#[must_use]
+pub fn skin(player: &Player) -> Option<PlayerSkin> {
+    player
+        .gameprofile
+        .properties
+        .load()
+        .iter()
+        .find(|p| p.name.as_ref() == "textures")
+        .map(|p| Textures {
+            value: p.value.to_string(),
+            signature: p.signature.as_deref().map(str::to_owned),
+        })
+}
+
+/// Replaces the profile's texture property. Connected clients do not reload it automatically.
+#[api]
+pub fn set_skin(player: &Player, skin: PlayerSkin) {
+    let property = pumpkin_protocol::Property {
+        name: "textures".into(),
+        value: skin.value.into(),
+        signature: skin.signature.map(Into::into),
+    };
+    player.gameprofile.properties.rcu(|current| {
+        let mut next = (**current).clone();
+        next.retain(|p| p.name.as_ref() != "textures");
+        next.push(property.clone());
+        next
+    });
+}
+
+/// Reads the visible outer skin layers selected in client settings.
+#[api]
+#[must_use]
+pub fn visible_skin_parts(player: &Player) -> SkinParts {
+    player.config.load().skin_parts
+}
+
+/// Synchronizes outer skin layers until the client next updates its settings.
+#[api]
+pub fn set_skin_parts(player: &Player, parts: SkinParts) {
+    player.config.rcu(|current| {
+        let mut next = (**current).clone();
+        next.skin_parts = parts;
+        next
+    });
+    player.send_client_information();
+}
+
+#[api(resource = "player")]
+pub type JavaPlayer = Player;
+#[api(resource = "player")]
+pub type BedrockPlayer = Player;
+
+/// Opens an independent Java client handle. Other editions and simulated players return none.
+#[api]
+#[must_use]
+pub fn as_java(player: &Player) -> Option<JavaPlayer> {
+    player.client.java().map(|_| player.clone())
+}
+
+/// Opens an independent Bedrock client handle. Other editions and simulated players return none.
+#[api]
+#[must_use]
+pub fn as_bedrock(player: &Player) -> Option<BedrockPlayer> {
+    player.client.bedrock().map(|_| player.clone())
+}
+
+#[api(import = "player", mapped)]
+pub type ServerLink = crate::server_control::ServerLink;
+
+/// Replaces this player's pause menu links. Custom labels transfer ownership of their text.
+#[api]
+pub fn set_server_links(player: &Player, links: Vec<ServerLink>) {
+    crate::server_control::with_protocol_links(links, |view| player.set_server_links(view));
+}
+
+/// Queues a server transfer. Success does not imply that the destination accepted the player.
+#[api(blocking)]
+pub fn transfer(player: &Player, host: &str, port: u16) -> bool {
+    player.transfer(host, port).is_some()
+}
+
+/// Dispatches a command using the player's permissions. A leading slash is optional.
+/// Parse errors and command feedback go to the player.
+#[api(blocking)]
+pub fn execute_command(ctx: &HostContext<'_>, player: &Player, command: &str) -> HostResult<()> {
+    let server = ctx.require_server()?;
+    let source = player.get_command_source(server);
+    server
+        .command_dispatcher
+        .load()
+        .handle_command(&source, command.strip_prefix('/').unwrap_or(command));
+    Ok(())
+}
+
+/// Broadcasts decorated chat as the player. A leading slash dispatches a command instead.
+#[api(blocking)]
+pub fn chat(ctx: &HostContext<'_>, player: &Player, message: &str) -> HostResult<()> {
+    if message.starts_with('/') {
+        return execute_command(ctx, player, message);
+    }
+    let server = ctx.require_server()?;
+    let name = &player.gameprofile.name;
+    let decorated =
+        TextComponent::chat_decorated(&server.advanced_config.chat.format, name, message);
+    server.broadcast_message(&decorated, &TextComponent::text(name.clone()), 0, None);
+    Ok(())
+}
+
+pub(crate) async fn kick_cancelled(player: &Player, reason: String) -> bool {
+    use pumpkin_core::plugin::api::events::player::player_kick::PlayerKickEvent;
+
+    let world = player.world();
+    let Some(server) = world.server.upgrade() else {
+        return false;
+    };
+    let Some(target) = world.get_player_by_uuid(player.gameprofile.id) else {
+        return false;
+    };
+    // The event can cancel the disconnect. Keep the original platform-specific payload.
+    let event = PlayerKickEvent::new(target, reason);
+    server.plugin_manager.fire(&server, event).await.cancelled
+}

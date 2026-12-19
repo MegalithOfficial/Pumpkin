@@ -4,7 +4,11 @@ interface players {
     use common.{position};
     use inventory.{hand};
     use permission.{permission-level};
+    use player.{player-abilities};
+    use player.{player-skin};
     use player.{player-weather};
+    use player.{server-link};
+    use player.{skin-parts};
     use server-status.{game-mode};
     use statistics.{custom-statistic};
     use statistics.{statistic-category};
@@ -16,6 +20,8 @@ interface players {
     use inventory.{inventory};
     use inventory.{player-inventory};
     use item-stack.{item-stack};
+    use player.{bedrock-player};
+    use player.{java-player};
     use player.{player};
     use text.{text-component};
     use %world.{entity};
@@ -409,4 +415,41 @@ interface players {
 
     /// Notifies the player of each active effect before removing them.
     clear-effects: func(player: borrow<player>);
+
+    /// Reads a consistent snapshot of flight, damage immunity and building abilities.
+    abilities: func(player: borrow<player>) -> player-abilities;
+
+    /// Replaces all abilities and sends the update without changing the game mode.
+    set-abilities: func(player: borrow<player>, abilities: player-abilities);
+
+    /// Returns the profile's encoded textures and optional signature, if present.
+    skin: func(player: borrow<player>) -> option<player-skin>;
+
+    /// Replaces the profile's texture property. Connected clients do not reload it automatically.
+    set-skin: func(player: borrow<player>, skin: player-skin);
+
+    /// Reads the visible outer skin layers selected in client settings.
+    visible-skin-parts: func(player: borrow<player>) -> skin-parts;
+
+    /// Synchronizes outer skin layers until the client next updates its settings.
+    set-skin-parts: func(player: borrow<player>, parts: skin-parts);
+
+    /// Opens an independent Java client handle. Other editions and simulated players return none.
+    as-java: func(player: borrow<player>) -> option<java-player>;
+
+    /// Opens an independent Bedrock client handle. Other editions and simulated players return none.
+    as-bedrock: func(player: borrow<player>) -> option<bedrock-player>;
+
+    /// Replaces this player's pause menu links. Custom labels transfer ownership of their text.
+    set-server-links: func(player: borrow<player>, links: list<server-link>);
+
+    /// Queues a server transfer. Success does not imply that the destination accepted the player.
+    transfer: async func(player: borrow<player>, host: string, port: u16) -> bool;
+
+    /// Dispatches a command using the player's permissions. A leading slash is optional.
+    /// Parse errors and command feedback go to the player.
+    execute-command: async func(player: borrow<player>, command: string);
+
+    /// Broadcasts decorated chat as the player. A leading slash dispatches a command instead.
+    chat: async func(player: borrow<player>, message: string);
 }

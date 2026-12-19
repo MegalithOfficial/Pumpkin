@@ -1271,3 +1271,117 @@ async fn player_statistics_share_named_and_registry_counters() -> wasmtime::Resu
     assert!(state.resource_table.is_empty());
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn player_profile_preserves_other_properties_and_filters_client_views() -> wasmtime::Result<()>
+{
+    use pumpkin_data::dimension::Dimension;
+    use pumpkin_util::{GameMode, math::vector3::Vector3};
+    use pumpkin_wasm_host::pumpkin::plugin::{
+        player::{Player, PlayerSkin, SkinParts},
+        players::Host as _,
+    };
+    let (_dir, server) = test_server().await?;
+    let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
+    let simulated = server
+        .spawn_simulated_player(
+            &world,
+            "Profile",
+            Vector3::new(0., 64., 0.),
+            GameMode::Survival,
+        )
+        .await
+        .map_err(wasmtime::Error::msg)?;
+    let player = simulated.player();
+    player
+        .gameprofile
+        .properties
+        .store(Arc::new(vec![pumpkin_protocol::Property {
+            name: "other".into(),
+            value: "kept".into(),
+            signature: None,
+        }]));
+    let mut state = PluginHostState::new();
+    let handle = state.add::<Player>(player.clone())?;
+    let borrow = || Resource::new_borrow(handle.rep());
+    assert!(state.as_java(borrow())?.is_none());
+    assert!(state.as_bedrock(borrow())?.is_none());
+    for value in ["first", "second"] {
+        state.set_skin(
+            borrow(),
+            PlayerSkin {
+                value: value.into(),
+                signature: Some(value.into()),
+            },
+        )?;
+    }
+    let skin = state
+        .skin(borrow())?
+        .ok_or_else(|| wasmtime::Error::msg("missing textures"))?;
+    assert_eq!(skin.signature.as_deref(), Some("second"));
+    let properties = player.gameprofile.properties.load_full();
+    assert_eq!(properties.len(), 2);
+    assert_eq!(properties[0].value.as_ref(), "kept");
+    assert_eq!(properties[1].value.as_ref(), "second");
+    state.set_skin_parts(
+        borrow(),
+        SkinParts::CAPE | SkinParts::RIGHT_SLEEVE | SkinParts::HAT,
+    )?;
+    assert_eq!(player.config.load().skin_parts, 0x49);
+    assert_eq!(
+        state.visible_skin_parts(borrow())?,
+        SkinParts::CAPE | SkinParts::RIGHT_SLEEVE | SkinParts::HAT
+    );
+    state.drop(handle)?;
+    assert!(state.resource_table.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn open_gui_shares_slots_but_snapshots_permissions() -> wasmtime::Result<()> {
+    use pumpkin_data::{dimension::Dimension, item::Item, item_stack::ItemStack};
+    use pumpkin_plugin_host::{
+        gui::{Gui, Screen},
+        players,
+    };
+    use pumpkin_util::{GameMode, math::vector3::Vector3, text::TextComponent};
+
+    let (_dir, server) = test_server().await?;
+    let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
+    let simulated = server
+        .spawn_simulated_player(
+            &world,
+            "Viewer",
+            Vector3::new(0., 64., 0.),
+            GameMode::Survival,
+        )
+        .await
+        .map_err(wasmtime::Error::msg)?;
+    let player = simulated.player();
+    let gui = Gui::new(Screen::Generic9x3, TextComponent::text("Shared"));
+    gui.set_allow_grab_items(false).await;
+    tokio::task::block_in_place(|| gui.open(player));
+    gui.set_allow_grab_items(true).await;
+    gui.set_item(
+        0,
+        Arc::new(tokio::sync::Mutex::new(ItemStack::new(3, &Item::STONE))),
+    )
+    .await;
+    drop(gui);
+
+    let current = player
+        .current_screen_handler
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    let handler = current
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let screen = handler.get_behaviour();
+    assert!(!screen.allow_grab_items && screen.allow_put_items);
+    assert_eq!(screen.slots[0].get_cloned_stack().item_count, 3);
+    drop(handler);
+    tokio::task::block_in_place(|| players::close_inventory(player));
+    assert!(!players::has_open_inventory(player));
+    Ok(())
+}

@@ -2,8 +2,10 @@ use crate::HostResult;
 use pumpkin_core::entity::player::TitleMode;
 use pumpkin_macros::api;
 use pumpkin_protocol::{
-    codec::var_int::VarInt,
-    java::client::play::{CClearTitle, CCustomChatCompletions, CEntitySoundEffect, CPlayerLookAt},
+    codec::{item_stack_seralizer::ItemStackSerializer, var_int::VarInt},
+    java::client::play::{
+        CClearTitle, CCustomChatCompletions, CEntitySoundEffect, CPlayerLookAt, CSetEquipment,
+    },
 };
 use pumpkin_util::resource_location::ResourceLocation;
 
@@ -21,6 +23,28 @@ pub type Sound = crate::world_effects::Sound;
 pub type SoundCategory = crate::world_effects::SoundCategory;
 #[api(import = "particles", name = "particle")]
 pub type Particle = crate::world_effects::Particle;
+
+#[api(resource = "item-stack")]
+pub type ItemStack = crate::item_stack::SharedStack;
+#[api(import = "world", name = "equipment-slot")]
+pub type EquipmentSlot = crate::living::EquipmentSlot;
+
+/// Overrides one equipment slot for this viewer without changing the entity's inventory.
+/// A missing stack clears the displayed slot. The caller keeps the supplied stack.
+#[api]
+pub async fn show_equipment(
+    player: &Player,
+    entity_id: i32,
+    slot: EquipmentSlot,
+    item: Option<&ItemStack>,
+) {
+    let stack = match item {
+        Some(item) => item.lock().await.clone(),
+        None => pumpkin_data::item_stack::ItemStack::EMPTY.clone(),
+    };
+    let equipment = vec![(slot.discriminant(), ItemStackSerializer::from(stack))];
+    player.try_send_client_packet(&CSetEquipment::new(VarInt(entity_id), equipment));
+}
 
 /// Sends a system message to chat, or to the action bar when overlay is true.
 #[api]

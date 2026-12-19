@@ -4,11 +4,15 @@ interface gui {
     use screens.{screen};
     use inventory.{inventory};
     use item-stack.{item-stack};
+    use player.{player};
     use text.{text-component};
 
     resource gui {
         /// Creates an empty screen. Players may take and place items by default.
         constructor(screen: screen, title: text-component);
+        /// Opens the GUI for a player. Each viewer gets a separate screen sharing the same slots.
+        /// The title and item permissions are captured when the screen opens.
+        open: async func(player: borrow<player>);
         /// Returns a live inventory view that can outlive this GUI handle.
         get-inventory: async func() -> inventory;
         /// Consumes the stack and replaces the slot if it exists.

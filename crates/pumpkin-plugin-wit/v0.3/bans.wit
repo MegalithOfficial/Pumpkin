@@ -1,6 +1,13 @@
 // Generated from pumpkin-plugin-host by pumpkin-api-compiler.
 interface bans {
     use uuid.{uuid};
+    use player.{player};
+
+    /// Selects the identity to ban using a live player handle.
+    enum ban-target {
+        profile,
+        ip,
+    }
 
     /// Settings for a server-wide player or IP ban.
     record ban-options {
@@ -56,6 +63,10 @@ interface bans {
 
     /// Removes the first matching IP ban and reports whether one existed.
     unban-ip: async func(ip: string) -> bool;
+
+    /// Bans a player's profile or current IP without requiring the guest to look up either.
+    /// An IP ban can disconnect all players sharing the address. Simulated players have no IP.
+    ban-connected: async func(player: borrow<player>, target: ban-target, options: ban-options);
 
     /// Bans an offline or online player by UUID.
     ban-player: async func(name: string, id: uuid, options: ban-options);

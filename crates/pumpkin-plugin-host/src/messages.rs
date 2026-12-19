@@ -34,13 +34,21 @@ pub fn set_tab_list(
 /// signature. Cache indices are local to a single connection.
 #[api]
 pub fn delete(ctx: &HostContext<'_>, signature: &[u8]) -> HostResult<Result<(), String>> {
-    const SIGNATURE_BYTES: usize = 256;
     let server = ctx.require_server()?;
-    if signature.len() != SIGNATURE_BYTES {
-        return Ok(Err(format!(
-            "Expected a {SIGNATURE_BYTES}-byte message signature"
-        )));
-    }
-    server.broadcast_packet_all(&CDeleteChat::from_signature(signature));
+    let packet = match signed_deletion(signature) {
+        Ok(packet) => packet,
+        Err(error) => return Ok(Err(error)),
+    };
+    server.broadcast_packet_all(&packet);
     Ok(Ok(()))
+}
+
+pub(crate) fn signed_deletion(signature: &[u8]) -> Result<CDeleteChat<'_>, String> {
+    const SIGNATURE_BYTES: usize = 256;
+    if signature.len() != SIGNATURE_BYTES {
+        return Err(format!(
+            "Expected a {SIGNATURE_BYTES}-byte message signature"
+        ));
+    }
+    Ok(CDeleteChat::from_signature(signature))
 }

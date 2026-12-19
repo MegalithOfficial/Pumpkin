@@ -1,0 +1,47 @@
+// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+interface bedrock-clients {
+    use forms.{form};
+    use player.{bedrock-kick-options};
+    use player.{bedrock-minecraft-version};
+    use player.{bedrock-player-settings};
+    use player.{bedrock-resource-packs-info};
+    use player.{bedrock-status-flag};
+    use player.{bedrock-player};
+    use scoreboard.{bedrock-scoreboard};
+
+    /// Returns settings reported at login. Client-supplied device identifiers are not proof of identity.
+    settings: func(player: borrow<bedrock-player>) -> bedrock-player-settings;
+
+    /// Returns the Minecraft version negotiated for this Bedrock connection.
+    version: func(player: borrow<bedrock-player>) -> bedrock-minecraft-version;
+
+    /// Returns the Bedrock wire protocol number.
+    protocol-version: func(player: borrow<bedrock-player>) -> u32;
+
+    /// Identifies this connection until the player disconnects.
+    connection-id: func(player: borrow<bedrock-player>) -> u64;
+
+    /// Opens the player's private Bedrock scoreboard view.
+    private-scoreboard: func(player: borrow<bedrock-player>) -> bedrock-scoreboard;
+
+    /// Restores the world scoreboard for this player.
+    reset-scoreboard: func(player: borrow<bedrock-player>);
+
+    /// Reads a Bedrock actor metadata flag without changing the underlying gameplay state.
+    status-flag: func(player: borrow<bedrock-player>, flag: bedrock-status-flag) -> bool;
+
+    /// Updates the actor flag and sends the two flag words only to this player.
+    set-status-flag: async func(player: borrow<bedrock-player>, flag: bedrock-status-flag, value: bool);
+
+    /// Advertises the available packs and world template to this connection.
+    /// Completion does not imply that the client accepted or downloaded the packs.
+    send-resource-packs-info: async func(player: borrow<bedrock-player>, info: bedrock-resource-packs-info);
+
+    /// Requests a disconnect through the cancellable player kick event.
+    /// Listeners receive the original message even if the client message is suppressed.
+    kick: async func(player: borrow<bedrock-player>, options: bedrock-kick-options);
+
+    /// Sends a form localized for the receiving player and returns its response ID.
+    /// All text handles in the form transfer to the host.
+    open-form: async func(player: borrow<bedrock-player>, form: form) -> u32;
+}

@@ -1,7 +1,7 @@
-use pumpkin_core::plugin::api::gui::{PluginGui, PluginInventory};
+use pumpkin_core::plugin::api::gui::{PluginGui, PluginInventory, PluginScreenHandler};
 use pumpkin_inventory::{Clearable, Inventory as _};
 use pumpkin_macros::api;
-use std::sync::Arc;
+use std::sync::{Arc, atomic::Ordering};
 use tokio::sync::Mutex;
 
 pub const API_SINCE: &str = "0.1.0";
@@ -14,6 +14,9 @@ pub type TextComponent = pumpkin_util::text::TextComponent;
 pub type Inventory = crate::inventory::InventoryProvider;
 #[api(resource = "item-stack")]
 pub type ItemStack = crate::item_stack::SharedStack;
+
+#[api(resource = "player")]
+pub type Player = crate::players::Player;
 
 pub struct Gui(pub Arc<Mutex<PluginGui>>);
 
@@ -31,6 +34,32 @@ impl Gui {
             allow_grab_items: true,
             allow_put_items: true,
         })))
+    }
+
+    /// Opens the GUI for a player. Each viewer gets a separate screen sharing the same slots.
+    /// The title and item permissions are captured when the screen opens.
+    #[api(blocking)]
+    pub fn open(&self, player: &Player) {
+        let (window_type, inventory, allow_grab, allow_put, title) = {
+            let gui = self.0.blocking_lock();
+            (
+                gui.window_type,
+                gui.inventory.clone(),
+                gui.allow_grab_items,
+                gui.allow_put_items,
+                gui.title.clone(),
+            )
+        };
+        player.increment_screen_handler_sync_id();
+        let handler = PluginScreenHandler::new(
+            player.screen_handler_sync_id.load(Ordering::Relaxed),
+            window_type,
+            player.inventory(),
+            &inventory,
+            allow_grab,
+            allow_put,
+        );
+        player.open_handled_screen_direct(Arc::new(std::sync::Mutex::new(handler)), &title);
     }
 
     /// Returns a live inventory view that can outlive this GUI handle.
