@@ -1,4 +1,6 @@
-use pumpkin_plugin_host::{scheduler::TaskOwner, world_generation::GeneratorBackend};
+use pumpkin_plugin_host::{
+    gametest::TestOwner, scheduler::TaskOwner, world_generation::GeneratorBackend,
+};
 use std::{
     future::Future,
     sync::{Arc, Weak},
@@ -16,6 +18,7 @@ use pumpkin_plugin_host::HostContext;
 
 use pumpkin_plugin_host::command::CommandCallbacks;
 pub use pumpkin_plugin_host::inventory::InventoryProvider;
+use pumpkin_plugin_host::mob_control::GoalCallbacks;
 pub use pumpkin_plugin_host::scoreboard::ScoreboardProvider;
 
 pub use pumpkin_plugin_host::block_entity::Container as ContainerBlockEntity;
@@ -38,6 +41,8 @@ pub struct PluginHostState {
 
 /// Only owned values can cross the blocking task boundary.
 pub(crate) struct ApiSnapshot {
+    tests: Option<Weak<dyn TestOwner>>,
+    goal_callbacks: Option<Weak<dyn GoalCallbacks>>,
     commands: Option<Weak<dyn CommandCallbacks>>,
     generators: Option<Weak<dyn GeneratorBackend>>,
     plugin_context: Option<Weak<pumpkin_core::plugin::Context>>,
@@ -50,6 +55,8 @@ pub(crate) struct ApiSnapshot {
 impl ApiSnapshot {
     pub(crate) fn context(&self) -> HostContext<'_> {
         HostContext {
+            tests: self.tests.clone(),
+            goal_callbacks: self.goal_callbacks.clone(),
             commands: self.commands.clone(),
             task_owner: self.task_owner.clone(),
             generators: self.generators.clone(),
@@ -88,6 +95,14 @@ impl PluginHostState {
 
     pub(crate) fn api_context(&self) -> HostContext<'_> {
         HostContext {
+            tests: self
+                .plugin
+                .clone()
+                .map(|plugin| plugin as Weak<dyn TestOwner>),
+            goal_callbacks: self
+                .plugin
+                .clone()
+                .map(|plugin| plugin as Weak<dyn GoalCallbacks>),
             commands: self
                 .plugin
                 .clone()
@@ -106,6 +121,14 @@ impl PluginHostState {
 
     pub(crate) fn api_snapshot(&self) -> ApiSnapshot {
         ApiSnapshot {
+            tests: self
+                .plugin
+                .clone()
+                .map(|plugin| plugin as Weak<dyn TestOwner>),
+            goal_callbacks: self
+                .plugin
+                .clone()
+                .map(|plugin| plugin as Weak<dyn GoalCallbacks>),
             commands: self
                 .plugin
                 .clone()

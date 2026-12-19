@@ -1,11 +1,11 @@
-use crate::{HostResult, entity_state, uuid::Uuid};
+use crate::{HostContext, HostResult, entity_state, uuid::Uuid};
 use pumpkin_core::entity::{
     ai::pathfinder::{Navigator, NavigatorGoal},
     mob::{Mob as InternalMob, cube_mob::CubeMob, neutral::NeutralMob},
     passive::tamable::TamableAnimal,
 };
 use pumpkin_macros::api;
-use std::sync::{MutexGuard, atomic::Ordering};
+use std::sync::{Arc, MutexGuard, Weak, atomic::Ordering};
 
 #[api(resource = "world")]
 pub type Mob = crate::display::Entity;
@@ -75,6 +75,85 @@ pub fn add_ai_goal(mob: &Mob, priority: u8, goal: BuiltinAiGoal) -> HostResult<(
             .goals_selector
             .add_goal(priority, EscapeDangerGoal::new(f64::from(speed))),
     }
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+pub enum GoalCall {
+    CanStart,
+    ShouldContinue,
+    Start,
+    Tick,
+    Stop,
+}
+
+pub trait GoalCallbacks: Send + Sync {
+    /// Predicates return the guest's decision. Lifecycle hooks ignore the result.
+    fn invoke_goal(self: Arc<Self>, entity: Entity, goal_id: u32, call: GoalCall) -> bool;
+}
+
+struct PluginGoal {
+    callbacks: Weak<dyn GoalCallbacks>,
+    // A selector belongs to its mob. Retaining either the mob or the plugin
+    // here would keep it alive after despawn or unload.
+    entity: Weak<dyn pumpkin_core::entity::EntityBase>,
+    goal_id: u32,
+}
+
+impl PluginGoal {
+    fn invoke(&self, call: GoalCall) -> bool {
+        let (Some(plugin), Some(entity)) = (self.callbacks.upgrade(), self.entity.upgrade()) else {
+            return false;
+        };
+        plugin.invoke_goal(entity, self.goal_id, call)
+    }
+}
+
+impl pumpkin_core::entity::ai::goal::Goal for PluginGoal {
+    fn can_start(&mut self, _: &dyn InternalMob) -> bool {
+        self.invoke(GoalCall::CanStart)
+    }
+
+    fn should_continue(&mut self, _: &dyn InternalMob) -> bool {
+        self.invoke(GoalCall::ShouldContinue)
+    }
+
+    fn start(&mut self, _: &dyn InternalMob) {
+        self.invoke(GoalCall::Start);
+    }
+
+    fn tick(&mut self, _: &dyn InternalMob) {
+        self.invoke(GoalCall::Tick);
+    }
+
+    fn stop(&mut self, _: &dyn InternalMob) {
+        self.invoke(GoalCall::Stop);
+    }
+}
+
+/// Attaches a goal registered by the calling plugin to this mob.
+/// The mob waits for each callback during its tick. A callback must not wait
+/// for a future tick to complete.
+#[api]
+pub fn add_custom_ai_goal(
+    ctx: &HostContext<'_>,
+    mob: &Mob,
+    priority: u8,
+    goal_id: u32,
+) -> HostResult<()> {
+    let callbacks = ctx
+        .goal_callbacks
+        .as_ref()
+        .and_then(Weak::upgrade)
+        .ok_or("Plugin not active")?;
+    internal(mob)?.get_mob_entity().add_goal(
+        priority,
+        PluginGoal {
+            callbacks: Arc::downgrade(&callbacks),
+            entity: Arc::downgrade(mob),
+            goal_id,
+        },
+    );
     Ok(())
 }
 

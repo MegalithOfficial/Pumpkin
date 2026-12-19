@@ -607,51 +607,73 @@ impl Plugin {
     async fn call_ai_goal(
         &self,
         guest: &mut LegacyGuestScope<'_, PluginHostState>,
-        call: mob::GoalCall,
+        call: pumpkin_plugin_host::mob_control::GoalCall,
         goal_id: u32,
         server: Option<Resource<crate::server::Server>>,
         entity: Resource<pumpkin::plugin::world::Entity>,
-    ) -> wasmtime::Result<()> {
-        use mob::GoalCall;
-        let unexpected = match self {
-            Self::Wasm(plugin) => match (
+    ) -> wasmtime::Result<bool> {
+        use pumpkin_plugin_host::mob_control::GoalCall;
+        let mismatch = |guest: &mut LegacyGuestScope<'_, PluginHostState>,
+                        server: Option<Resource<crate::server::Server>>,
+                        entity| {
+            guest.with(|mut store| {
+                let state = store.data_mut();
+                state.discard(entity);
+                if let Some(server) = server {
+                    state.discard(server);
+                }
+            });
+            wasmtime::Error::msg("Server handle does not match callback ABI")
+        };
+        match self {
+            Self::Wasm(plugin) => {
+                let callbacks = &plugin.callbacks;
+                // Predicates return a one-element tuple. Lifecycle hooks return unit.
+                macro_rules! invoke {
+                    ($callback:expr) => {
+                        match (&$callback, server) {
+                            (runtime::Callback::Current(func), None) => {
+                                guest.call(*func, (goal_id, entity)).await
+                            }
+                            (runtime::Callback::Legacy(func), Some(server)) => {
+                                guest.call(*func, (goal_id, server, entity)).await
+                            }
+                            (_, server) => return Err(mismatch(guest, server, entity)),
+                        }
+                    };
+                }
                 match call {
-                    GoalCall::Start => &plugin.callbacks.handle_ai_goal_start,
-                    GoalCall::Tick => &plugin.callbacks.handle_ai_goal_tick,
-                    GoalCall::Stop => &plugin.callbacks.handle_ai_goal_stop,
-                },
-                server,
-            ) {
-                (runtime::Callback::Current(func), None) => {
-                    return guest.call(*func, (goal_id, entity)).await;
+                    GoalCall::CanStart => invoke!(callbacks.handle_ai_goal_can_start).map(|(v,)| v),
+                    GoalCall::ShouldContinue => {
+                        invoke!(callbacks.handle_ai_goal_should_continue).map(|(v,)| v)
+                    }
+                    GoalCall::Start => invoke!(callbacks.handle_ai_goal_start).map(|()| true),
+                    GoalCall::Tick => invoke!(callbacks.handle_ai_goal_tick).map(|()| true),
+                    GoalCall::Stop => invoke!(callbacks.handle_ai_goal_stop).map(|()| true),
                 }
-                (runtime::Callback::Legacy(func), Some(server)) => {
-                    return guest.call(*func, (goal_id, server, entity)).await;
-                }
-                (_, server) => server,
-            },
+            }
             Self::Native(plugin) if server.is_none() => {
                 let plugin = Arc::clone(plugin);
-                return guest
+                guest
                     .call_native_concurrent(move || match call {
-                        GoalCall::Start => plugin.call_handle_ai_goal_start(goal_id, entity),
-                        GoalCall::Tick => plugin.call_handle_ai_goal_tick(goal_id, entity),
-                        GoalCall::Stop => plugin.call_handle_ai_goal_stop(goal_id, entity),
+                        GoalCall::CanStart => plugin.call_handle_ai_goal_can_start(goal_id, entity),
+                        GoalCall::ShouldContinue => {
+                            plugin.call_handle_ai_goal_should_continue(goal_id, entity)
+                        }
+                        GoalCall::Start => plugin
+                            .call_handle_ai_goal_start(goal_id, entity)
+                            .map(|()| true),
+                        GoalCall::Tick => plugin
+                            .call_handle_ai_goal_tick(goal_id, entity)
+                            .map(|()| true),
+                        GoalCall::Stop => plugin
+                            .call_handle_ai_goal_stop(goal_id, entity)
+                            .map(|()| true),
                     })
-                    .await;
+                    .await
             }
-            Self::Native(_) => server,
-        };
-        guest.with(|mut store| {
-            let state = store.data_mut();
-            state.discard(entity);
-            if let Some(server) = unexpected {
-                state.discard(server);
-            }
-        });
-        Err(wasmtime::Error::msg(
-            "Server handle does not match callback ABI",
-        ))
+            Self::Native(_) => Err(mismatch(guest, server, entity)),
+        }
     }
 
     pub async fn call_handle_generate_phase(
@@ -833,6 +855,9 @@ mod resource_with {
     }
     impl FromResource for plugin::gui::Gui {
         type Internal = Arc<Mutex<PluginGui>>;
+    }
+    impl FromResource for plugin::gametest::Test {
+        type Internal = std::sync::Weak<pumpkin_gametest::GameTestContext>;
     }
     impl FromResource for plugin::boss_bar::BossBar {
         type Internal = Arc<pumpkin_plugin_host::boss_bar::SharedBar>;

@@ -1386,29 +1386,6 @@ async fn open_gui_shares_slots_but_snapshots_permissions() -> wasmtime::Result<(
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn failed_gametest_spawn_releases_owned_dimension() -> wasmtime::Result<()> {
-    use pumpkin_data::dimension::Dimension;
-    use pumpkin_wasm_host::pumpkin::plugin::{
-        gametest::{DimensionLocation, GameMode, Host as _},
-        world::World,
-    };
-
-    let (_dir, server) = test_server().await?;
-    let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
-    let mut state = PluginHostState::new();
-    let location = DimensionLocation {
-        dimension: state.add::<World>(world)?,
-        x: 0.0,
-        y: 64.0,
-        z: 0.0,
-    };
-    let result = state.spawn_simulated_player(location, "Test".into(), GameMode::Survival)?;
-    assert!(result.is_err());
-    assert!(state.resource_table.is_empty());
-    Ok(())
-}
-
 #[tokio::test]
 async fn rejected_mob_data_preserves_enderman_state() -> wasmtime::Result<()> {
     use pumpkin_core::entity::{Entity, mob::enderman::EndermanEntity};

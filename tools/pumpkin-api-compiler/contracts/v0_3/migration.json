@@ -1,6 +1,7 @@
 {
   "from": "0.2",
   "rules": {
+    "retired_stubs": ["pumpkin:plugin/gametest"],
     "services": {
       "pumpkin:plugin/datapack/type:datapack-manager": {
         "to": "pumpkin:plugin/datapack",
@@ -513,6 +514,7 @@
       "pumpkin:plugin/world/[method]living-entity.set-age": "pumpkin:plugin/living/set-age",
       "pumpkin:plugin/world/[method]mob.as-entity": "pumpkin:plugin/mob-control/as-entity",
       "pumpkin:plugin/world/[method]mob.as-living": "pumpkin:plugin/mob-control/as-living",
+      "pumpkin:plugin/world/[method]mob.add-custom-ai-goal": "pumpkin:plugin/mob-control/add-custom-ai-goal",
       "pumpkin:plugin/world/[method]mob.clear-ai-goals": "pumpkin:plugin/mob-control/clear-ai-goals",
       "pumpkin:plugin/world/[method]mob.set-ai-disabled": "pumpkin:plugin/mob-control/set-ai-disabled",
       "pumpkin:plugin/world/[method]mob.is-ai-disabled": "pumpkin:plugin/mob-control/is-ai-disabled",

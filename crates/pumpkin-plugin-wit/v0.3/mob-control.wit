@@ -116,6 +116,11 @@ interface mob-control {
     /// Adds a goal to the mob's selector. Lower priority numbers take precedence for conflicting controls.
     add-ai-goal: func(mob: borrow<mob>, priority: u8, goal: builtin-ai-goal);
 
+    /// Attaches a goal registered by the calling plugin to this mob.
+    /// The mob waits for each callback during its tick. A callback must not wait
+    /// for a future tick to complete.
+    add-custom-ai-goal: func(mob: borrow<mob>, priority: u8, goal-id: u32);
+
     /// Clears the registered goals, stopping any goals currently running.
     clear-ai-goals: async func(mob: borrow<mob>);
 

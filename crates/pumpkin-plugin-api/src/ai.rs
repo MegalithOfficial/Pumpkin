@@ -37,7 +37,7 @@ static AI_GOALS: Registry<dyn ErasedAiGoal> = Registry::new();
 /// impl AiGoal for Wander {
 ///     async fn can_start(&self, entity: Entity) -> bool {
 ///         // is_on_ground is a plain import, so nothing suspends in this particular check
-///         entity.is_on_ground()
+///         pumpkin_plugin_api::host::entity_state::is_on_ground(&entity)
 ///     }
 /// }
 /// ```
@@ -103,7 +103,7 @@ impl<G: AiGoal> ErasedAiGoal for G {
 ///
 /// ```rust,ignore
 /// let goal_id = ai::register_ai_goal(Wander);
-/// mob.add_custom_ai_goal(4, goal_id);
+/// pumpkin_plugin_api::host::mob_control::add_custom_ai_goal(&mob, 4, goal_id);
 /// ```
 pub fn register_ai_goal<G: AiGoal>(goal: G) -> u32 {
     AI_GOALS.register(Arc::new(goal))

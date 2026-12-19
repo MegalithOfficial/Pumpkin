@@ -30,6 +30,11 @@ impl Plugin for Probe {
     }
 
     async fn on_load(&self, context: Context) -> Result<()> {
+        use pumpkin_plugin_api::host::gametest;
+        let registration = gametest::register("legacy", "test", gametest::TestCallbackId { id: 0 });
+        if registration.err().as_deref() != Some("gametest.register not implemented") {
+            return Err("legacy GameTest registration result changed".into());
+        }
         let server = context.get_server();
         let limit = server.get_max_players();
         let enabled = server.get_datapack_manager().is_enabled("vanilla");
@@ -199,6 +204,11 @@ impl Plugin for Probe {
         }
         let mob = animal.as_mob().ok_or("missing legacy mob")?;
         mob.set_ai_disabled(true);
+        struct InactiveGoal;
+        impl pumpkin_plugin_api::ai::AiGoal for InactiveGoal {}
+        let goal = pumpkin_plugin_api::ai::register_ai_goal(InactiveGoal);
+        mob.add_custom_ai_goal(1, goal);
+        mob.clear_ai_goals().await;
         mob.set_freeze_ticks(23);
         mob.stop_navigation();
         if !mob.has_reached_destination() || !mob.is_ai_disabled() || pig.get_freeze_ticks() != 23 {

@@ -225,6 +225,7 @@ pub struct WasmPlugin {
     pub binding_language: Option<String>,
     pub store: LegacyStore,
     pub task_scheduler: Arc<TaskScheduler>,
+    pub(crate) tests: crate::gametest::RegisteredTests,
 }
 
 impl WasmPlugin {

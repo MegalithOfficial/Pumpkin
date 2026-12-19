@@ -219,7 +219,7 @@ fn host_glue(
     modules: &[api::Interface],
     package: &wit_parser::Resolve,
 ) -> Result<proc_macro2::TokenStream> {
-    let mut glue = proc_macro2::TokenStream::new();
+    let mut glue = operations::opaque_handles(modules, package);
     for module in modules {
         glue.extend(operations::imported_enums(module, package)?);
         glue.extend(operations::host(module)?);

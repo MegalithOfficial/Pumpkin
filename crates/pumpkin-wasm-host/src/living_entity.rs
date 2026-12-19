@@ -7,10 +7,8 @@ use crate::pumpkin::plugin::{
     status_effect::{
         StatusEffectInstance as WitStatusEffectInstance, StatusEffectType as WitStatusEffectType,
     },
-    world::{EquipmentSlot as WitEquipmentSlot, HostLivingEntity, LivingEntity as WitLivingEntity},
+    world::EquipmentSlot as WitEquipmentSlot,
 };
-use crate::state::PluginHostState;
-use wasmtime::component::Resource;
 
 #[must_use]
 pub const fn from_wit_attribute(attr: Attribute) -> &'static pumpkin_data::attributes::Attributes {
@@ -118,11 +116,6 @@ pub fn from_wit_damage_type(wit: WitDamageType) -> pumpkin_data::damage::DamageT
         .unwrap_or(pumpkin_data::damage::DamageType::GENERIC)
 }
 
-impl HostLivingEntity for PluginHostState {
-    fn drop(&mut self, rep: Resource<WitLivingEntity>) -> wasmtime::Result<()> {
-        self.drop(rep)
-    }
-}
 impl From<WitEquipmentSlot> for pumpkin_data::data_component_impl::EquipmentSlot {
     fn from(slot: WitEquipmentSlot) -> Self {
         from_wit_equipment_slot(slot)

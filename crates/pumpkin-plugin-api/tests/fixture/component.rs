@@ -155,9 +155,9 @@ impl Plugin for Fixture {
         register_ai_goal(NotDisplay);
         register_entity_predicate(entity_state::is_on_ground);
         register_chunk_generator(Flat);
-        let done = register_void_callback(|| {});
+        register_void_callback(|| {});
         register_async_test(move |test| async move {
-            let _ = test.succeed_when(done);
+            let _ = test.tick_limit();
         });
         let message = std::cell::Cell::new("fixture task ran".to_string());
         schedule_delayed_task(20, move || async move {

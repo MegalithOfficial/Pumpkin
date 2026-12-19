@@ -54,15 +54,26 @@ pub fn register_test(callback: impl Fn(Test) + Send + Sync + 'static) -> TestCal
     }
 }
 
-/// Registers an async test body that can await host imports
+/// Registers a datapack test function as `<plugin>:<path>`.
 ///
-/// # Examples
-///
-/// ```rust,ignore
-/// let test_id = gametest::register_async_test(move |test| async move {
-///     let _ = test.succeed_when(done);
-/// });
-/// ```
+/// Returning from the callback passes the test unless it reported a failure.
+/// Use relative positions inside the structure. The test handle expires on return.
+/// Do not wait for a future tick, as the test runner awaits the callback.
+pub fn register_function<F, Fut>(path: &str, callback: F) -> Result<(), String>
+where
+    F: Fn(Test) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = ()> + 'static,
+{
+    let callback = register_async_test(callback);
+    let id = callback.id;
+    if let Err(error) = crate::host::gametest::register_function(path, callback) {
+        ASYNC_TEST_CALLBACKS.take(id);
+        return Err(error);
+    }
+    Ok(())
+}
+
+/// Stores a callback for use with the low-level registration import.
 pub fn register_async_test<F, Fut>(callback: F) -> AsyncTestCallbackId
 where
     F: Fn(Test) -> Fut + Send + Sync + 'static,
@@ -90,7 +101,7 @@ pub fn register_block_predicate(
 /// # Examples
 ///
 /// ```rust,ignore
-/// let grounded = gametest::register_entity_predicate(Entity::is_on_ground);
+/// let grounded = gametest::register_entity_predicate(entity_state::is_on_ground);
 /// ```
 pub fn register_entity_predicate(
     callback: impl Fn(&Entity) -> bool + Send + Sync + 'static,
@@ -121,6 +132,11 @@ pub async fn invoke_async_test(callback: &AsyncTestCallbackId, test: Test) {
     // The registry lock is released before the test body runs
     if let Some(callback) = ASYNC_TEST_CALLBACKS.get(callback.id) {
         callback(test).await;
+    } else {
+        test.fail_at(
+            crate::host::common::BlockPos { x: 0, y: 0, z: 0 },
+            "Unknown test callback",
+        );
     }
 }
 

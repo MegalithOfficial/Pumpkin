@@ -1,10 +1,8 @@
 use std::sync::Arc;
-use wasmtime::component::Resource;
 
-use crate::pumpkin::plugin::world::{HostMob, Mob as WitMob, PathNodeType as WitPathNodeType};
-use crate::{plugin::WasmPlugin, state::PluginHostState};
-use pumpkin_core::entity::ai::goal::Goal;
-use pumpkin_core::entity::mob::Mob as InternalMob;
+use crate::plugin::WasmPlugin;
+use crate::pumpkin::plugin::world::PathNodeType as WitPathNodeType;
+use pumpkin_plugin_host::mob_control::{Entity, GoalCall, GoalCallbacks};
 
 #[must_use]
 pub const fn from_wit_path_node_type(
@@ -41,37 +39,15 @@ pub const fn from_wit_path_node_type(
     }
 }
 
-pub struct CustomWasmGoal {
-    pub plugin: Arc<WasmPlugin>,
-    pub goal_id: u32,
-}
-
-fn current_mob_entity(mob: &dyn InternalMob) -> Option<Arc<dyn pumpkin_core::entity::EntityBase>> {
-    let entity = mob.get_entity();
-    entity.world.load().get_entity_by_id(entity.entity_id)
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum GoalCall {
-    Start,
-    Tick,
-    Stop,
-}
-
-impl CustomWasmGoal {
-    fn invoke(&self, mob: &dyn InternalMob, call: GoalCall) {
-        let Some(entity) = current_mob_entity(mob) else {
-            return;
+impl GoalCallbacks for WasmPlugin {
+    fn invoke_goal(self: Arc<Self>, entity: Entity, goal_id: u32, call: GoalCall) -> bool {
+        let Some(server) = entity.get_entity().world.load().server.upgrade() else {
+            return false;
         };
-        let world = entity.get_entity().world.load();
-        let Some(server) = world.server.upgrade() else {
-            return;
-        };
-        let plugin = self.plugin.clone();
-        let goal_id = self.goal_id;
+        let plugin = self;
         let run = async move {
             let plugin_for_call = Arc::clone(&plugin);
-            if let Err(error) = plugin
+            match plugin
                 .store
                 .call_guest(move |mut guest| {
                     Box::pin(async move {
@@ -109,60 +85,22 @@ impl CustomWasmGoal {
                 })
                 .await
             {
-                tracing::error!(goal_id, %error, "Wasm AI goal callback failed");
+                Ok(result) => result,
+                Err(error) => {
+                    tracing::error!(goal_id, %error, "Wasm AI goal callback failed");
+                    false
+                }
             }
         };
 
-        if tokio::runtime::Handle::try_current().is_ok() {
-            tokio::task::block_in_place(|| server.runtime.block_on(run));
-        } else {
-            server.runtime.block_on(run);
+        match tokio::runtime::Handle::try_current() {
+            Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+                tokio::task::block_in_place(|| server.runtime.block_on(run))
+            }
+            // A single-threaded executor cannot drive the guest while waiting on itself.
+            Ok(_) => false,
+            Err(_) => server.runtime.block_on(run),
         }
-    }
-}
-
-impl Goal for CustomWasmGoal {
-    fn can_start(&mut self, _mob: &dyn InternalMob) -> bool {
-        false
-    }
-
-    fn should_continue(&mut self, _mob: &dyn InternalMob) -> bool {
-        false
-    }
-
-    fn start(&mut self, mob: &dyn InternalMob) {
-        self.invoke(mob, GoalCall::Start);
-    }
-
-    fn tick(&mut self, mob: &dyn InternalMob) {
-        self.invoke(mob, GoalCall::Tick);
-    }
-
-    fn stop(&mut self, mob: &dyn InternalMob) {
-        self.invoke(mob, GoalCall::Stop);
-    }
-}
-
-impl HostMob for PluginHostState {
-    fn add_custom_ai_goal(
-        &mut self,
-        this: Resource<WitMob>,
-        priority: u8,
-        goal_id: u32,
-    ) -> wasmtime::Result<()> {
-        let Some(plugin) = self.plugin.as_ref().and_then(std::sync::Weak::upgrade) else {
-            return Err(wasmtime::Error::msg("Plugin not active"));
-        };
-        let entity = self.get(&this)?;
-        if let Some(mob) = entity.get_mob() {
-            let mob_entity = mob.get_mob_entity();
-            mob_entity.add_goal(priority, CustomWasmGoal { plugin, goal_id });
-        }
-        Ok(())
-    }
-
-    fn drop(&mut self, rep: Resource<WitMob>) -> wasmtime::Result<()> {
-        self.drop(rep)
     }
 }
 

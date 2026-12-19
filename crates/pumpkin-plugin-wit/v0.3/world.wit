@@ -289,9 +289,7 @@ interface %world {
     resource living-entity {}
 
     /// Represents an AI-driven mob entity with goals, targeting, and pathfinding navigation (e.g. zombies, villagers).
-    resource mob {
-        add-custom-ai-goal: func(priority: u8, goal-id: u32);
-    }
+    resource mob {}
 
     /// Detailed result of a block ray-trace operation.
     record ray-trace-block-result {

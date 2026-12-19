@@ -1,18 +1,20 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex as StdMutex};
+use std::sync::{Arc, Mutex as StdMutex, Weak};
 
 use async_trait::async_trait;
 use pumpkin_data::{BlockState, BlockStateId, dye_color::DyeColor, item::Item};
 use pumpkin_data::{item_stack::ItemStack, translation::java};
 use pumpkin_gametest::{
-    BlockBasedTest, GameTestContext, GameTestEntity, GameTestError, GameTestManager,
-    GameTestReporter, GameTestResult, GameTestRotation, GameTestRunner, GameTestSession,
-    GameTestStructureTemplate, GameTestWorld, SimulatedPlayer as GameTestSimulatedPlayer,
-    TestStructureInstance, TestType, clear_placed_test, place_existing_structure, remove_barriers,
+    BlockBasedTest, GameTestContext, GameTestEntity, GameTestError, GameTestFunction,
+    GameTestManager, GameTestReporter, GameTestResult, GameTestRotation, GameTestRunner,
+    GameTestSession, GameTestStructureTemplate, GameTestWorld,
+    SimulatedPlayer as GameTestSimulatedPlayer, TestStructureInstance, TestType, clear_placed_test,
+    place_existing_structure, remove_barriers,
 };
 pub use pumpkin_gametest::{GameTestBatchReport, GameTestRetryOptions};
 use pumpkin_nbt::NbtCompound;
+use pumpkin_util::identifier::{Identifier, PUMPKIN_NAMESPACE, VANILLA_NAMESPACE};
 use pumpkin_util::math::{position::BlockPos, vector2::Vector2};
 use pumpkin_util::text::TextComponent;
 use pumpkin_util::{GameMode, Hand};
@@ -97,6 +99,58 @@ pub(crate) struct GameTestServerState {
     stop: AtomicBool,
     pending: AtomicUsize,
     failed_tests: StdMutex<HashMap<String, bool>>,
+    plugin_tests: StdMutex<HashMap<String, Weak<dyn GameTestFunction>>>,
+}
+
+impl GameTestServerState {
+    fn register_plugin_test(
+        &self,
+        id: String,
+        function: &Arc<dyn GameTestFunction>,
+    ) -> Result<(), String> {
+        if !id.split_once(':').is_some_and(|(namespace, path)| {
+            !matches!(namespace, "" | VANILLA_NAMESPACE | PUMPKIN_NAMESPACE)
+                && Identifier::is_valid_namespace(namespace)
+                && !path.is_empty()
+                && Identifier::is_valid_path(path)
+        }) {
+            return Err(format!("Invalid or reserved plugin test identifier '{id}'"));
+        }
+        let mut tests = self
+            .plugin_tests
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        tests.retain(|_, callback| callback.strong_count() != 0);
+        if tests.contains_key(&id) || pumpkin_gametest::get_test_function(&id).is_some() {
+            return Err(format!("GameTest function '{id}' is already registered"));
+        }
+        tests.insert(id, Arc::downgrade(function));
+        Ok(())
+    }
+
+    fn test_function(&self, id: &str) -> Option<Arc<dyn GameTestFunction>> {
+        // Native code can register functions after a plugin has loaded.
+        pumpkin_gametest::get_test_function(id).or_else(|| {
+            // A queued test must neither pin the registration across reload nor
+            // silently switch to a different plugin instance when it finally runs.
+            let callback = self
+                .plugin_tests
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(id)
+                .filter(|callback| callback.strong_count() != 0)?
+                .clone();
+            Some(Arc::new(move |test: GameTestContext| {
+                let function = callback.upgrade();
+                async move {
+                    function
+                        .ok_or_else(|| GameTestError::World("GameTest plugin unloaded".into()))?
+                        .run(test)
+                        .await
+                }
+            }))
+        })
+    }
 }
 
 #[derive(Default)]
@@ -200,6 +254,16 @@ pub struct GameTestQueueEntry {
 }
 
 impl Server {
+    /// Registers a plugin function for this server's datapack `GameTest` instances.
+    /// The plugin owns the callback and keeps it alive until unload.
+    pub fn register_plugin_test(
+        &self,
+        id: String,
+        function: &Arc<dyn GameTestFunction>,
+    ) -> Result<(), String> {
+        self.game_test_state.register_plugin_test(id, function)
+    }
+
     pub(crate) async fn clear_running_game_tests(&self) {
         self.game_test_driver.shutdown().await;
     }
@@ -1078,12 +1142,15 @@ pub async fn prepare_test_run_with_reporter(
                     request.test_id
                 ))
             })?;
-            let func = pumpkin_gametest::get_test_function(function_id).ok_or_else(|| {
-                GameTestError::World(format!(
-                    "Unknown GameTest function '{function_id}' for test '{}'",
-                    request.test_id
-                ))
-            })?;
+            let func = server
+                .game_test_state
+                .test_function(function_id)
+                .ok_or_else(|| {
+                    GameTestError::World(format!(
+                        "Unknown GameTest function '{function_id}' for test '{}'",
+                        request.test_id
+                    ))
+                })?;
             Some(func)
         }
     };
@@ -2183,6 +2250,33 @@ mod tests {
     use pumpkin_util::math::vector3::Vector3;
     use pumpkin_world::chunk::ChunkData;
     use std::time::Duration;
+
+    #[test]
+    fn plugin_test_functions_are_scoped_to_server_and_plugin_lifetime() -> Result<(), String> {
+        let first = GameTestServerState::default();
+        let second = GameTestServerState::default();
+        let id = "example:checks/first";
+        let callback: Arc<dyn GameTestFunction> = Arc::new(|_: GameTestContext| async { Ok(()) });
+        let replacement: Arc<dyn GameTestFunction> =
+            Arc::new(|_: GameTestContext| async { Ok(()) });
+        first.register_plugin_test(id.into(), &callback)?;
+        assert!(first.register_plugin_test(id.into(), &replacement).is_err());
+        assert!(
+            first
+                .register_plugin_test("minecraft:always_pass".into(), &callback)
+                .is_err()
+        );
+        assert!(second.test_function(id).is_none());
+        second.register_plugin_test(id.into(), &replacement)?;
+        let queued = first
+            .test_function(id)
+            .ok_or("missing registered function")?;
+        drop(callback);
+        assert!(first.test_function(id).is_none());
+        first.register_plugin_test(id.into(), &replacement)?;
+        drop(queued);
+        Ok(())
+    }
 
     #[tokio::test]
     async fn forced_chunk_waits_for_entities_then_becomes_ready()

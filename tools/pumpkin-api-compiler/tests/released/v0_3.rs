@@ -38,6 +38,14 @@ impl Plugin for Probe {
     }
 
     async fn on_load(&self, _context: Context) -> Result<()> {
+        pumpkin_plugin_api::gametest::register_function("probe", |test| async move {
+            let origin = BlockPos { x: 0, y: 0, z: 0 };
+            let state = test.state_at(origin).await;
+            if test.tick() >= test.tick_limit() || test.set_state(origin, state).await.is_err() {
+                test.fail_at(origin, "test structure unavailable");
+            }
+            logging::log(logging::Level::Info, "plugin test invoked");
+        })?;
         let limit = server_status::get_max_players();
         let enabled = datapack::is_enabled("vanilla");
         let worlds = worlds::loaded();
@@ -289,6 +297,11 @@ impl Plugin for Probe {
         use pumpkin_plugin_api::host::mob_control;
         let mob = living::as_mob(&animal).ok_or("missing mob view")?;
         mob_control::set_ai_disabled(&mob, true);
+        struct InactiveGoal;
+        impl pumpkin_plugin_api::ai::AiGoal for InactiveGoal {}
+        let goal = pumpkin_plugin_api::ai::register_ai_goal(InactiveGoal);
+        mob_control::add_custom_ai_goal(&mob, 1, goal);
+        mob_control::clear_ai_goals(&mob).await;
         let other = world_spawns::spawn(world, EntityType::Pig, (-43.5, 200., 16.5))
             .await
             .ok_or("missing target")?;

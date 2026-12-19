@@ -7,8 +7,8 @@ use pumpkin_util::math::position::BlockPos;
 use pumpkin_world::chunk::ChunkHeightmapType;
 use pumpkin_world::world::BlockFlags;
 use std::sync::{Arc, Mutex as StdMutex};
-use wasmtime::component::Resource;
 
+use crate::pumpkin;
 use crate::pumpkin::plugin::game_rules::{
     GameRule as WitGameRule, GameRuleValue as WitGameRuleValue,
 };
@@ -20,7 +20,6 @@ use crate::pumpkin::plugin::world::{
     RayTraceBlockResult as WitRayTraceBlockResult, RayTraceEntityResult as WitRayTraceEntityResult,
     WorldDifficulty, WorldSpawnLocation as WitWorldSpawnLocation,
 };
-use crate::pumpkin::{self, plugin::world::World};
 use crate::state::PluginHostState;
 use pumpkin_core::world::explosion::ExplosionInteraction;
 use pumpkin_data::game_rules::{GameRule, GameRuleValue};
@@ -276,12 +275,6 @@ impl From<pumpkin_plugin_host::blocks::BlockStateInfo> for WitBlockStateInfo {
 
 impl pumpkin::plugin::particles::Host for PluginHostState {}
 impl pumpkin::plugin::sounds::Host for PluginHostState {}
-
-impl pumpkin::plugin::world::HostWorld for PluginHostState {
-    fn drop(&mut self, rep: Resource<World>) -> wasmtime::Result<()> {
-        self.drop(rep)
-    }
-}
 
 impl pumpkin_plugin_host::world_generation::GeneratorBackend for crate::plugin::WasmPlugin {
     fn callback(

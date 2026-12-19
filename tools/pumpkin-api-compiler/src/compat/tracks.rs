@@ -121,6 +121,17 @@ pub(crate) fn imports(
                 .get(resource)
                 .is_some_and(|id| matches!(current.types[*id].kind, TypeDefKind::Resource))
             {
+                if let Some(stub) = members.clone().find(|r| r.retired_stub) {
+                    // A stub never creates a handle, but the guest still imports its resource type.
+                    let marker =
+                        super::types::wire(old, wit_parser::Type::Id(*id), &stub.layout, defs)?;
+                    body.extend(quote! {
+                        linker.instance(#name)?.resource(#resource,
+                            wasmtime::component::ResourceType::host::<#marker>(),
+                            |_, _| wasmtime::bail!("unexpected stub resource"))?;
+                    });
+                    continue;
+                }
                 return Err(format!("{path}: missing retained resource"));
             }
             let marker = format_ident!("{}", resource.to_upper_camel_case());
@@ -153,7 +164,8 @@ pub(crate) fn imports(
 }
 
 pub(crate) fn unchanged(route: &Route) -> bool {
-    route.source == route.target
+    !route.retired_stub
+        && route.source == route.target
         && route.receiver.is_none()
         && route.inputs.is_empty()
         && route.output.is_none()
@@ -211,6 +223,45 @@ fn wrappers<'a>(
             .result
             .map(|t| super::types::wire(old, t, &route.layout, defs))
             .transpose()?;
+        if route.retired_stub {
+            let interface = owner.rsplit('/').next().ok_or("missing interface")?;
+            let item = name.strip_prefix("[method]").unwrap_or(name);
+            let reason = format!("{interface}.{item} not implemented");
+            let response = if matches!(f.result, Some(wit_parser::Type::Id(id))
+                if matches!(&old.types[id].kind,TypeDefKind::Result(r) if r.err == Some(wit_parser::Type::String)))
+            {
+                quote!(Ok((Err(#reason.into()),)))
+            } else {
+                quote!(Err(wasmtime::Error::msg(#reason)))
+            };
+            let result = ret.map(|t| quote!(#t,));
+            let mut release = TokenStream::new();
+            for (p, arg) in f.params.iter().zip(&params) {
+                release.extend(super::legacy::release(
+                    old,
+                    p.ty,
+                    quote!(#arg),
+                    &route.layout,
+                    defs,
+                    true,
+                )?);
+            }
+            let state = (!release.is_empty()).then(|| {
+                quote! {
+                    let state = caller.data_mut();
+                    let mut released = Ok(());
+                    #release
+                    released?;
+                }
+            });
+            code.extend(quote! {
+                #[allow(unused_variables, unused_mut, reason = "Historical stubs consume only owned handles")]
+                linker.instance(#instance)?.func_wrap(#name, |mut caller,(#(#params,)*):(#(#types,)*)| -> wasmtime::Result<(#result)> {
+                    #state #response
+                })?;
+            });
+            continue;
+        }
         let map = if let Some(conv) = &route.output {
             let output = conv.emit(quote!(value), bindings)?;
             let ty = ret.as_ref().ok_or("missing historical return type")?;

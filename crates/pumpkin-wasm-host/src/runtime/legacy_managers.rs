@@ -188,8 +188,28 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn failed_gametest_spawn_releases_owned_dimension() -> wasmtime::Result<()> {
+        let (dir, server) = test_server().await?;
+        let engine = new_engine(dir.path()).map_err(wasmtime::Error::new)?;
+        let component = Component::new(
+            &engine,
+            include_str!("../../tests/fixtures/legacy_gametest.wat"),
+        )?;
+        let mut store = Store::new(&engine, PluginHostState::new());
+        let guest = setup_linker(&engine)?
+            .instantiate_async(&mut store, &component)
+            .await?;
+        let run = guest.get_typed_func::<(Resource<World>,), (bool,)>(&mut store, "run")?;
+        let world = server.get_world_from_dimension(&pumpkin_data::dimension::Dimension::OVERWORLD);
+        let handle = store.data_mut().add::<World>(world)?;
+        assert_eq!(run.call_async(&mut store, (handle,)).await?, (true,));
+        assert!(store.data().resource_table.is_empty());
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn world_border_views_outlive_the_world_handle() -> wasmtime::Result<()> {
-        use crate::pumpkin::plugin::world::{HostWorldBorder, WorldBorder};
+        use crate::pumpkin::plugin::world::{HostWorld, HostWorldBorder, WorldBorder};
 
         let (dir, server) = test_server().await?;
         let engine = new_engine(dir.path()).map_err(wasmtime::Error::new)?;
@@ -210,8 +230,11 @@ mod tests {
             .cloned()
             .ok_or_else(|| wasmtime::Error::msg("missing test world"))?;
         let handle = store.data_mut().add::<World>(world)?;
+        let rep = handle.rep();
+        assert!(HostWorld::drop(store.data_mut(), Resource::new_borrow(rep)).is_err());
         let (border,) = run.call_async(&mut store, (handle,)).await?;
         let state = store.data_mut();
+        assert!(HostWorld::drop(state, Resource::new_own(rep)).is_err());
         let view = || Resource::new_borrow(border.rep());
         for diameter in [0.000_001, f64::NAN, f64::MAX] {
             assert!(state.resize(view(), diameter, None)?.is_err());

@@ -1,12 +1,11 @@
 use pumpkin_protocol::bedrock::client::{CResourcePacksInfo, PackIdVersion, PackInfoData};
-use wasmtime::component::Resource;
 
 use crate::state::PluginHostState;
 use crate::{
     pumpkin::{
         self,
         plugin::{
-            player::{Player, PlayerSkin, SkinParts},
+            player::{PlayerSkin, SkinParts},
             uuid::Uuid,
         },
     },
@@ -1154,12 +1153,6 @@ const SKIN_PARTS: [(u8, SkinParts); 7] = [
     (0x40, SkinParts::HAT),
 ];
 
-impl pumpkin::plugin::player::HostPlayer for PluginHostState {
-    fn drop(&mut self, rep: Resource<Player>) -> wasmtime::Result<()> {
-        self.drop(rep)
-    }
-}
-
 impl From<pumpkin::plugin::java_packets::ClientboundPacket>
     for pumpkin_plugin_host::java_clients::JavaPacket
 {
@@ -1177,20 +1170,5 @@ impl From<pumpkin::plugin::bedrock_packets::ClientboundPacket>
 {
     fn from(packet: pumpkin::plugin::bedrock_packets::ClientboundPacket) -> Self {
         crate::generated_packets::serialize_bedrock_packet(&packet)
-    }
-}
-
-impl pumpkin::plugin::player::HostJavaPlayer for PluginHostState {
-    fn drop(&mut self, rep: Resource<pumpkin::plugin::player::JavaPlayer>) -> wasmtime::Result<()> {
-        self.drop(rep)
-    }
-}
-
-impl pumpkin::plugin::player::HostBedrockPlayer for PluginHostState {
-    fn drop(
-        &mut self,
-        rep: Resource<pumpkin::plugin::player::BedrockPlayer>,
-    ) -> wasmtime::Result<()> {
-        self.drop(rep)
     }
 }

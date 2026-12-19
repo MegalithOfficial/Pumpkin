@@ -266,21 +266,39 @@ pub(super) fn discard(
     layout: &Layout,
     defs: &mut Definitions,
 ) -> Result<TokenStream, String> {
+    release(resolve, ty, value, layout, defs, false)
+}
+
+// On an already rejected call the original error wins. A stub returning a guest
+// error must still trap on an invalid transfer, after releasing the other inputs.
+pub(super) fn release(
+    resolve: &Resolve,
+    ty: Type,
+    value: TokenStream,
+    layout: &Layout,
+    defs: &mut Definitions,
+    checked: bool,
+) -> Result<TokenStream, String> {
     let Type::Id(id) = ty else {
         return Ok(TokenStream::new());
     };
     match &resolve.types[canonical(resolve, id)].kind {
-        TypeDefKind::Handle(Handle::Own(_)) => Ok(quote!(state.discard(#value);)),
+        TypeDefKind::Handle(Handle::Own(_)) => Ok(if checked {
+            quote!(released = released.and(state.drop(#value));)
+        } else {
+            quote!(state.discard(#value);)
+        }),
         TypeDefKind::Record(record) => {
             let mut code = TokenStream::new();
             for field in &record.fields {
                 let name = format_ident!("{}", field.name.to_snake_case());
-                code.extend(discard(
+                code.extend(release(
                     resolve,
                     field.ty,
                     quote!(#value.#name),
                     layout,
                     defs,
+                    checked,
                 )?);
             }
             Ok(code)
@@ -289,13 +307,20 @@ pub(super) fn discard(
             let mut code = TokenStream::new();
             for (index, &ty) in tuple.types.iter().enumerate() {
                 let index = syn::Index::from(index);
-                code.extend(discard(resolve, ty, quote!(#value.#index), layout, defs)?);
+                code.extend(release(
+                    resolve,
+                    ty,
+                    quote!(#value.#index),
+                    layout,
+                    defs,
+                    checked,
+                )?);
             }
             Ok(code)
         }
         TypeDefKind::Result(result) => {
             let mut arm = |ty: Option<Type>| {
-                ty.map(|ty| discard(resolve, ty, quote!(item), layout, defs))
+                ty.map(|ty| release(resolve, ty, quote!(item), layout, defs, checked))
                     .transpose()
                     .map(Option::unwrap_or_default)
             };
@@ -314,7 +339,7 @@ pub(super) fn discard(
             let mut cases = Vec::new();
             for case in &variant.cases {
                 let Some(payload) = case.ty else { continue };
-                let code = discard(resolve, payload, quote!(item), layout, defs)?;
+                let code = release(resolve, payload, quote!(item), layout, defs, checked)?;
                 if !code.is_empty() {
                     cases.push((format_ident!("{}", case.name.to_upper_camel_case()), code));
                 }
@@ -335,7 +360,7 @@ pub(super) fn discard(
             Ok(quote!(match #value {#(#arms)* #fallback}))
         }
         TypeDefKind::Option(t) | TypeDefKind::List(t) => {
-            let code = discard(resolve, *t, quote!(item), layout, defs)?;
+            let code = release(resolve, *t, quote!(item), layout, defs, checked)?;
             if code.is_empty() {
                 return Ok(code);
             }

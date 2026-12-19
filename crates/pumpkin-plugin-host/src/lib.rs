@@ -18,6 +18,7 @@ pub mod enchantments;
 pub mod entity_movement;
 pub mod entity_queries;
 pub mod entity_state;
+pub mod gametest;
 pub mod gui;
 pub mod i18n;
 pub mod inventory;
@@ -58,6 +59,8 @@ pub type HostResult<T, E = &'static str> = Result<T, E>;
 pub struct HostContext<'a> {
     pub server: Option<&'a Arc<Server>>,
     pub name: Option<&'a str>,
+    pub goal_callbacks: Option<std::sync::Weak<dyn mob_control::GoalCallbacks>>,
+    pub tests: Option<std::sync::Weak<dyn gametest::TestOwner>>,
     pub commands: Option<std::sync::Weak<dyn command::CommandCallbacks>>,
     pub generators: Option<std::sync::Weak<dyn world_generation::GeneratorBackend>>,
     pub plugin_context: Option<&'a std::sync::Weak<pumpkin_core::plugin::Context>>,

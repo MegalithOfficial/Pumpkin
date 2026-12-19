@@ -1,12 +1,6 @@
-use crate::pumpkin::plugin::{
-    common::EntityPose,
-    entity::Host,
-    entity_types,
-    world::{BoundingBox, Entity, HostEntity},
-};
+use crate::pumpkin::plugin::{common::EntityPose, entity::Host, entity_types, world::BoundingBox};
 use crate::state::PluginHostState;
 use pumpkin_data::entity::EntityPose as InternalEntityPose;
-use wasmtime::component::Resource;
 
 impl Host for PluginHostState {}
 impl entity_types::Host for PluginHostState {}
@@ -70,11 +64,6 @@ impl From<EntityPose> for InternalEntityPose {
 impl From<pumpkin_plugin_host::entity_queries::Bounds> for BoundingBox {
     fn from(bounds: pumpkin_plugin_host::entity_queries::Bounds) -> Self {
         crate::world::to_wit_bounding_box(bounds)
-    }
-}
-impl HostEntity for PluginHostState {
-    fn drop(&mut self, rep: Resource<Entity>) -> wasmtime::Result<()> {
-        self.drop(rep)
     }
 }
 

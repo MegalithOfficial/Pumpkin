@@ -44,7 +44,7 @@ pub fn report(check: bool) -> Result<String, String> {
         );
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates");
-    for krate in ["pumpkin-core", "pumpkin-wasm-host"] {
+    for krate in ["pumpkin-core", "pumpkin-plugin-host", "pumpkin-wasm-host"] {
         let mut macros = MacroSites::default();
         scan(
             &root,

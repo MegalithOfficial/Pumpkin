@@ -989,3 +989,29 @@ fn callback_context_only_removes_the_declared_owned_service() -> Result<(), Stri
     assert!(plan(&[&old, &new], &[rules]).is_err());
     Ok(())
 }
+
+#[test]
+fn only_explicitly_retired_stub_interfaces_can_lose_all_operations() -> Result<(), String> {
+    let old = contract(
+        2,
+        "interface probe { resource builder { run: func(); } register: func() -> result<builder, string>; } world plugin { import probe; }",
+    )?;
+    let new = contract(
+        3,
+        "interface probe { run-test: func(); } world plugin { import probe; }",
+    )?;
+    let mut rules = Rules::default();
+    assert!(plan(&[&old, &new], &[rules.clone()]).is_err());
+    rules.retired_stubs.insert("fixture:api/probe".into());
+    let routes = plan(&[&old, &new], &[rules.clone()])?;
+    assert_eq!(routes.len(), 2);
+    assert!(routes.iter().all(|route| route.retired_stub));
+    assert!(plan(&[&old, &old], &[rules.clone()]).is_err());
+    assert!(plan(&[&new, &new], &[rules.clone()]).is_err());
+    let owned = contract(
+        2,
+        "interface probe { resource builder; consume: func(value: builder); } world plugin { import probe; }",
+    )?;
+    assert!(plan(&[&owned, &new], &[rules]).is_err());
+    Ok(())
+}

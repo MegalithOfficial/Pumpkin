@@ -664,6 +664,59 @@ fn method(
     })
 }
 
+fn resource_drop(ty: TokenStream) -> TokenStream {
+    quote! {
+        fn drop(&mut self, rep: Resource<#ty>) -> wasmtime::Result<()> {
+            Self::drop(self, rep)
+        }
+    }
+}
+
+/// Handles declared in WIT can outlive the last method moved to a shared API.
+/// Bind their destructor once at the definition, even if several services import it.
+pub fn opaque_handles(apis: &[Interface], package: &wit_parser::Resolve) -> TokenStream {
+    let mut code = TokenStream::new();
+    let Some((_, world)) = package
+        .worlds
+        .iter()
+        .find(|(_, world)| world.name == "plugin")
+    else {
+        return code;
+    };
+    for item in world.imports.values() {
+        let wit_parser::WorldItem::Interface { id, .. } = item else {
+            continue;
+        };
+        let interface = &package.interfaces[*id];
+        if interface.package != world.package {
+            continue;
+        }
+        let Some(owner) = &interface.name else {
+            continue;
+        };
+        let api = apis.iter().find(|api| &api.name == owner);
+        for (name, id) in &interface.types {
+            if !matches!(package.types[*id].kind, wit_parser::TypeDefKind::Resource)
+                || api.is_some_and(|api| api.resources.values().any(|r| r == name))
+                || interface
+                    .functions
+                    .values()
+                    .any(|f| f.kind.resource() == Some(*id))
+            {
+                continue;
+            }
+            let module = format_ident!("{}", owner.to_snake_case());
+            let ty = format_ident!("{}", name.to_upper_camel_case());
+            let host = format_ident!("Host{ty}");
+            let drop = resource_drop(quote!(crate::pumpkin::plugin::#module::#ty));
+            code.extend(quote! {
+                impl crate::pumpkin::plugin::#module::#host for PluginHostState { #drop }
+            });
+        }
+    }
+    code
+}
+
 pub fn host(api: &Interface) -> Result<TokenStream, String> {
     let module = format_ident!("{}", api.name.to_snake_case());
     let source = syn::parse_str::<syn::Path>(&api.module).map_err(|e| e.to_string())?;
@@ -702,7 +755,7 @@ pub fn host(api: &Interface) -> Result<TokenStream, String> {
             if mapped.is_none() {
                 code.extend(quote!(impl FromResource for #module::#id {type Internal=#owner;}));
             }
-            direct.extend(quote!(fn drop(&mut self,rep:Resource<#module::#id>)->wasmtime::Result<()>{Self::drop(self, rep)}));
+            direct.extend(resource_drop(quote!(#module::#id)));
         }
         code.extend(quote! {impl #module::#sync for PluginHostState {#direct}});
         if !deferred.is_empty() {

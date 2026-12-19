@@ -1,6 +1,6 @@
 //! Directional migrations between two resolved WIT signatures.
 use super::{Rules, RustBindings, schema::Schema};
-use heck::{ToSnakeCase, ToUpperCamelCase};
+use heck::{ToShoutySnakeCase, ToSnakeCase, ToUpperCamelCase};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use serde::{Deserialize, Serialize};
@@ -505,6 +505,7 @@ pub(super) fn wire(
             let marker = inner(Type::Id(*id))?;
             return Ok(quote!(wasmtime::component::Resource<#marker>));
         }
+        TypeDefKind::Future(None) => return Ok(quote!(wasmtime::component::FutureReader<()>)),
         TypeDefKind::Option(t) => {
             let t = inner(*t)?;
             return Ok(quote!(Option<#t>));
@@ -558,6 +559,15 @@ pub(super) fn wire(
     let ident = format_ident!("{}", name.to_upper_camel_case());
     let derives = quote!(#[derive(wasmtime::component::ComponentType,wasmtime::component::Lift,wasmtime::component::Lower)]);
     let definition = match &def.kind {
+        TypeDefKind::Resource => quote!(pub(super) struct #ident;),
+        TypeDefKind::Flags(flags) => {
+            let items = flags.flags.iter().map(|flag| {
+                let name = &flag.name;
+                let key = format_ident!("{}", name.to_shouty_snake_case());
+                quote!(#[component(name=#name)] const #key;)
+            });
+            quote!(wasmtime::component::flags!(#ident { #(#items)* });)
+        }
         TypeDefKind::Enum(e) => {
             let cases = e.cases.iter().map(|c| {
                 let name = &c.name;

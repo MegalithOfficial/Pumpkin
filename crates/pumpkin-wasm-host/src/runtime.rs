@@ -191,6 +191,7 @@ impl PluginRuntime {
         .await
         .map_err(PluginInitError::InstantiationFailed)?;
         let wasm_plugin = Arc::new(WasmPlugin {
+            tests: std::sync::Mutex::new(Some(Vec::new())),
             cache_dir: Some(self.cache_dir.clone()),
             plugin_instance,
             api_version,
@@ -279,6 +280,7 @@ pub async fn init_native_plugin<P: AsRef<Path>>(
         plugin.attach_concurrent_store(Arc::new(StoreHandleConcurrentRunner(store.handle())));
 
         let wasm_plugin = Arc::new(WasmPlugin {
+            tests: std::sync::Mutex::new(Some(Vec::new())),
             cache_dir: None,
             plugin_instance: Arc::clone(&plugin) as Arc<dyn Any + Send + Sync>,
             api_version,
@@ -572,6 +574,7 @@ pub async fn on_unload(
     wasm_plugin: &WasmPlugin,
     context: Arc<Context>,
 ) -> Result<Result<(), String>, wasmtime::Error> {
+    wasm_plugin.clear_tests();
     let loaded_plugin = wasm_plugin
         .store
         .call(|state| state.plugin.as_ref().and_then(std::sync::Weak::upgrade))

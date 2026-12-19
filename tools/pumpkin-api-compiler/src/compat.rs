@@ -19,6 +19,9 @@ use wit_parser::Resolve;
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Rules {
+    /// Entire historical imports that only ever reported "not implemented".
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub retired_stubs: BTreeSet<String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub services: BTreeMap<String, Service>,
     /// Historical world export to the owned service parameter it no longer receives.
@@ -57,6 +60,8 @@ pub struct Route {
     pub args: Vec<Argument>,
     pub adapter: Option<String>,
     pub callback: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub retired_stub: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) callback_context: Option<callbacks::Context>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -297,7 +302,7 @@ pub fn plan(versions: &[&Resolve], rules: &[Rules]) -> Result<Vec<Route>, String
                 issues.insert(format!("{provider}: invalid legacy receiver: {e}"));
             }
         }
-        if route.adapter.is_none() {
+        if route.adapter.is_none() && !route.retired_stub {
             continue;
         }
         let (owner, name) = route
@@ -310,6 +315,13 @@ pub fn plan(versions: &[&Resolve], rules: &[Rules]) -> Result<Vec<Route>, String
         // use historical layouts except where a handle needs a live resource.
         let service = route.receiver.is_some();
         for (param, (_, key)) in f.params.iter().zip(&sig.params).skip(usize::from(service)) {
+            if route.retired_stub
+                && !wit_bindgen_core::Types::default()
+                    .type_info(versions[0], &param.ty)
+                    .has_own_handle
+            {
+                continue;
+            }
             if !service && !first.handles.contains(key) {
                 continue;
             }
@@ -319,6 +331,9 @@ pub fn plan(versions: &[&Resolve], rules: &[Rules]) -> Result<Vec<Route>, String
                     route.source, param.name
                 ));
             }
+        }
+        if route.retired_stub {
+            continue;
         }
         if let (Some(ty), Some(key)) = (f.result, &sig.result)
             && (service || first.handles.contains(key))
@@ -352,6 +367,15 @@ fn compose(
     hop: &Route,
     direct: &mut BTreeMap<&String, &String>,
 ) -> Result<(), String> {
+    if hop.retired_stub {
+        if !tracks::unchanged(route) {
+            return Err(format!(
+                "{}: cannot retire an adapted operation as a stub",
+                route.source
+            ));
+        }
+        route.retired_stub = true;
+    }
     if let Some(context) = &hop.callback_context
         && route.callback_context.replace(context.clone()).is_some()
     {
@@ -467,6 +491,15 @@ fn adjacent(
             ));
         }
     }
+    for owner in &rules.retired_stubs {
+        if !old
+            .operations
+            .keys()
+            .any(|p| p.rsplit_once('/').is_some_and(|(m, _)| m == owner))
+        {
+            issues.insert(format!("{owner}: unknown retired stub interface"));
+        }
+    }
     for key in rules.callback_context.keys() {
         if !key.contains("/world:plugin/export/")
             || !old.operations.get(key).is_some_and(|sig| sig.callback)
@@ -525,6 +558,7 @@ fn adjacent(
             args: (0..sig.params.len()).map(Argument::Input).collect(),
             adapter: rules.adapters.get(path).cloned(),
             callback: sig.callback,
+            retired_stub: false,
             callback_context: None,
             receiver: None,
             enum_params: BTreeMap::new(),
@@ -532,6 +566,26 @@ fn adjacent(
             output: None,
         };
         let current = new.operations.get(target);
+        if path
+            .rsplit_once('/')
+            .is_some_and(|(m, _)| rules.retired_stubs.contains(m))
+        {
+            if sig.callback
+                || sig.kind.is_async()
+                || current.is_some()
+                || target != path
+                || route.adapter.is_some()
+                || service.is_some()
+                || rules.semantics.contains_key(path)
+            {
+                issues.insert(format!(
+                    "{path}: expected a removed synchronous stub without other migrations"
+                ));
+            }
+            route.retired_stub = true;
+            routes.push(route);
+            continue;
+        }
         if let Some(param) = rules.callback_context.get(path) {
             if rules.renames.contains_key(path)
                 || route.adapter.is_some()
