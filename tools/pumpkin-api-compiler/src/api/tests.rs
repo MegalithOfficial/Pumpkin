@@ -523,6 +523,12 @@ fn opaque_resource_uses_one_backing_alias_regardless_of_import_order() {
     assert_eq!(output, render(&services));
     assert_eq!(output.matches("impl FromResource").count(), 1);
     assert!(output.contains("pumpkin_plugin_host :: reads :: File"));
+    services[0] = discover("other", &source.replace("FileData", "OtherData")).unwrap();
+    let error = operations::opaque_handles(&services, &resolve).unwrap_err();
+    assert!(
+        error.contains("other::File") && error.contains("writes::File"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -717,4 +723,71 @@ fn external_fields_require_one_exact_concrete_mapping() -> Result<(), Box<dyn st
     )?;
     assert!(collect(root).unwrap_err().contains("ambiguous API imports"));
     Ok(())
+}
+
+#[test]
+fn conditional_skip_cannot_export_a_method() {
+    let source = r#"
+        #[cfg(feature="hidden")] use pumpkin_macros::api as ignore;
+        pub struct Meter;
+        #[api(resource="meter")] impl Meter {
+            #[ignore(skip)] pub fn hidden(&self) {}
+        }
+    "#;
+    let error = discover("meters", source).unwrap_err();
+    assert!(error.contains("ignore"), "{error}");
+}
+
+#[test]
+fn imported_binary_alias_has_one_public_definition() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("lib.rs"),
+        "pub mod ipc; pub mod bridge { #[api] pub fn send(message: crate::ipc::IpcMessage) {} }",
+    )
+    .unwrap();
+    let path = root.join("ipc.rs");
+    fs::write(&path, "#[api] pub type IpcMessage = Vec<u8>;").unwrap();
+    let apis = collect(root).unwrap();
+    let wit = apis.iter().map(operations::wit).collect::<String>();
+    Resolve::default()
+        .push_str("bridge.wit", &format!("package test:bridge; {wit}"))
+        .unwrap();
+    for invalid in [
+        "",
+        "type IpcMessage = Vec<u8>;",
+        "#[api] pub type IpcMessage = Vec<u8>; #[api] pub type IpcMessage = String;",
+    ] {
+        fs::write(&path, invalid).unwrap();
+        assert!(collect(root).is_err(), "{invalid}");
+    }
+}
+
+#[test]
+fn explicit_reexports_preserve_skips() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("lib.rs"),
+        "pub use pumpkin_macros::api as export; pub mod meters;",
+    )
+    .unwrap();
+    let source = r#"
+        use super::export as hide;
+        pub struct Meter;
+        #[api(resource="meter")] impl Meter {
+            #[hide(skip)] pub fn hidden(&self) {}
+            #[inline] pub fn read(&self) {}
+        }
+    "#;
+    fs::write(root.join("meters.rs"), source).unwrap();
+    assert_eq!(collect(root).unwrap()[0].operations.len(), 1);
+    assert!(
+        discover(
+            "meters",
+            &source.replace("super::export as hide", "super::*")
+        )
+        .is_err()
+    );
 }

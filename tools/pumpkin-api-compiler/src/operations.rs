@@ -921,6 +921,36 @@ fn resource_drop(ty: TokenStream) -> TokenStream {
     }
 }
 
+fn canonical_handle<'a>(
+    apis: &'a [Interface],
+    mut api: &'a Interface,
+    mut alias: &'a str,
+) -> Result<(String, &'a crate::events::Type), String> {
+    let mut seen = std::collections::BTreeSet::new();
+    loop {
+        let path = format!("{}::{alias}", api.module);
+        if !seen.insert(path.clone()) {
+            return Err(format!("{path}: cyclic handle alias"));
+        }
+        let ty = api
+            .handle_types
+            .get(alias)
+            .ok_or_else(|| format!("{path}: missing handle definition"))?;
+        if let crate::events::Type::Named { path: target, args } = ty
+            && args.is_empty()
+            && let Some((module, name)) = target.rsplit_once("::")
+            && let Some(next) = apis
+                .iter()
+                .find(|a| a.module == module && a.handle_types.contains_key(name))
+        {
+            api = next;
+            alias = name;
+        } else {
+            return Ok((path, ty));
+        }
+    }
+}
+
 /// Handles declared in WIT can outlive the last method moved to a shared API.
 /// Bind their destructor once at the definition, even if several services import it.
 pub fn opaque_handles(
@@ -969,22 +999,29 @@ pub fn opaque_handles(
             let ty = format_ident!("{}", name.to_upper_camel_case());
             let host = format_ident!("Host{ty}");
             let wire = quote!(crate::pumpkin::plugin::#module::#ty);
-            // A resource alias is its table type. Other consumers must agree
-            // with it at their generated Rust call sites.
-            let backing = apis
-                .iter()
-                .flat_map(|api| {
-                    api.handle_imports
-                        .iter()
-                        .filter_map(move |(source, alias)| {
-                            (source == owner && alias.to_kebab_case() == *name)
-                                .then_some((&api.module, alias))
-                        })
-                })
-                .min();
-            if let Some((module, alias)) = backing {
-                let path = syn::parse_str::<syn::Path>(&format!("{module}::{alias}"))
-                    .map_err(|e| e.to_string())?;
+            let mut backing = None;
+            for api in apis {
+                for (source, alias) in &api.handle_imports {
+                    if source != owner || alias.to_kebab_case() != *name {
+                        continue;
+                    }
+                    let path = format!("{}::{alias}", api.module);
+                    let (canonical, ty) = canonical_handle(apis, api, alias)?;
+                    if let Some((other, previous)) = &backing {
+                        if *previous != ty {
+                            return Err(format!(
+                                "{owner}.{name}: incompatible backing types {other} and {path}"
+                            ));
+                        }
+                        if other <= &canonical {
+                            continue;
+                        }
+                    }
+                    backing = Some((canonical, ty));
+                }
+            }
+            if let Some((path, _)) = backing {
+                let path = syn::parse_str::<syn::Path>(&path).map_err(|e| e.to_string())?;
                 code.extend(quote!(impl FromResource for #wire { type Internal = #path; }));
             }
             let drop = resource_drop(wire);

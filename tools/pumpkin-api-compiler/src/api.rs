@@ -13,7 +13,8 @@ use std::{fs, path::Path};
 use syn::{Attribute, FnArg, ImplItem, Item, Pat, ReturnType, Signature, Visibility};
 
 fn valid_identifier(name: &str) -> bool {
-    syn::parse_str::<syn::Ident>(&name.to_snake_case()).is_ok()
+    wit_parser::validate_id(&name.to_kebab_case()).is_ok()
+        && syn::parse_str::<syn::Ident>(&name.to_snake_case()).is_ok()
         && !name.starts_with("r#")
         && name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
 }
@@ -39,17 +40,22 @@ fn attr(attrs: &[Attribute], names: &Names) -> Result<Option<Attr>, String> {
     if attrs.iter().any(|a| a.path().is_ident("cfg_attr")) {
         return Err("conditional API metadata is unsupported".into());
     }
-    let mut attrs = attrs.iter().filter(|a| {
-        names
-            .path(a.path())
-            .is_ok_and(|p| matches!(p.as_str(), "api" | "pumpkin_macros::api"))
-    });
-    let Some(attr) = attrs.next() else {
-        return Ok(None);
-    };
-    if attrs.next().is_some() {
-        return Err("duplicate #[api]".into());
+    let mut found = None;
+    for attr in attrs {
+        let path = names.path(attr.path())?;
+        if matches!(path.as_str(), "api" | "pumpkin_macros::api") {
+            if found.replace(attr).is_some() {
+                return Err("duplicate #[api]".into());
+            }
+        } else if names.glob
+            && matches!(&attr.meta,syn::Meta::List(list) if list.tokens.to_string()=="skip")
+        {
+            return Err(format!(
+                "{path}: import the API macro explicitly instead of using a glob"
+            ));
+        }
     }
+    let Some(attr) = found else { return Ok(None) };
     let mut opts = Attr::default();
     if !matches!(attr.meta, syn::Meta::Path(_)) {
         let mut seen = BTreeSet::new();
@@ -248,6 +254,7 @@ pub struct Interface {
     /// WIT resource name to Rust wrapper constructor, resolved through type aliases.
     pub mapped_resources: BTreeMap<String, String>,
     pub imported_enums: BTreeMap<String, EnumImport>,
+    pub handle_types: BTreeMap<String, Type>,
     pub handle_imports: BTreeSet<(String, String)>,
     pub since: Option<String>,
     pub module: String,
@@ -295,12 +302,12 @@ pub fn collect(root: &Path) -> Result<Vec<Interface>, String> {
         }
         let path = root.join(format!("{name}.rs"));
         let interface = if let Some((_, items)) = module.content {
-            analyze(&name, &items, Some(&sources))
+            analyze(&name, &items, Some(&sources), Some(&names))
         } else {
             let dir = root.join(&name).join("mod.rs");
             let path = if path.is_file() { path } else { dir };
             let file = syn::parse_file(&read(&path)?).map_err(|e| e.to_string())?;
-            analyze(&name, &file.items, Some(&sources))
+            analyze(&name, &file.items, Some(&sources), Some(&names))
         }
         .map_err(|e| format!("{}: {e}", name))?;
         if interface.operations.is_empty()
@@ -340,7 +347,8 @@ pub fn collect(root: &Path) -> Result<Vec<Interface>, String> {
         for (source, ty) in &interface.imports {
             let exported = interfaces.iter().any(|other| {
                 other.name == *source
-                    && (other.imported_enums.contains_key(ty)
+                    && (other.aliases.iter().any(|a| a.name == *ty)
+                        || other.imported_enums.contains_key(ty)
                         || other.structural.iter().any(|(owner, d)| {
                             d.name == *ty && other.imports.contains(&(owner.clone(), ty.clone()))
                         })
@@ -375,7 +383,7 @@ pub fn collect(root: &Path) -> Result<Vec<Interface>, String> {
 
 pub fn discover(name: &str, src: &str) -> Result<Interface, String> {
     let file = syn::parse_file(src).map_err(|e| e.to_string())?;
-    analyze(name, &file.items, None)
+    analyze(name, &file.items, None, None)
 }
 
 struct Resolver<'a> {
@@ -851,7 +859,17 @@ impl Resolver<'_> {
                         .lower(&p.ty)
                         .and_then(|ty| self.value(&ty, owner))
                         .map_err(|e| format!("{}: {e}", id.ident))?;
-                    params.push(Parameter::Guest(id.ident.to_string().to_kebab_case(), ty));
+                    let name = id.ident.to_string();
+                    let wire = name.to_kebab_case();
+                    if name.starts_with("r#")
+                        || wit_parser::validate_id(&wire).is_err()
+                        || params
+                            .iter()
+                            .any(|p| matches!(p,Parameter::Guest(other,_) if *other==wire))
+                    {
+                        return Err(format!("invalid or duplicate argument {name}"));
+                    }
+                    params.push(Parameter::Guest(wire, ty));
                 }
             }
         }
@@ -1032,7 +1050,7 @@ impl Resolver<'_> {
             opts.name
                 .unwrap_or_else(|| sig.ident.to_string().to_kebab_case())
         };
-        if !valid_identifier(&name) {
+        if sig.ident.to_string().starts_with("r#") || !valid_identifier(&name) {
             return Err(format!("invalid operation name {name}"));
         }
         let sdk_method = if let Some(custom) = opts.method {
@@ -1090,14 +1108,19 @@ fn analyze(
     name: &str,
     items: &[Item],
     sources: Option<&RefCell<Sources>>,
+    parent: Option<&Names>,
 ) -> Result<Interface, String> {
     if !valid_identifier(name) {
         return Err(format!("invalid interface name {name}"));
     }
     let module = format!("pumpkin_plugin_host::{name}");
-    let names = Names::new(&module, items);
+    let mut names = Names::new(&module, items);
+    if let Some(parent) = parent {
+        names.expand_parent(parent);
+    }
     let mut external_wit = false;
     let mut structural = Vec::new();
+    let mut handle_types = BTreeMap::new();
     let mut local_types = BTreeMap::new();
     let mut resolver = Resolver {
         sources,
@@ -1232,6 +1255,7 @@ fn analyze(
                     && !opts.constructor
                     && !opts.static_method
                 {
+                    handle_types.insert(id.clone(), resolver.names.lower(&alias.ty)?);
                     resolver.handles.insert(format!("{module}::{id}"), owner);
                 } else if let Some(source) = opts.import {
                     resolver
@@ -1460,8 +1484,10 @@ fn analyze(
         } else {
             &op.name
         };
-        if op.resource.is_some() && binding == "drop" {
-            return Err("drop is reserved for resource cleanup".into());
+        if op.resource.is_some()
+            && matches!(binding, "drop" | "handle" | "take-handle" | "from-handle")
+        {
+            return Err(format!("{binding} is reserved for resource cleanup"));
         }
         if !ids.insert((op.resource.clone(), binding.to_owned())) {
             return Err(format!("duplicate operation {}", op.name));
@@ -1631,6 +1657,7 @@ fn analyze(
         mapped_resources: resolver.mapped_resources,
         mapped_imports: resolver.mapped_imports.into_values().collect(),
         imported_enums: resolver.imported_enums,
+        handle_types,
         handle_imports: handles,
         imports,
         since,

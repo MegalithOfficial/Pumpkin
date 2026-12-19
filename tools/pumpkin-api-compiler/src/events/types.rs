@@ -40,6 +40,7 @@ pub(crate) struct Names {
     root: String,
     imports: HashMap<String, String>,
     ambiguous: HashSet<String>,
+    pub(crate) glob: bool,
 }
 
 impl Names {
@@ -81,6 +82,12 @@ impl Names {
         match tree {
             UseTree::Path(p) => {
                 let name = p.ident.to_string();
+                if name == "super" && !prefix.is_empty() {
+                    if let Some((parent, _)) = prefix.trim_end_matches("::").rsplit_once("::") {
+                        self.import(&format!("{parent}::"), &p.tree, conditional);
+                        return;
+                    }
+                }
                 let root = match (prefix.is_empty(), name.as_str()) {
                     (true, "crate") => &self.root,
                     (true, "super" | "self") => self.imports.get(&name).unwrap_or(&name),
@@ -120,13 +127,24 @@ impl Names {
                     conditional,
                 );
             }
-            UseTree::Glob(_) => {}
+            UseTree::Glob(_) => self.glob = true,
         }
     }
 
-    pub(crate) fn macro_is(&self, path: &syn::Path, name: &str) -> bool {
-        self.path(path)
-            .is_ok_and(|resolved| resolved.rsplit("::").next() == Some(name))
+    pub(crate) fn expand_parent(&mut self, parent: &Names) {
+        for (name, path) in &mut self.imports {
+            if let Some(alias) = path.strip_prefix(&format!("{}::", self.root)) {
+                if parent.ambiguous.contains(alias) {
+                    self.ambiguous.insert(name.clone());
+                } else if let Some(target) = parent.imports.get(alias) {
+                    path.clone_from(target);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn macro_is(&self, path: &syn::Path, name: &str) -> Result<bool, String> {
+        Ok(self.path(path)?.rsplit("::").next() == Some(name))
     }
 
     pub(crate) fn path(&self, path: &syn::Path) -> Result<String, String> {
@@ -145,6 +163,11 @@ impl Names {
             _ => self.imports.get(&first).cloned().unwrap_or(first),
         };
         for segment in segments {
+            if segment.ident == "super" {
+                let (parent, _) = name.rsplit_once("::").ok_or("super outside crate")?;
+                name = parent.to_owned();
+                continue;
+            }
             name.push_str("::");
             name.push_str(&segment.ident.to_string());
         }

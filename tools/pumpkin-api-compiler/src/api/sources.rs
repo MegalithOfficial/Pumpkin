@@ -77,7 +77,7 @@ impl Sources {
                     Item::Mod(m) if m.ident == name => Some(m),
                     _ => None,
                 })
-                .ok_or_else(|| format!("{path}: missing module"))?;
+                .ok_or_else(|| format!("{path}: missing module declaration, expected an inline module, name.rs or name/mod.rs"))?;
             unconditional(&entry.attrs)?;
             if entry.attrs.iter().any(|a| a.path().is_ident("path")) {
                 return Err(format!(
@@ -101,7 +101,7 @@ impl Sources {
             items
         } else {
             let contents =
-                fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+                fs::read_to_string(&file).map_err(|e| format!("{path}: cannot read {} (expected src/lib.rs and standard Rust module paths): {e}", file.display()))?;
             self.files.insert(file);
             syn::parse_file(&contents)
                 .map_err(|e| format!("{path}: {e}"))?

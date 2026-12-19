@@ -184,8 +184,13 @@ fn visit(
 fn derives_event(attrs: &[Attribute], names: &Names) -> syn::Result<bool> {
     for attr in attrs.iter().filter(|a| a.path().is_ident("derive")) {
         let paths = attr.parse_args_with(Punctuated::<syn::Path, Token![,]>::parse_terminated)?;
-        if paths.iter().any(|p| names.macro_is(p, "Event")) {
-            return Ok(true);
+        for path in paths {
+            if names
+                .macro_is(&path, "Event")
+                .map_err(|e| syn::Error::new_spanned(path, e))?
+            {
+                return Ok(true);
+            }
         }
     }
     Ok(false)
@@ -260,10 +265,10 @@ fn parse_event(item: &ItemStruct, path: String, names: &Names) -> Result<Event, 
     if !item.generics.params.is_empty() {
         return Err(format!("{path}: generic events are unsupported"));
     }
-    let cancellable = item
-        .attrs
-        .iter()
-        .any(|a| names.macro_is(a.path(), "cancellable"));
+    let mut cancellable = false;
+    for attr in &item.attrs {
+        cancellable |= names.macro_is(attr.path(), "cancellable")?;
+    }
     let mut result = Vec::new();
     for field in &fields.named {
         let name = field.ident.as_ref().expect("named field").to_string();
