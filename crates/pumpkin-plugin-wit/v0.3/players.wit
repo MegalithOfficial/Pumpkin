@@ -1,7 +1,13 @@
 // Generated from pumpkin-plugin-host by pumpkin-api-compiler.
 interface players {
+    use common.{position};
+    use permission.{permission-level};
+    use server-status.{game-mode};
     use uuid.{uuid};
     use player.{player};
+    use text.{text-component};
+    use %world.{entity};
+    use %world.{%world};
 
     /// Returns handles for the players currently online across all worlds.
     /// Players can disconnect after the snapshot is taken.
@@ -12,4 +18,142 @@ interface players {
 
     /// Finds an online player by their UUID.
     by-uuid: func(id: uuid) -> option<player>;
+
+    /// Opens an independent entity handle for this player.
+    as-entity: func(player: borrow<player>) -> entity;
+
+    /// Returns the profile UUID, which persists across sessions.
+    profile-uuid: func(player: borrow<player>) -> uuid;
+
+    /// Returns the profile name without display formatting.
+    name: func(player: borrow<player>) -> string;
+
+    /// Returns the player's feet position in the current world.
+    feet-position: func(player: borrow<player>) -> position;
+
+    /// Returns the horizontal rotation in degrees.
+    yaw: func(player: borrow<player>) -> f32;
+
+    /// Returns the vertical rotation in degrees.
+    pitch: func(player: borrow<player>) -> f32;
+
+    /// Opens a handle to the world the player currently occupies.
+    current-world: func(player: borrow<player>) -> %world;
+
+    /// Returns the player's current game mode.
+    current-game-mode: func(player: borrow<player>) -> game-mode;
+
+    /// Requests a game mode change. Returns false if unchanged or cancelled.
+    set-game-mode: async func(player: borrow<player>, mode: game-mode) -> bool;
+
+    /// Returns the language code reported by the client.
+    locale: func(player: borrow<player>) -> string;
+
+    /// Returns the latest measured round trip time in milliseconds.
+    ping-ms: func(player: borrow<player>) -> u32;
+
+    /// Returns the player's current command permission level.
+    command-level: func(player: borrow<player>) -> permission-level;
+
+    /// Changes the player's permission level and refreshes available commands.
+    set-permission-level: async func(player: borrow<player>, level: permission-level);
+
+    /// Grants or denies a permission node explicitly for this player.
+    set-permission: func(player: borrow<player>, node: string, value: bool);
+
+    /// Removes an explicit grant or denial so normal permission resolution applies.
+    unset-permission: func(player: borrow<player>, node: string);
+
+    /// Returns the explicit grant or denial, or none if the node has no override.
+    permission-override: func(player: borrow<player>, node: string) -> option<bool>;
+
+    /// Evaluates the effective permission, including defaults.
+    has-permission: async func(player: borrow<player>, node: string) -> bool;
+
+    /// Returns the formatted display name, including the fallback when unset.
+    display-name: func(player: borrow<player>) -> text-component;
+
+    /// Sets the display name or clears the override. The caller retains the text handle.
+    set-display-name: func(player: borrow<player>, name: option<borrow<text-component>>);
+
+    /// Returns the custom player list name, if present.
+    tab-list-name: func(player: borrow<player>) -> option<text-component>;
+
+    /// Sets or clears the player list name. The caller retains the text handle.
+    set-tab-list-name: func(player: borrow<player>, name: option<borrow<text-component>>);
+
+    /// Returns the name of the player's current scoreboard team, if any.
+    team-name: func(player: borrow<player>) -> option<string>;
+
+    /// Starts or replaces a cooldown for a group and updates the client overlay.
+    start-cooldown: func(player: borrow<player>, group: string, duration-ticks: s32);
+
+    /// Returns the fraction remaining, from one at the start to zero when inactive.
+    cooldown-fraction: func(player: borrow<player>, group: string) -> f32;
+
+    /// Returns the remaining ticks, or none if the group is inactive.
+    cooldown-ticks: func(player: borrow<player>, item-id: string) -> option<s32>;
+
+    /// Checks whether a cooldown is active for the group.
+    is-on-cooldown: func(player: borrow<player>, group: string) -> bool;
+
+    /// Allows or disallows flight without changing the player's game mode.
+    set-flight-allowed: func(player: borrow<player>, allowed: bool);
+
+    /// Changes the flying speed sent in the player's abilities.
+    set-fly-speed: func(player: borrow<player>, speed: f32);
+
+    /// Changes the walking speed sent in the player's abilities.
+    set-walk-speed: func(player: borrow<player>, speed: f32);
+
+    /// Changes the player's invulnerability ability.
+    set-invulnerable: func(player: borrow<player>, invulnerable: bool);
+
+    /// Overrides this player's clock with a fixed time or an offset from world time.
+    set-time: func(player: borrow<player>, time: u64, relative: bool);
+
+    /// Resumes displaying the world's time.
+    reset-time: func(player: borrow<player>);
+
+    /// Returns the configured fixed time or offset in ticks, if set.
+    time-override: func(player: borrow<player>) -> option<u64>;
+
+    /// Returns true for relative offsets and when no clock override exists.
+    is-time-relative: func(player: borrow<player>) -> bool;
+
+    /// Returns the view distance requested by the client in chunks.
+    client-view-distance: func(player: borrow<player>) -> u8;
+
+    /// Adds the other profile to this viewer's hidden player set.
+    hide: func(player: borrow<player>, other: borrow<player>);
+
+    /// Removes the other profile from this viewer's hidden player set.
+    show: func(player: borrow<player>, other: borrow<player>);
+
+    /// Checks the viewer's hidden player set. This does not test line of sight.
+    can-see: func(player: borrow<player>, other: borrow<player>) -> bool;
+
+    /// Changes the player's sort order in the player list.
+    set-tab-list-order: func(player: borrow<player>, order: s32);
+
+    /// Changes the latency shown in the player list without changing measured ping.
+    set-tab-list-latency: func(player: borrow<player>, latency-ms: s32);
+
+    /// Controls whether the player appears in the player list.
+    set-listed: func(player: borrow<player>, listed: bool);
+
+    /// Returns whether the player is sleeping.
+    is-sleeping: func(player: borrow<player>) -> bool;
+
+    /// Returns whether this player is excluded from the sleep requirement.
+    is-sleeping-ignored: func(player: borrow<player>) -> bool;
+
+    /// Controls whether to count this player toward the sleep requirement.
+    set-sleeping-ignored: func(player: borrow<player>, ignored: bool);
+
+    /// Returns whether the player's movement is locked.
+    is-movement-locked: func(player: borrow<player>) -> bool;
+
+    /// Locks or unlocks player movement.
+    set-movement-locked: func(player: borrow<player>, locked: bool);
 }

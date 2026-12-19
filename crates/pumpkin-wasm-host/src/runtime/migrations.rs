@@ -1497,6 +1497,96 @@ pub(super) fn chunk_get_block_entity(
     )
 }
 
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_set_display_name(
+    state: &mut PluginHostState,
+    player: Resource<Player>,
+    name: Resource<TextComponent>,
+) -> wasmtime::Result<()> {
+    let name = state.take(name)?;
+    pumpkin_plugin_host::players::set_display_name(state.get(&player)?, Some(&name));
+    Ok(())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_set_tab_list_name(
+    state: &mut PluginHostState,
+    player: Resource<Player>,
+    name: Option<Resource<TextComponent>>,
+) -> wasmtime::Result<()> {
+    let name = name.map(|n| state.take(n)).transpose()?;
+    pumpkin_plugin_host::players::set_tab_list_name(state.get(&player)?, name.as_ref());
+    Ok(())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_hide(
+    state: &mut PluginHostState,
+    player: Resource<Player>,
+    other: Resource<Player>,
+) -> wasmtime::Result<()> {
+    let other = state.take(other)?;
+    pumpkin_plugin_host::players::hide(state.get(&player)?, &other);
+    Ok(())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_show(
+    state: &mut PluginHostState,
+    player: Resource<Player>,
+    other: Resource<Player>,
+) -> wasmtime::Result<()> {
+    let other = state.take(other)?;
+    pumpkin_plugin_host::players::show(state.get(&player)?, &other);
+    Ok(())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn player_can_see(
+    state: &mut PluginHostState,
+    player: Resource<Player>,
+    other: Resource<Player>,
+) -> wasmtime::Result<bool> {
+    let other = state.take(other)?;
+    Ok(pumpkin_plugin_host::players::can_see(
+        state.get(&player)?,
+        &other,
+    ))
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "WIT passes owned arguments")]
+pub(super) fn player_set_item_cooldown(
+    state: &PluginHostState,
+    player: Resource<Player>,
+    item: String,
+    ticks: i32,
+) -> wasmtime::Result<()> {
+    pumpkin_plugin_host::players::start_cooldown(state.get(&player)?, item, ticks);
+    Ok(())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "WIT passes owned arguments")]
+pub(super) fn player_has_item_cooldown(
+    state: &PluginHostState,
+    player: Resource<Player>,
+    item: String,
+) -> wasmtime::Result<bool> {
+    Ok(pumpkin_plugin_host::players::is_on_cooldown(
+        state.get(&player)?,
+        &item,
+    ))
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "WIT passes owned arguments")]
+pub(super) fn player_set_tab_list_latency(
+    state: &PluginHostState,
+    player: Resource<Player>,
+    latency: i32,
+) -> wasmtime::Result<()> {
+    pumpkin_plugin_host::players::set_tab_list_latency(state.get(&player)?, latency);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

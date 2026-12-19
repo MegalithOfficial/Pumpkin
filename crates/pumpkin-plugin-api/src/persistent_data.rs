@@ -399,21 +399,27 @@ impl PersistentDataHolder for World {
 
 impl PersistentDataHolder for Player {
     async fn set_custom_data(&self, namespace: &str, key: &str, value: &NbtTree) {
-        self.as_entity()
+        crate::players::as_entity(self)
             .set_custom_data(namespace, key, value)
             .await;
     }
 
     async fn get_custom_data(&self, namespace: &str, key: &str) -> Option<NbtTree> {
-        self.as_entity().get_custom_data(namespace, key).await
+        crate::players::as_entity(self)
+            .get_custom_data(namespace, key)
+            .await
     }
 
     async fn remove_custom_data(&self, namespace: &str, key: &str) {
-        self.as_entity().remove_custom_data(namespace, key).await;
+        crate::players::as_entity(self)
+            .remove_custom_data(namespace, key)
+            .await;
     }
 
     async fn has_custom_data(&self, namespace: &str, key: &str) -> bool {
-        self.as_entity().has_custom_data(namespace, key).await
+        crate::players::as_entity(self)
+            .has_custom_data(namespace, key)
+            .await
     }
 }
 

@@ -962,3 +962,88 @@ async fn ray_hits_release_earlier_entities_when_the_table_fills() -> wasmtime::R
     assert!(state.resource_table.is_empty());
     Ok(())
 }
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn player_overrides_preserve_borrowed_handles() -> wasmtime::Result<()> {
+    use pumpkin_data::dimension::Dimension;
+    use pumpkin_util::{GameMode, math::vector3::Vector3, text::TextComponent};
+    use pumpkin_wasm_host::pumpkin::plugin::{player::Player, players::Host, text};
+
+    let (_dir, server) = test_server().await?;
+    let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
+    let simulated = server
+        .spawn_simulated_player(
+            &world,
+            "Profile",
+            Vector3::new(0., 64., 0.),
+            GameMode::Survival,
+        )
+        .await
+        .map_err(wasmtime::Error::msg)?;
+    let mut state = PluginHostState::new();
+    let player = state.add::<Player>(simulated.player().clone())?;
+    let borrow = || Resource::new_borrow(player.rep());
+    let node = "probe.test";
+    assert!(state.permission_override(borrow(), node.into()).is_err());
+    state.server = Some(server);
+    state.set_permission(borrow(), node.into(), false)?;
+    assert_eq!(
+        state.permission_override(borrow(), node.into())?,
+        Some(false)
+    );
+    state.unset_permission(borrow(), node.into())?;
+    assert_eq!(state.permission_override(borrow(), node.into())?, None);
+
+    let label = state.add::<text::TextComponent>(TextComponent::text("Alias"))?;
+    state.set_display_name(borrow(), Some(Resource::new_borrow(label.rep())))?;
+    state.set_tab_list_name(borrow(), Some(Resource::new_borrow(label.rep())))?;
+    state.drop(label)?;
+    assert_eq!(state.name(borrow())?, "Profile");
+    let display = state.display_name(borrow())?;
+    assert_eq!(state.take(display)?, TextComponent::text("Alias"));
+    let saved = state
+        .tab_list_name(borrow())?
+        .ok_or_else(|| wasmtime::Error::msg("missing alias"))?;
+    state.set_tab_list_name(borrow(), None)?;
+    state.set_display_name(borrow(), None)?;
+    assert!(state.tab_list_name(borrow())?.is_none());
+    state.drop(player)?;
+    assert_eq!(state.take(saved)?, TextComponent::text("Alias"));
+    assert!(state.resource_table.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn player_visibility_and_clock_are_per_viewer() -> wasmtime::Result<()> {
+    use pumpkin_data::dimension::Dimension;
+    use pumpkin_util::{GameMode, math::vector3::Vector3};
+    use pumpkin_wasm_host::pumpkin::plugin::{player::Player, players::Host};
+
+    let (_dir, server) = test_server().await?;
+    let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
+    let spawn = |name| {
+        server.spawn_simulated_player(&world, name, Vector3::new(0., 64., 0.), GameMode::Survival)
+    };
+    let viewer = spawn("Viewer").await.map_err(wasmtime::Error::msg)?;
+    let target = spawn("Target").await.map_err(wasmtime::Error::msg)?;
+    let mut state = PluginHostState::new();
+    let a = state.add::<Player>(viewer.player().clone())?;
+    let b = state.add::<Player>(target.player().clone())?;
+    let first = || Resource::new_borrow(a.rep());
+    let second = || Resource::new_borrow(b.rep());
+    state.hide(first(), second())?;
+    assert!(!state.can_see(first(), second())?);
+    assert!(state.can_see(second(), first())?);
+    state.show(first(), second())?;
+    assert!(state.can_see(first(), second())?);
+    state.set_time(first(), 2, true)?;
+    assert_eq!(viewer.player().client_time_of_day(-1), 1);
+    assert_eq!(state.time_override(second())?, None);
+    state.set_time(first(), u64::MAX, true)?;
+    assert_eq!(viewer.player().client_time_of_day(5), 4);
+    state.reset_time(first())?;
+    assert_eq!(state.time_override(first())?, None);
+    state.drop(a)?;
+    state.drop(b)?;
+    assert!(state.resource_table.is_empty());
+    Ok(())
+}

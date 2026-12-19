@@ -43,7 +43,6 @@ use pumpkin_inventory::player::player_inventory::PlayerInventory;
 use pumpkin_protocol::Property;
 use pumpkin_protocol::bedrock::client::modal_form_request::CModalFormRequest;
 use pumpkin_protocol::java::client::dialog::DialogNBT;
-use pumpkin_util::permission::PermissionLvl;
 use pumpkin_util::translation::Locale;
 use std::str::FromStr;
 
@@ -651,15 +650,6 @@ const fn from_wasm_bedrock_status_flag(flag: pumpkin::plugin::player::BedrockSta
     }
 }
 
-pub(crate) fn to_wit_permission_level(
-    level: PermissionLvl,
-) -> pumpkin::plugin::permission::PermissionLevel {
-    pumpkin_plugin_host::permission::PermissionLevel::from(level).into()
-}
-fn from_wit_permission_level(level: pumpkin::plugin::permission::PermissionLevel) -> PermissionLvl {
-    pumpkin_plugin_host::permission::PermissionLevel::from(level).into()
-}
-
 #[allow(clippy::too_many_lines)]
 const fn from_wasm_bedrock_disconnect_reason(
     reason: pumpkin::plugin::player::BedrockDisconnectReason,
@@ -1167,165 +1157,6 @@ impl pumpkin::plugin::player::HostPlayer for PluginHostState {
         }
     }
 
-    fn as_entity(
-        &mut self,
-        player: Resource<Player>,
-    ) -> wasmtime::Result<Resource<pumpkin::plugin::world::Entity>> {
-        self.add(self.get(&player)?.clone() as _)
-    }
-
-    fn get_id(&mut self, player: Resource<Player>) -> wasmtime::Result<Uuid> {
-        let player = self.get(&player)?;
-        Ok(Uuid::to_wit(&player.gameprofile.id))
-    }
-
-    fn get_name(&mut self, player: Resource<Player>) -> wasmtime::Result<String> {
-        let player = self.get(&player)?;
-        Ok(player.gameprofile.name.clone())
-    }
-
-    fn get_position(
-        &mut self,
-        player: Resource<Player>,
-    ) -> wasmtime::Result<pumpkin::plugin::common::Position> {
-        let player = self.get(&player)?;
-        Ok(to_wasm_position(player.position()))
-    }
-
-    fn get_yaw(&mut self, player: Resource<Player>) -> wasmtime::Result<f32> {
-        let player = self.get(&player)?;
-        Ok(player.get_entity().yaw.load())
-    }
-
-    fn get_pitch(&mut self, player: Resource<Player>) -> wasmtime::Result<f32> {
-        let player = self.get(&player)?;
-        Ok(player.get_entity().pitch.load())
-    }
-
-    fn get_world(
-        &mut self,
-        player: Resource<Player>,
-    ) -> wasmtime::Result<Resource<pumpkin::plugin::world::World>> {
-        let player = self.get(&player)?;
-        let world = player.world();
-        self.add(world)
-            .map_err(|_| wasmtime::Error::msg("failed to add world resource"))
-    }
-
-    fn get_gamemode(
-        &mut self,
-        player: Resource<Player>,
-    ) -> wasmtime::Result<pumpkin::plugin::common::GameMode> {
-        let player = self.get(&player)?;
-        Ok(player.gamemode.load().into())
-    }
-
-    fn get_locale(&mut self, player: Resource<Player>) -> wasmtime::Result<String> {
-        let player = self.get(&player)?;
-        Ok(player.config.load().locale.clone())
-    }
-
-    fn get_ping(&mut self, player: Resource<Player>) -> wasmtime::Result<u32> {
-        let player = self.get(&player)?;
-        Ok(player.ping.load(Ordering::Relaxed))
-    }
-
-    fn get_permission_level(
-        &mut self,
-        player: Resource<Player>,
-    ) -> wasmtime::Result<pumpkin::plugin::permission::PermissionLevel> {
-        let player = self.get(&player)?;
-        Ok(to_wit_permission_level(player.permission_lvl.load()))
-    }
-
-    fn set_permission(
-        &mut self,
-        player: Resource<Player>,
-        node: String,
-        value: bool,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        let server = self.require_server()?;
-
-        server
-            .permission_manager
-            .set_permission(player.gameprofile.id, node, value);
-
-        Ok(())
-    }
-
-    fn unset_permission(&mut self, player: Resource<Player>, node: String) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        let server = self.require_server()?;
-
-        server
-            .permission_manager
-            .unset_permission(&player.gameprofile.id, &node);
-
-        Ok(())
-    }
-
-    fn has_permission_set(
-        &mut self,
-        player: Resource<Player>,
-        node: String,
-    ) -> wasmtime::Result<Option<bool>> {
-        let player = self.get(&player)?;
-        let server = self.require_server()?;
-
-        Ok(server
-            .permission_manager
-            .has_permission_set(&player.gameprofile.id, &node))
-    }
-
-    fn get_display_name(
-        &mut self,
-        player: Resource<Player>,
-    ) -> wasmtime::Result<Resource<pumpkin::plugin::text::TextComponent>> {
-        let player = self.get(&player)?;
-        let display_name = player.get_display_name();
-        self.add(display_name)
-            .map_err(|_| wasmtime::Error::msg("failed to add text-component resource"))
-    }
-
-    fn set_display_name(
-        &mut self,
-        player: Resource<Player>,
-        display_name: Resource<pumpkin::plugin::text::TextComponent>,
-    ) -> wasmtime::Result<()> {
-        let display_name = self.take(display_name)?;
-        let player = self.get(&player)?;
-        player.set_display_name(Some(display_name));
-        Ok(())
-    }
-
-    fn get_tab_list_name(
-        &mut self,
-        player: Resource<Player>,
-    ) -> wasmtime::Result<Option<Resource<pumpkin::plugin::text::TextComponent>>> {
-        let player = self.get(&player)?;
-        let tab_list_name = player.get_tab_list_name();
-        tab_list_name.map_or_else(
-            || Ok(None),
-            |name| {
-                self.add(name)
-                    .map(Some)
-                    .map_err(|_| wasmtime::Error::msg("failed to add text-component resource"))
-            },
-        )
-    }
-
-    fn set_tab_list_name(
-        &mut self,
-        player: Resource<Player>,
-        name: Option<Resource<pumpkin::plugin::text::TextComponent>>,
-    ) -> wasmtime::Result<()> {
-        let name = name.map(|n| self.take(n)).transpose()?;
-        let player = self.get(&player)?;
-        player.set_tab_list_name(name);
-        Ok(())
-    }
-
     fn send_system_message(
         &mut self,
         player: Resource<Player>,
@@ -1726,41 +1557,6 @@ impl pumpkin::plugin::player::HostPlayer for PluginHostState {
             .load(Ordering::Relaxed))
     }
 
-    fn is_sleeping(&mut self, player: Resource<Player>) -> wasmtime::Result<bool> {
-        let player = self.get(&player)?;
-        Ok(player.is_sleeping())
-    }
-
-    fn is_sleeping_ignored(&mut self, player: Resource<Player>) -> wasmtime::Result<bool> {
-        let player = self.get(&player)?;
-        Ok(player.sleeping_ignored.load(Ordering::Relaxed))
-    }
-
-    fn set_sleeping_ignored(
-        &mut self,
-        player: Resource<Player>,
-        ignored: bool,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        player.sleeping_ignored.store(ignored, Ordering::Relaxed);
-        Ok(())
-    }
-
-    fn set_movement_locked(
-        &mut self,
-        player: Resource<Player>,
-        locked: bool,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        player.set_movement_locked(locked);
-        Ok(())
-    }
-
-    fn is_movement_locked(&mut self, player: Resource<Player>) -> wasmtime::Result<bool> {
-        let player = self.get(&player)?;
-        Ok(player.is_movement_locked())
-    }
-
     fn set_freeze_ticks(&mut self, player: Resource<Player>, ticks: i32) -> wasmtime::Result<()> {
         let player = self.get(&player)?;
         player.set_freeze_ticks(ticks);
@@ -1935,96 +1731,6 @@ impl pumpkin::plugin::player::HostPlayer for PluginHostState {
         Ok(())
     }
 
-    fn get_team(&mut self, player: Resource<Player>) -> wasmtime::Result<Option<String>> {
-        let player = self.get(&player)?;
-        let team = player.get_team();
-        Ok(team.map(|t| t.name))
-    }
-
-    fn start_cooldown(
-        &mut self,
-        player: Resource<Player>,
-        group: String,
-        duration_ticks: i32,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        player.start_cooldown(group, duration_ticks);
-        Ok(())
-    }
-
-    fn get_cooldown(&mut self, player: Resource<Player>, group: String) -> wasmtime::Result<f32> {
-        let player = self.get(&player)?;
-        Ok(player.get_cooldown(&group))
-    }
-
-    fn is_on_cooldown(
-        &mut self,
-        player: Resource<Player>,
-        group: String,
-    ) -> wasmtime::Result<bool> {
-        let player = self.get(&player)?;
-        Ok(player.is_on_cooldown(&group))
-    }
-
-    fn set_allow_flight(
-        &mut self,
-        player: Resource<Player>,
-        allowed: bool,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        player.set_allow_flight(allowed);
-        Ok(())
-    }
-
-    fn set_fly_speed(&mut self, player: Resource<Player>, speed: f32) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        player.set_fly_speed(speed);
-        Ok(())
-    }
-
-    fn set_walk_speed(&mut self, player: Resource<Player>, speed: f32) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        player.set_walk_speed(speed);
-        Ok(())
-    }
-
-    fn set_invulnerable(
-        &mut self,
-        player: Resource<Player>,
-        invulnerable: bool,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        player.set_invulnerable(invulnerable);
-        Ok(())
-    }
-
-    fn set_player_time(
-        &mut self,
-        player: Resource<Player>,
-        time: u64,
-        relative: bool,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        player.set_player_time(time, relative);
-        Ok(())
-    }
-
-    fn reset_player_time(&mut self, player: Resource<Player>) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        player.reset_player_time();
-        Ok(())
-    }
-
-    fn get_player_time(&mut self, player: Resource<Player>) -> wasmtime::Result<Option<u64>> {
-        let player = self.get(&player)?;
-        Ok(player.get_player_time())
-    }
-
-    fn is_player_time_relative(&mut self, player: Resource<Player>) -> wasmtime::Result<bool> {
-        let player = self.get(&player)?;
-        Ok(player.is_player_time_relative())
-    }
-
     fn set_player_weather(
         &mut self,
         player: Resource<Player>,
@@ -2145,92 +1851,6 @@ impl pumpkin::plugin::player::HostPlayer for PluginHostState {
         }))
     }
 
-    fn get_client_view_distance(&mut self, player: Resource<Player>) -> wasmtime::Result<u8> {
-        let player = self.get(&player)?;
-        Ok(player.config.load().view_distance.get())
-    }
-
-    fn hide_player(
-        &mut self,
-        player: Resource<Player>,
-        other: Resource<Player>,
-    ) -> wasmtime::Result<()> {
-        let other = self.take(other)?;
-        let player = self.get(&player)?;
-        player.hide_player(other.gameprofile.id);
-        Ok(())
-    }
-
-    fn show_player(
-        &mut self,
-        player: Resource<Player>,
-        other: Resource<Player>,
-    ) -> wasmtime::Result<()> {
-        let other = self.take(other)?;
-        let player = self.get(&player)?;
-        player.show_player(other.gameprofile.id);
-        Ok(())
-    }
-
-    fn can_see(
-        &mut self,
-        player: Resource<Player>,
-        other: Resource<Player>,
-    ) -> wasmtime::Result<bool> {
-        let other = self.take(other)?;
-        let player = self.get(&player)?;
-        Ok(player.can_see(&other.gameprofile.id))
-    }
-
-    fn can_see_player(
-        &mut self,
-        player: Resource<Player>,
-        other: Resource<Player>,
-    ) -> wasmtime::Result<bool> {
-        let other = self.take(other)?;
-        let player = self.get(&player)?;
-        Ok(player.can_see(&other.gameprofile.id))
-    }
-
-    fn set_tab_list_ping(
-        &mut self,
-        player: Resource<Player>,
-        latency_ms: i32,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        player.set_tab_list_ping(latency_ms);
-        Ok(())
-    }
-
-    fn set_item_cooldown(
-        &mut self,
-        player: Resource<Player>,
-        item_id: String,
-        ticks: i32,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        player.set_item_cooldown(&item_id, ticks);
-        Ok(())
-    }
-
-    fn get_item_cooldown(
-        &mut self,
-        player: Resource<Player>,
-        item_id: String,
-    ) -> wasmtime::Result<Option<i32>> {
-        let player = self.get(&player)?;
-        Ok(player.get_item_cooldown(&item_id))
-    }
-
-    fn has_item_cooldown(
-        &mut self,
-        player: Resource<Player>,
-        item_id: String,
-    ) -> wasmtime::Result<bool> {
-        let player = self.get(&player)?;
-        Ok(player.has_item_cooldown(&item_id))
-    }
-
     fn ray_trace_block(
         &mut self,
         player: Resource<Player>,
@@ -2343,32 +1963,6 @@ impl pumpkin::plugin::player::HostPlayer for PluginHostState {
         let footer = self.take(footer)?;
         let player = self.get(&player)?;
         player.set_tab_list_header_footer(&header, &footer);
-        Ok(())
-    }
-
-    fn set_tab_list_order(&mut self, player: Resource<Player>, order: i32) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        player.set_tab_list_order(order);
-        Ok(())
-    }
-
-    fn set_tab_list_latency(
-        &mut self,
-        player: Resource<Player>,
-        latency: i32,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        player.set_tab_list_latency(latency);
-        Ok(())
-    }
-
-    fn set_tab_list_listed(
-        &mut self,
-        player: Resource<Player>,
-        listed: bool,
-    ) -> wasmtime::Result<()> {
-        let player = self.get(&player)?;
-        player.set_tab_list_listed(listed);
         Ok(())
     }
 
@@ -3452,54 +3046,6 @@ impl pumpkin::plugin::player::HostPlayerWithStore<PluginHostState> for HasSelf<P
             player.open_ender_chest();
         })
         .await
-    }
-
-    async fn set_gamemode(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<Player>,
-        mode: pumpkin::plugin::common::GameMode,
-    ) -> wasmtime::Result<bool> {
-        let player = accessor.get_res(&player)?;
-        let mode = mode.into();
-
-        run_blocking(accessor, move || player.set_gamemode(mode)).await
-    }
-
-    async fn set_permission_level(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<Player>,
-        level: pumpkin::plugin::permission::PermissionLevel,
-    ) -> wasmtime::Result<()> {
-        let (player, server) = accessor.with(|mut host| -> wasmtime::Result<_> {
-            let state = host.get();
-            Ok((
-                state.get(&player)?.clone(),
-                state.require_server().cloned()?,
-            ))
-        })?;
-        let level = from_wit_permission_level(level);
-
-        run_blocking(accessor, move || {
-            let command_dispatcher = server.command_dispatcher.load();
-            player.set_permission_lvl(&server, level, &command_dispatcher);
-        })
-        .await
-    }
-
-    async fn has_permission(
-        accessor: &Accessor<PluginHostState, Self>,
-        player: Resource<Player>,
-        node: String,
-    ) -> wasmtime::Result<bool> {
-        let (player, server) = accessor.with(|mut host| -> wasmtime::Result<_> {
-            let state = host.get();
-            Ok((
-                state.get(&player)?.clone(),
-                state.require_server().cloned()?,
-            ))
-        })?;
-
-        run_blocking(accessor, move || player.has_permission(&server, &node)).await
     }
 
     async fn add_effect(

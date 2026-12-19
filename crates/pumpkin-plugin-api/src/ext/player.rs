@@ -150,15 +150,15 @@ pub trait PlayerCooldownExt {
 
 impl PlayerCooldownExt for Player {
     fn set_cooldown(&self, item: impl crate::item::IntoItemKey, ticks: i32) {
-        self.set_item_cooldown(&item.into_item_key(), ticks);
+        crate::players::start_cooldown(self, &item.into_item_key(), ticks);
     }
 
     fn get_cooldown_ticks(&self, item: impl crate::item::IntoItemKey) -> Option<i32> {
-        self.get_item_cooldown(&item.into_item_key())
+        crate::players::cooldown_ticks(self, &item.into_item_key())
     }
 
     fn has_cooldown(&self, item: impl crate::item::IntoItemKey) -> bool {
-        self.has_item_cooldown(&item.into_item_key())
+        crate::players::is_on_cooldown(self, &item.into_item_key())
     }
 }
 

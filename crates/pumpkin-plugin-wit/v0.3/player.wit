@@ -840,55 +840,6 @@ interface player {
 
     /// A handle to a player on the server.
     resource player {
-        /// Returns the player as an entity.
-        as-entity: func () -> entity;
-        /// Returns the player's unique UUID as a string.
-        get-id: func () -> uuid;
-        /// Returns the player's username.
-        get-name: func () -> string;
-
-        // Basic state
-
-        /// Returns the player's current position in the world.
-        get-position: func () -> position;
-        /// Returns the player's current yaw (horizontal rotation).
-        get-yaw: func () -> f32;
-        /// Returns the player's current pitch (vertical rotation).
-        get-pitch: func () -> f32;
-        /// Returns the world the player is currently in.
-        get-world: func () -> %world;
-        /// Returns the player's current game mode.
-        get-gamemode: func () -> game-mode;
-        /// Changes the player's game mode. Returns true if successful.
-        set-gamemode: async func (mode: game-mode) -> bool;
-        /// Returns the player's locale (e.g., \"en_us\").
-        get-locale: func () -> string;
-        /// Returns the player's current ping in milliseconds.
-        get-ping: func () -> u32;
-
-        // Permissions & metadata
-
-        /// Returns the player's permission level (0-4).
-        get-permission-level: func () -> permission-level;
-        /// Sets the player's permission level.
-        set-permission-level: async func (level: permission-level);
-        /// Grants or denies a specific permission node for the player.
-        set-permission: func(node: string, value: bool);
-        /// Removes an explicitly set permission node from the player.
-        unset-permission: func(node: string);
-        /// Returns `Some(true)` if granted, `Some(false)` if denied, or `None` if not set.
-        has-permission-set: func (node: string) -> option<bool>;
-        /// Checks if the player has a specific permission node.
-        has-permission: async func (node: string) -> bool;
-        /// Returns the player's display name, which may include formatting.
-        get-display-name: func () -> text-component;
-        /// Sets the player's display name.
-        set-display-name: func (display-name: text-component);
-        /// Gets the player's custom tab list name.
-        get-tab-list-name: func () -> option<text-component>;
-        /// Sets the player's custom tab list name.
-        set-tab-list-name: func (name: option<text-component>);
-
         // Messaging, Chat & Commands
 
         /// Executes a command as this player, checking permissions and returning true if parsed successfully.
@@ -911,13 +862,6 @@ interface player {
         delete-message-by-id: async func (signature-id: s32);
         /// Sets the header and footer of the player's Tab list.
         set-tab-list-header-footer: func (header: text-component, footer: text-component);
-
-        /// Sets the sorting order of the player in the Tab list.
-        set-tab-list-order: func (order: s32);
-        /// Sets the latency (ping) shown for the player in the Tab list.
-        set-tab-list-latency: func (latency: s32);
-        /// Sets whether the player is visible in the Tab list.
-        set-tab-list-listed: func (listed: bool);
 
         /// Shows a large title on the player's screen.
 
@@ -1011,20 +955,7 @@ interface player {
         /// Returns whether the player is currently on the ground.
         is-on-ground: func() -> bool;
 
-        /// Returns whether the player is currently sleeping in a bed.
-        is-sleeping: func() -> bool;
-
-        /// Returns whether this player is ignored when calculating the percentage of sleeping players needed to skip the night.
-        is-sleeping-ignored: func() -> bool;
-        /// Sets whether this player is ignored when calculating the percentage of sleeping players needed to skip the night.
-        set-sleeping-ignored: func(ignored: bool);
-
         // Movement Lock & Freezing
-
-        /// Sets whether the player's movement is locked (frozen in place) for cutscenes and NPC dialogues.
-        set-movement-locked: func(locked: bool);
-        /// Returns whether the player's movement is currently locked.
-        is-movement-locked: func() -> bool;
 
         /// Sets the number of freeze ticks on the player (controlling the powdered snow / frostbite screen vignette).
         set-freeze-ticks: func(ticks: s32);
@@ -1121,29 +1052,6 @@ interface player {
 
         /// Sends the player's updated statistics packet to the client.
         send-stats: func();
-
-        /// Gets the team name that this player belongs to on their active scoreboard, if any.
-        get-team: func() -> option<string>;
-
-        // Cooldowns
-
-        /// Starts an item cooldown for a specific item group name.
-        start-cooldown: func(group: string, duration-ticks: s32);
-        /// Returns the cooldown progress (0.0 to 1.0) for a specific item group.
-        get-cooldown: func(group: string) -> f32;
-        /// Checks if a specific item group is currently on cooldown.
-        is-on-cooldown: func(group: string) -> bool;
-
-        // Abilities & Flight
-
-        /// Sets whether the player is allowed to fly.
-        set-allow-flight: func(allowed: bool);
-        /// Sets the player's flying speed.
-        set-fly-speed: func(speed: f32);
-        /// Sets the player's walking speed.
-        set-walk-speed: func(speed: f32);
-        /// Sets whether the player is invulnerable to damage.
-        set-invulnerable: func(invulnerable: bool);
 
         // Inventory
 
@@ -1267,15 +1175,6 @@ interface player {
 
         // Per-Player Environment & Overrides
 
-        /// Overrides the time of day shown to this player.
-        set-player-time: func(time: u64, relative: bool);
-        /// Resets the player's time to sync with the server world time.
-        reset-player-time: func();
-        /// Returns the custom time set for this player, if any.
-        get-player-time: func() -> option<u64>;
-        /// Checks if the custom player time is relative to the world time.
-        is-player-time-relative: func() -> bool;
-
         /// Overrides the weather condition shown to this player.
         set-player-weather: func(weather: player-weather);
         /// Resets the player's weather to match the server world weather.
@@ -1294,28 +1193,6 @@ interface player {
         get-respawn-location: func() -> option<position>;
         /// Returns the dimension identifier and block position of the player's last death, if recorded.
         get-last-death-location: func() -> option<tuple<string, block-pos>>;
-        /// Returns the view distance reported by the player's client settings.
-        get-client-view-distance: func() -> u8;
-
-        /// Hides another player from this player's view (vanish).
-        hide-player: func(other: player);
-        /// Shows a previously hidden player to this player.
-        show-player: func(other: player);
-        /// Checks if this player can see another specified player.
-        can-see: func(other: player) -> bool;
-        /// Checks if this player can see another specified player.
-        can-see-player: func(other: player) -> bool;
-
-        /// Sets the tab list ping / latency indicator in milliseconds.
-        set-tab-list-ping: func(latency-ms: s32);
-
-        /// Sets a client-side item cooldown overlay.
-        set-item-cooldown: func(item-id: string, ticks: s32);
-        /// Returns the remaining cooldown ticks for an item, if active.
-        get-item-cooldown: func(item-id: string) -> option<s32>;
-        /// Checks if an item is currently on cooldown.
-        has-item-cooldown: func(item-id: string) -> bool;
-
         /// Performs a ray-trace from the player's eye position in looking direction to find the targeted block.
         ray-trace-block: func(max-distance: f64, include-fluids: bool) -> option<ray-trace-block-result>;
 

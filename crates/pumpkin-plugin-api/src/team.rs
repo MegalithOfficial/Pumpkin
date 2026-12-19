@@ -334,7 +334,7 @@ pub trait PlayerTeamExt {
 
 impl PlayerTeamExt for Player {
     fn get_team_name(&self) -> Option<String> {
-        self.get_team()
+        crate::players::team_name(self)
     }
 }
 

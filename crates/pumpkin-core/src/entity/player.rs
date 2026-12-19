@@ -4992,7 +4992,7 @@ impl Player {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some((custom_time, relative)) = self.per_player_time.load() {
                 let time_of_day = if relative {
-                    (l_world.time_of_day as u64 + custom_time) as i64
+                    l_world.time_of_day.wrapping_add_unsigned(custom_time)
                 } else {
                     custom_time as i64
                 };
@@ -5026,7 +5026,7 @@ impl Player {
     #[must_use]
     pub fn client_time_of_day(&self, world_time_of_day: i64) -> i64 {
         match self.per_player_time.load() {
-            Some((custom_time, true)) => (world_time_of_day as u64 + custom_time) as i64,
+            Some((custom_time, true)) => world_time_of_day.wrapping_add_unsigned(custom_time),
             Some((custom_time, false)) => custom_time as i64,
             None => world_time_of_day % 24000,
         }
