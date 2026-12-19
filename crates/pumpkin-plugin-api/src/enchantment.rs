@@ -12,19 +12,17 @@
 //! use pumpkin_plugin_api::{
 //!     enchantment::{AttributeModifierSlot, EnchantmentBuilder},
 //!     text::TextComponent,
-//!     Server,
 //! };
 //!
-//! async fn register_enchantments(server: &Server) {
-//!     server.register_enchantment(
-//!         EnchantmentBuilder::new("my_plugin:lifesteal", TextComponent::text("Life Steal"))
-//!             .max_level(3)
-//!             .anvil_cost(4)
-//!             .supported_items("#minecraft:enchantable/weapon")
-//!             .weight(2)
-//!             .slots([AttributeModifierSlot::MainHand])
-//!             .exclusive_with("custom:poison_touch")
-//!     ).await.expect("failed to register custom enchantment");
+//! async fn register_enchantments() {
+//!     EnchantmentBuilder::new("my_plugin:lifesteal", TextComponent::text("Life Steal"))
+//!         .max_level(3)
+//!         .anvil_cost(4)
+//!         .supported_items("#minecraft:enchantable/weapon")
+//!         .weight(2)
+//!         .slots([AttributeModifierSlot::MainHand])
+//!         .exclusive_with("custom:poison_touch")
+//!         .register().await.expect("failed to register custom enchantment");
 //! }
 //! ```
 //!
@@ -45,7 +43,7 @@ pub use crate::wit::pumpkin::plugin::enchantments::{
     AttributeModifierSlot, CustomEnchantment, Enchantment,
 };
 pub use crate::wit::pumpkin::plugin::item_stack::CustomEnchantmentValue;
-use crate::{Context, Server, TextComponent};
+use crate::{Context, TextComponent};
 use std::fmt;
 
 /// Errors that can occur when building or registering a custom enchantment.
@@ -202,14 +200,6 @@ impl EnchantmentBuilder {
         RegistrableEnchantment::register(self).await
     }
 
-    /// Registers this custom enchantment with the server.
-    ///
-    /// # Errors
-    /// Returns [`EnchantmentError`] if validation or registration fails.
-    pub async fn register_to_server(self, server: &Server) -> Result<(), EnchantmentError> {
-        server.register_enchantment(self).await
-    }
-
     /// Registers this custom enchantment with the plugin context.
     ///
     /// # Errors
@@ -261,19 +251,6 @@ impl Context {
     #[must_use]
     pub async fn get_enchantment(&self, id: &str) -> Option<CustomEnchantment> {
         crate::enchantments_wit::get_enchantment(id.to_owned()).await
-    }
-}
-
-impl Server {
-    /// Registers a custom enchantment with the server.
-    ///
-    /// # Errors
-    /// Returns [`EnchantmentError`] if validation or registration fails.
-    pub async fn register_enchantment(
-        &self,
-        enchantment: impl RegistrableEnchantment,
-    ) -> Result<(), EnchantmentError> {
-        enchantment.register().await
     }
 }
 

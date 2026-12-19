@@ -6,8 +6,6 @@ use std::sync::{Arc, Weak};
 
 pub const API_SINCE: &str = "0.1.0";
 
-#[api(resource = "server")]
-pub type Server = Arc<pumpkin_core::server::Server>;
 #[api(resource = "command")]
 pub type Command = crate::command::Command;
 #[api(import = "event", name = "event-type")]
@@ -128,12 +126,6 @@ impl Context {
     #[must_use]
     pub fn get_data_folder(&self) -> String {
         self.0.data_folder.clone()
-    }
-
-    /// Returns another handle to the server that loaded this plugin.
-    #[must_use]
-    pub fn get_server(&self) -> Server {
-        self.0.core.server.clone()
     }
 
     /// Returns verified metadata for this plugin, or none when no signature was verified.

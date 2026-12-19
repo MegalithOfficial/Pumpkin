@@ -18,11 +18,12 @@ def replace(path, old, new):
     path.write_text(text.replace(old, new))
 
 
-def run_server(server, binary):
+def run_server(server, binary, *, wait_for=()):
     (server / "pumpkin.toml").write_text(
         '[networking.java]\naddress="127.0.0.1:0"\n[networking.bedrock]\nenabled=false\n'
         '[telemetry]\nenabled=false\n'
     )
+    markers = ("Server is now running", *wait_for)
     log = server / "run.log"
     with log.open("w") as output, subprocess.Popen(
         [binary], cwd=server, stdin=subprocess.PIPE,
@@ -30,7 +31,8 @@ def run_server(server, binary):
     ) as child:
         try:
             for _ in range(240):
-                if child.poll() is not None or "Server is now running" in log.read_text():
+                text = log.read_text()
+                if child.poll() is not None or all(marker in text for marker in markers):
                     break
                 time.sleep(0.5)
             child.communicate(b"plugins\nstop\n", timeout=60)
@@ -38,7 +40,7 @@ def run_server(server, binary):
             if child.poll() is None:
                 child.kill()
     text = log.read_text()
-    assert child.returncode == 0 and "Server is now running" in text, text
+    assert child.returncode == 0 and all(marker in text for marker in markers), text
     return text
 
 

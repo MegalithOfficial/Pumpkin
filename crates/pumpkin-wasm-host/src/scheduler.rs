@@ -20,9 +20,10 @@ impl TaskOwner for WasmPlugin {
                 .call_guest(move |mut guest| {
                     Box::pin(async move {
                         let instance = guest_exports::<crate::Plugin>(&plugin_instance)?;
-                        // The callback receives an owned server handle and may retain it.
-                        let server_resource =
-                            guest.with(|mut store| store.data_mut().add(server_clone))?;
+                        let server_resource = instance
+                            .needs_server_handle()
+                            .then(|| guest.with(|mut store| store.data_mut().add(server_clone)))
+                            .transpose()?;
                         instance
                             .call_handle_task(&mut guest, handler_id, server_resource)
                             .await

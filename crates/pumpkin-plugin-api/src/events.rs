@@ -2,7 +2,7 @@
 //!
 //! # How an event reaches your code
 //!
-//! The server fires an event, the host calls the `handle-event(id, server, event)` export, and
+//! The server fires an event, the host calls the `handle-event(id, event)` export, and
 //! the dispatcher looks `id` up in the table that [`Context::register_event_handler`] filled; your
 //! [`EventHandler`] gets an [`EventRef`] to the live event and reads or edits it through that
 //!
@@ -30,7 +30,7 @@ use std::{fmt, marker::PhantomData, sync::Arc};
 
 pub use crate::host::event::{Event, EventPriority, EventType};
 use crate::{
-    Context, Server,
+    Context,
     registry::{LocalBoxFuture, Registry},
 };
 
@@ -150,7 +150,7 @@ impl<'a, E: EventKind> EventRef<'a, E> {
 /// struct ChatGuard;
 ///
 /// impl EventHandler<PlayerChatEvent> for ChatGuard {
-///     async fn handle(&self, _server: Server, event: EventRef<'_, PlayerChatEvent>) {
+///     async fn handle(&self, event: EventRef<'_, PlayerChatEvent>) {
 ///         let Ok(mut chat) = event.get() else { return };
 ///         if !pumpkin_plugin_api::players::has_permission(&chat.player, "chat.send".to_string()).await {
 ///             chat.cancelled = true;
@@ -163,19 +163,19 @@ impl<'a, E: EventKind> EventRef<'a, E> {
 pub trait EventHandler<E: EventKind>: Send + Sync + 'static {
     /// Handles one dispatch of the event
     ///
-    /// The server handle is owned and the event is borrowed for the whole call, so the handler can
-    /// suspend as often as it needs to. Nothing is returned: edits go through [`EventRef::set`]
+    /// The event stays borrowed across awaits until the handler returns.
+    /// Apply changes with [`EventRef::set`].
     ///
     /// # Reentry
     ///
     /// The host can start another dispatch while this one is suspended, which is why the receiver
     /// is `&self`; shared mutable state needs interior mutability, and no lock guard may be held
     /// across an await
-    async fn handle(&self, server: Server, event: EventRef<'_, E>);
+    async fn handle(&self, event: EventRef<'_, E>);
 }
 
 trait ErasedEventHandler: Send + Sync {
-    fn handle_erased<'a>(&'a self, server: Server, event: &'a Event) -> LocalBoxFuture<'a, ()>;
+    fn handle_erased<'a>(&'a self, event: &'a Event) -> LocalBoxFuture<'a, ()>;
 }
 
 struct HandlerWrapper<E, H> {
@@ -184,15 +184,15 @@ struct HandlerWrapper<E, H> {
 }
 
 impl<E: EventKind, H: EventHandler<E>> ErasedEventHandler for HandlerWrapper<E, H> {
-    fn handle_erased<'a>(&'a self, server: Server, event: &'a Event) -> LocalBoxFuture<'a, ()> {
-        Box::pin(self.handler.handle(server, EventRef::new(event)))
+    fn handle_erased<'a>(&'a self, event: &'a Event) -> LocalBoxFuture<'a, ()> {
+        Box::pin(self.handler.handle(EventRef::new(event)))
     }
 }
 
-pub(crate) async fn dispatch(event_id: u32, server: Server, event: &Event) {
+pub(crate) async fn dispatch(event_id: u32, event: &Event) {
     // The registry lock is released before the handler runs
     if let Some(handler) = EVENT_HANDLERS.get(event_id) {
-        handler.handle_erased(server, event).await;
+        handler.handle_erased(event).await;
     }
 }
 

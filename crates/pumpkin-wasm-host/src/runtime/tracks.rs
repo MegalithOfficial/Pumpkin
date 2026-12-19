@@ -52,3 +52,47 @@ pub(super) fn adapt_exports(bytes: &[u8], version: &str) -> wasmtime::Result<Vec
     }
     Ok(component.finish())
 }
+
+// TypedFunc checks the resource identity, but Resource<T> accepts both own
+// and borrow. Verify the transfer mode before the first handle is allocated.
+pub(super) fn validate_callback(
+    name: &str,
+    ty: &wasmtime::component::types::ComponentFunc,
+    asynchronous: bool,
+    borrowed: &[bool],
+) -> wasmtime::Result<()> {
+    if ty.async_() != asynchronous
+        || ty.params().len() != borrowed.len()
+        || ty.params().zip(borrowed).any(|((_, param), expected)| {
+            matches!(param, wasmtime::component::Type::Borrow(_)) != *expected
+        })
+    {
+        wasmtime::bail!("Incompatible callback signature for {name}");
+    }
+    Ok(())
+}
+
+#[test]
+fn callback_type_checks_reject_borrowed_context_and_wrong_execution_mode() -> wasmtime::Result<()> {
+    use wasmtime::component::{Component, types::ComponentItem};
+    let engine = wasmtime::Engine::default();
+    let component = Component::new(
+        &engine,
+        r#"(component
+        (import "resource" (type $resource (sub resource)))
+        (import "callback" (func (param "context" (borrow $resource))))
+    )"#,
+    )?;
+    let Some(ComponentItem::ComponentFunc(callback)) = component
+        .component_type()
+        .get_import(&engine, "callback")
+        .map(|item| item.ty)
+    else {
+        wasmtime::bail!("missing callback in test component")
+    };
+    validate_callback("callback", &callback, false, &[true])?;
+    assert!(validate_callback("callback", &callback, false, &[false]).is_err());
+    assert!(validate_callback("callback", &callback, true, &[true]).is_err());
+    assert!(validate_callback("callback", &callback, false, &[]).is_err());
+    Ok(())
+}

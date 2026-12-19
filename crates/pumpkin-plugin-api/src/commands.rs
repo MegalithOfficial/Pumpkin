@@ -18,7 +18,6 @@
 use std::sync::Arc;
 
 use crate::{
-    Server,
     host::command::{
         Command, CommandError, CommandNode, CommandSender, CommandSuggestions, ConsumedArgs,
         SuggestionRequest,
@@ -46,10 +45,8 @@ static COMMAND_SUGGESTION_HANDLERS: Registry<dyn ErasedSuggestionHandler> = Regi
 ///     async fn handle(
 ///         &self,
 ///         sender: CommandSender,
-///         _server: Server,
 ///         _args: ConsumedArgs,
 ///     ) -> Result<i32, CommandError> {
-///         // has_permission takes only the node now, the host resolves the server itself
 ///         Ok(i32::from(sender.has_permission("example.ping".to_string()).await))
 ///     }
 /// }
@@ -58,18 +55,13 @@ static COMMAND_SUGGESTION_HANDLERS: Registry<dyn ErasedSuggestionHandler> = Regi
 pub trait CommandHandler: Send + Sync + 'static {
     /// Executes the command and returns the result code the server reports
     ///
-    /// The sender, server and parsed arguments are owned, so they stay valid across every await
+    /// The handler owns the sender and parsed arguments across awaits.
     ///
     /// # Errors
     ///
     /// Return a [`CommandError`] to report a failure to the sender, for example
     /// `CommandError::CommandFailed` with the message to show
-    async fn handle(
-        &self,
-        sender: CommandSender,
-        server: Server,
-        args: ConsumedArgs,
-    ) -> Result<i32, CommandError>;
+    async fn handle(&self, sender: CommandSender, args: ConsumedArgs) -> Result<i32, CommandError>;
 }
 
 /// Handles server-side suggestions for a command argument
@@ -84,7 +76,6 @@ pub trait CommandSuggestionHandler: Send + Sync + 'static {
     async fn suggest(
         &self,
         sender: CommandSender,
-        server: Server,
         request: SuggestionRequest,
     ) -> CommandSuggestions;
 }
@@ -93,7 +84,6 @@ trait ErasedCommandHandler: Send + Sync {
     fn handle_erased(
         &self,
         sender: CommandSender,
-        server: Server,
         args: ConsumedArgs,
     ) -> LocalBoxFuture<'_, Result<i32, CommandError>>;
 }
@@ -102,10 +92,9 @@ impl<H: CommandHandler> ErasedCommandHandler for H {
     fn handle_erased(
         &self,
         sender: CommandSender,
-        server: Server,
         args: ConsumedArgs,
     ) -> LocalBoxFuture<'_, Result<i32, CommandError>> {
-        Box::pin(self.handle(sender, server, args))
+        Box::pin(self.handle(sender, args))
     }
 }
 
@@ -113,7 +102,6 @@ trait ErasedSuggestionHandler: Send + Sync {
     fn suggest_erased(
         &self,
         sender: CommandSender,
-        server: Server,
         request: SuggestionRequest,
     ) -> LocalBoxFuture<'_, CommandSuggestions>;
 }
@@ -122,10 +110,9 @@ impl<H: CommandSuggestionHandler> ErasedSuggestionHandler for H {
     fn suggest_erased(
         &self,
         sender: CommandSender,
-        server: Server,
         request: SuggestionRequest,
     ) -> LocalBoxFuture<'_, CommandSuggestions> {
-        Box::pin(self.suggest(sender, server, request))
+        Box::pin(self.suggest(sender, request))
     }
 }
 
@@ -134,7 +121,6 @@ impl<H: CommandSuggestionHandler> ErasedSuggestionHandler for H {
 pub(crate) async fn dispatch_command(
     command_id: u32,
     sender: CommandSender,
-    server: Server,
     args: ConsumedArgs,
 ) -> Result<i32, CommandError> {
     // The registry lock is released before the handler runs
@@ -143,14 +129,13 @@ pub(crate) async fn dispatch_command(
             "this command has no handler (id {command_id}), which is a bug in the plugin"
         ))));
     };
-    handler.handle_erased(sender, server, args).await
+    handler.handle_erased(sender, args).await
 }
 
 // An unknown suggestion id answers with an empty list for the same reason
 pub(crate) async fn dispatch_suggestion(
     handler_id: u32,
     sender: CommandSender,
-    server: Server,
     request: SuggestionRequest,
 ) -> CommandSuggestions {
     let Some(handler) = COMMAND_SUGGESTION_HANDLERS.get(handler_id) else {
@@ -160,7 +145,7 @@ pub(crate) async fn dispatch_suggestion(
             values: Vec::new(),
         };
     };
-    handler.suggest_erased(sender, server, request).await
+    handler.suggest_erased(sender, request).await
 }
 
 impl Command {

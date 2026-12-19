@@ -26,6 +26,9 @@ pub(crate) fn imports(
     }
     for (path, signature) in &after.operations {
         if signature.callback
+            && !routes
+                .iter()
+                .any(|r| r.source == *path && r.callback_context.is_some())
             && before
                 .operations
                 .get(path)
@@ -98,6 +101,19 @@ pub(crate) fn imports(
                     .as_ref()
                     .is_some_and(|v| v.resource == path && v.getter.is_some())
             }) {
+                continue;
+            }
+            if let Some(super::types::Historical::Marker(marker)) =
+                routes.first().and_then(|route| route.layout.get(&path))
+            {
+                let marker = super::services::marker_path(marker)?;
+                body.extend(quote! {
+                    linker.instance(#name)?.resource(#resource,
+                        wasmtime::component::ResourceType::host::<#marker>(),
+                        |mut caller, rep| caller.data_mut().drop(
+                            wasmtime::component::Resource::<#marker>::new_own(rep)
+                        ))?;
+                });
                 continue;
             }
             if !next

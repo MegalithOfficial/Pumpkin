@@ -11,40 +11,38 @@
 //! ## Registering a Shaped Recipe
 //! ```rust,ignore
 //! use pumpkin_plugin_api::{
-//!     recipe::{Ingredient, RecipeCategory, ShapedRecipeBuilder},
-//!     ItemStack, Server,
+//!     recipe::{RecipeCategory, ShapedRecipeBuilder},
+//!     ItemStack,
 //! };
 //!
-//! async fn register_recipes(server: &Server) {
-//!     server.register_recipe(
-//!         ShapedRecipeBuilder::new("my_plugin:super_sword", ItemStack::new("minecraft:diamond_sword", 1))
-//!             .pattern([
-//!                 " D ",
-//!                 " D ",
-//!                 " S ",
-//!             ])
-//!             .key('D', "minecraft:diamond_block")
-//!             .key('S', "minecraft:stick")
-//!             .category(RecipeCategory::Equipment)
-//!             .group("swords")
-//!             .show_notification(true)
-//!     ).await.expect("failed to register shaped recipe");
+//! async fn register_recipes() {
+//!     ShapedRecipeBuilder::new("my_plugin:super_sword", ItemStack::new("minecraft:diamond_sword", 1))
+//!         .pattern([
+//!             " D ",
+//!             " D ",
+//!             " S ",
+//!         ])
+//!         .key('D', "minecraft:diamond_block")
+//!         .key('S', "minecraft:stick")
+//!         .category(RecipeCategory::Equipment)
+//!         .group("swords")
+//!         .show_notification(true)
+//!         .register().await.expect("failed to register shaped recipe");
 //! }
 //! ```
 //!
 //! ## Registering a Shapeless Recipe
 //! ```rust,ignore
 //! use pumpkin_plugin_api::{
-//!     recipe::{Ingredient, RecipeCategory, ShapelessRecipeBuilder},
-//!     ItemStack, Server,
+//!     recipe::{RecipeCategory, ShapelessRecipeBuilder},
+//!     ItemStack,
 //! };
 //!
-//! async fn register_recipes(server: &Server) {
-//!     server.register_recipe(
-//!         ShapelessRecipeBuilder::new("my_plugin:flint_from_gravel", ItemStack::new("minecraft:flint", 1))
-//!             .ingredient_count("minecraft:gravel", 3)
-//!             .category(RecipeCategory::Misc)
-//!     ).await.expect("failed to register shapeless recipe");
+//! async fn register_recipes() {
+//!     ShapelessRecipeBuilder::new("my_plugin:flint_from_gravel", ItemStack::new("minecraft:flint", 1))
+//!         .ingredient_count("minecraft:gravel", 3)
+//!         .category(RecipeCategory::Misc)
+//!         .register().await.expect("failed to register shapeless recipe");
 //! }
 //! ```
 //!
@@ -52,20 +50,19 @@
 //! ```rust,ignore
 //! use pumpkin_plugin_api::{
 //!     recipe::{CookingRecipeBuilder, RecipeCategory},
-//!     ItemStack, Server,
+//!     ItemStack,
 //! };
 //!
-//! async fn register_recipes(server: &Server) {
-//!     server.register_recipe(
-//!         CookingRecipeBuilder::smelting(
-//!             "my_plugin:fast_iron",
-//!             "minecraft:raw_iron",
-//!             ItemStack::new("minecraft:iron_ingot", 1),
-//!         )
-//!         .cooking_time(100)
-//!         .experience(0.7)
-//!         .category(RecipeCategory::Misc)
-//!     ).await.expect("failed to register smelting recipe");
+//! async fn register_recipes() {
+//!     CookingRecipeBuilder::smelting(
+//!         "my_plugin:fast_iron",
+//!         "minecraft:raw_iron",
+//!         ItemStack::new("minecraft:iron_ingot", 1),
+//!     )
+//!     .cooking_time(100)
+//!     .experience(0.7)
+//!     .category(RecipeCategory::Misc)
+//!     .register().await.expect("failed to register smelting recipe");
 //! }
 //! ```
 
@@ -75,7 +72,7 @@ pub use crate::wit::pumpkin::plugin::recipe::{
     CookingRecipe, CookingType, Ingredient as WitIngredient, RecipeCategory, ShapedRecipe,
     ShapelessRecipe,
 };
-use crate::{Context, ItemStack, Server};
+use crate::{Context, ItemStack};
 
 /// Represents an ingredient in a recipe.
 ///
@@ -445,14 +442,6 @@ impl ShapedRecipeBuilder {
         RegistrableRecipe::register(self).await
     }
 
-    /// Registers this shaped recipe with the server.
-    ///
-    /// # Errors
-    /// Returns [`RecipeError`] if validation fails.
-    pub async fn register_to_server(self, server: &Server) -> Result<(), RecipeError> {
-        server.register_recipe(self).await
-    }
-
     /// Registers this shaped recipe with the plugin context.
     ///
     /// # Errors
@@ -595,14 +584,6 @@ impl ShapelessRecipeBuilder {
     /// Returns [`RecipeError`] if validation fails.
     pub async fn register(self) -> Result<(), RecipeError> {
         RegistrableRecipe::register(self).await
-    }
-
-    /// Registers this shapeless recipe with the server.
-    ///
-    /// # Errors
-    /// Returns [`RecipeError`] if validation fails.
-    pub async fn register_to_server(self, server: &Server) -> Result<(), RecipeError> {
-        server.register_recipe(self).await
     }
 
     /// Registers this shapeless recipe with the plugin context.
@@ -785,14 +766,6 @@ impl CookingRecipeBuilder {
         RegistrableRecipe::register(self).await
     }
 
-    /// Registers this cooking recipe with the server.
-    ///
-    /// # Errors
-    /// Returns [`RecipeError`] if validation fails.
-    pub async fn register_to_server(self, server: &Server) -> Result<(), RecipeError> {
-        server.register_recipe(self).await
-    }
-
     /// Registers this cooking recipe with the plugin context.
     ///
     /// # Errors
@@ -836,51 +809,6 @@ impl RegistrableRecipe for CookingRecipeBuilder {
 }
 
 impl Context {
-    /// Registers a custom recipe with the server.
-    ///
-    /// Accepts any recipe builder ([`ShapedRecipeBuilder`], [`ShapelessRecipeBuilder`], [`CookingRecipeBuilder`]).
-    ///
-    /// # Errors
-    /// Returns [`RecipeError`] if validation fails.
-    pub async fn register_recipe(&self, recipe: impl RegistrableRecipe) -> Result<(), RecipeError> {
-        recipe.register().await
-    }
-
-    /// Registers a shaped crafting recipe.
-    ///
-    /// # Errors
-    /// Returns [`RecipeError`] if validation fails.
-    pub async fn register_shaped_recipe(
-        &self,
-        builder: ShapedRecipeBuilder,
-    ) -> Result<(), RecipeError> {
-        self.register_recipe(builder).await
-    }
-
-    /// Registers a shapeless crafting recipe.
-    ///
-    /// # Errors
-    /// Returns [`RecipeError`] if validation fails.
-    pub async fn register_shapeless_recipe(
-        &self,
-        builder: ShapelessRecipeBuilder,
-    ) -> Result<(), RecipeError> {
-        self.register_recipe(builder).await
-    }
-
-    /// Registers a cooking recipe.
-    ///
-    /// # Errors
-    /// Returns [`RecipeError`] if validation fails.
-    pub async fn register_cooking_recipe(
-        &self,
-        builder: CookingRecipeBuilder,
-    ) -> Result<(), RecipeError> {
-        self.register_recipe(builder).await
-    }
-}
-
-impl Server {
     /// Registers a custom recipe with the server.
     ///
     /// Accepts any recipe builder ([`ShapedRecipeBuilder`], [`ShapelessRecipeBuilder`], [`CookingRecipeBuilder`]).

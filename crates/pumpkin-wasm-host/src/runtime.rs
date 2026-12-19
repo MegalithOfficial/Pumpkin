@@ -18,6 +18,10 @@ use pumpkin_plugin_runtime::RuntimeSpawner;
 mod legacy_managers;
 mod migrations;
 pub mod tracks;
+pub enum Callback<Current, Legacy, Output> {
+    Current(wasmtime::component::TypedFunc<Current, Output>),
+    Legacy(wasmtime::component::TypedFunc<Legacy, Output>),
+}
 include!(concat!(env!("OUT_DIR"), "/runtime_tracks.rs"));
 
 #[derive(Clone, Copy, Default)]
@@ -144,7 +148,10 @@ impl PluginRuntime {
 
         let (api_version, binding_language) = inspect_plugin(wasm_bytes)?;
         let engine = &self.engine;
-        let adapted = if tracks::track(&api_version) == Some(CURRENT_TRACK) {
+        let track = tracks::track(&api_version).ok_or_else(|| {
+            PluginInitError::ApiMismatch(wasmtime::Error::msg("Invalid API version"))
+        })?;
+        let adapted = if track == CURRENT_TRACK {
             None
         } else {
             Some(
@@ -168,7 +175,7 @@ impl PluginRuntime {
                 crate::prepare_plugin(&instance_pre).map_err(PluginInitError::ApiMismatch)?;
 
             let (plugin, store, metadata) =
-                crate::init_plugin(engine, plugin_pre, &self.legacy_sync_reentry).await?;
+                crate::init_plugin(engine, plugin_pre, &self.legacy_sync_reentry, track).await?;
             (
                 Arc::new(plugin) as Arc<dyn Any + Send + Sync>,
                 store,

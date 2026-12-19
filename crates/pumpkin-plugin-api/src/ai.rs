@@ -9,7 +9,6 @@
 use std::sync::Arc;
 
 use crate::{
-    Server,
     host::world::Entity,
     registry::{LocalBoxFuture, Registry},
 };
@@ -23,8 +22,7 @@ static AI_GOALS: Registry<dyn ErasedAiGoal> = Registry::new();
 /// Every default does nothing and the two predicates answer `false`, so a goal only runs once you
 /// implement [`can_start`](Self::can_start); an empty goal is inert instead of stuck
 ///
-/// Each callback receives the server and the entity by value, which means nothing is borrowed
-/// across an await and a goal never has to hold on to an entity between calls
+/// Each callback owns its entity handle across awaits. The host supplies a fresh handle on each call.
 ///
 /// # Reentry
 ///
@@ -37,7 +35,7 @@ static AI_GOALS: Registry<dyn ErasedAiGoal> = Registry::new();
 /// struct Wander;
 ///
 /// impl AiGoal for Wander {
-///     async fn can_start(&self, _server: Server, entity: Entity) -> bool {
+///     async fn can_start(&self, entity: Entity) -> bool {
 ///         // is_on_ground is a plain import, so nothing suspends in this particular check
 ///         entity.is_on_ground()
 ///     }
@@ -50,52 +48,52 @@ static AI_GOALS: Registry<dyn ErasedAiGoal> = Registry::new();
 )]
 pub trait AiGoal: Send + Sync + 'static {
     /// Returns whether the goal should start
-    async fn can_start(&self, server: Server, entity: Entity) -> bool {
+    async fn can_start(&self, entity: Entity) -> bool {
         false
     }
 
     /// Returns whether the goal should keep running on the next tick
-    async fn should_continue(&self, server: Server, entity: Entity) -> bool {
+    async fn should_continue(&self, entity: Entity) -> bool {
         false
     }
 
     /// Runs once when the goal starts
-    async fn start(&self, server: Server, entity: Entity) {}
+    async fn start(&self, entity: Entity) {}
 
     /// Runs on every tick while the goal is active
-    async fn tick(&self, server: Server, entity: Entity) {}
+    async fn tick(&self, entity: Entity) {}
 
     /// Runs once when the goal stops
-    async fn stop(&self, server: Server, entity: Entity) {}
+    async fn stop(&self, entity: Entity) {}
 }
 
 trait ErasedAiGoal: Send + Sync {
-    fn can_start(&self, server: Server, entity: Entity) -> LocalBoxFuture<'_, bool>;
-    fn should_continue(&self, server: Server, entity: Entity) -> LocalBoxFuture<'_, bool>;
-    fn start(&self, server: Server, entity: Entity) -> LocalBoxFuture<'_, ()>;
-    fn tick(&self, server: Server, entity: Entity) -> LocalBoxFuture<'_, ()>;
-    fn stop(&self, server: Server, entity: Entity) -> LocalBoxFuture<'_, ()>;
+    fn can_start(&self, entity: Entity) -> LocalBoxFuture<'_, bool>;
+    fn should_continue(&self, entity: Entity) -> LocalBoxFuture<'_, bool>;
+    fn start(&self, entity: Entity) -> LocalBoxFuture<'_, ()>;
+    fn tick(&self, entity: Entity) -> LocalBoxFuture<'_, ()>;
+    fn stop(&self, entity: Entity) -> LocalBoxFuture<'_, ()>;
 }
 
 impl<G: AiGoal> ErasedAiGoal for G {
-    fn can_start(&self, server: Server, entity: Entity) -> LocalBoxFuture<'_, bool> {
-        Box::pin(AiGoal::can_start(self, server, entity))
+    fn can_start(&self, entity: Entity) -> LocalBoxFuture<'_, bool> {
+        Box::pin(AiGoal::can_start(self, entity))
     }
 
-    fn should_continue(&self, server: Server, entity: Entity) -> LocalBoxFuture<'_, bool> {
-        Box::pin(AiGoal::should_continue(self, server, entity))
+    fn should_continue(&self, entity: Entity) -> LocalBoxFuture<'_, bool> {
+        Box::pin(AiGoal::should_continue(self, entity))
     }
 
-    fn start(&self, server: Server, entity: Entity) -> LocalBoxFuture<'_, ()> {
-        Box::pin(AiGoal::start(self, server, entity))
+    fn start(&self, entity: Entity) -> LocalBoxFuture<'_, ()> {
+        Box::pin(AiGoal::start(self, entity))
     }
 
-    fn tick(&self, server: Server, entity: Entity) -> LocalBoxFuture<'_, ()> {
-        Box::pin(AiGoal::tick(self, server, entity))
+    fn tick(&self, entity: Entity) -> LocalBoxFuture<'_, ()> {
+        Box::pin(AiGoal::tick(self, entity))
     }
 
-    fn stop(&self, server: Server, entity: Entity) -> LocalBoxFuture<'_, ()> {
-        Box::pin(AiGoal::stop(self, server, entity))
+    fn stop(&self, entity: Entity) -> LocalBoxFuture<'_, ()> {
+        Box::pin(AiGoal::stop(self, entity))
     }
 }
 
@@ -112,35 +110,35 @@ pub fn register_ai_goal<G: AiGoal>(goal: G) -> u32 {
 }
 
 // An unknown goal id answers `false`, so that goal never runs
-pub(crate) async fn can_start(goal_id: u32, server: Server, entity: Entity) -> bool {
+pub(crate) async fn can_start(goal_id: u32, entity: Entity) -> bool {
     // The registry lock is released before the goal runs
     match AI_GOALS.get(goal_id) {
-        Some(goal) => goal.can_start(server, entity).await,
+        Some(goal) => goal.can_start(entity).await,
         None => false,
     }
 }
 
-pub(crate) async fn should_continue(goal_id: u32, server: Server, entity: Entity) -> bool {
+pub(crate) async fn should_continue(goal_id: u32, entity: Entity) -> bool {
     match AI_GOALS.get(goal_id) {
-        Some(goal) => goal.should_continue(server, entity).await,
+        Some(goal) => goal.should_continue(entity).await,
         None => false,
     }
 }
 
-pub(crate) async fn start(goal_id: u32, server: Server, entity: Entity) {
+pub(crate) async fn start(goal_id: u32, entity: Entity) {
     if let Some(goal) = AI_GOALS.get(goal_id) {
-        goal.start(server, entity).await;
+        goal.start(entity).await;
     }
 }
 
-pub(crate) async fn tick(goal_id: u32, server: Server, entity: Entity) {
+pub(crate) async fn tick(goal_id: u32, entity: Entity) {
     if let Some(goal) = AI_GOALS.get(goal_id) {
-        goal.tick(server, entity).await;
+        goal.tick(entity).await;
     }
 }
 
-pub(crate) async fn stop(goal_id: u32, server: Server, entity: Entity) {
+pub(crate) async fn stop(goal_id: u32, entity: Entity) {
     if let Some(goal) = AI_GOALS.get(goal_id) {
-        goal.stop(server, entity).await;
+        goal.stop(entity).await;
     }
 }

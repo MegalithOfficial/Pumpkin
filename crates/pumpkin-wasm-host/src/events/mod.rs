@@ -363,7 +363,11 @@ pub(super) const fn from_wasm_click_type(
 impl DynEventHandler for WasmPluginEventHandler {
     fn handle_dyn<'a>(&'a self, server: &'a Arc<Server>, event: QueuedEvent) -> BoxFuture<'a, ()> {
         Box::pin(async move {
-            let server = Arc::clone(server);
+            let server = self
+                .plugin
+                .instance::<crate::Plugin>()
+                .needs_server_handle()
+                .then(|| Arc::clone(server));
             let handler_id = self.handler_id;
             let plugin = Arc::clone(&self.plugin);
             let packet_writer = pumpkin_core::net::bedrock::current_packet_writer();
@@ -374,7 +378,9 @@ impl DynEventHandler for WasmPluginEventHandler {
                     Box::pin(async move {
                         let owned =
                             guest.with(|mut store| store.data_mut().add::<WasmEvent>(Some(event)))?;
-                        let server_resource = guest.with(|mut store| store.data_mut().add(server));
+                        let server_resource = server
+                            .map(|server| guest.with(|mut store| store.data_mut().add(server)))
+                            .transpose();
                         let result = match server_resource {
                             Ok(server) => {
                                 let borrow = Resource::new_borrow(owned.rep());

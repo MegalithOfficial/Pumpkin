@@ -1,17 +1,12 @@
 use crate::pumpkin::plugin::{
     entity::Entity,
     java_dialogs::{Dialog, DialogBody, DialogInput, LinkLabel},
-    server::Server,
 };
 use crate::state::{FromResource, PluginHostState};
 use wasmtime::component::Resource;
 
 pub fn cleanup_entity(state: &mut PluginHostState, entity: &Resource<Entity>) {
     state.discard_to_be_removed(entity);
-}
-
-pub fn cleanup_server(state: &mut PluginHostState, server: &Resource<Server>) {
-    state.discard_to_be_removed(server);
 }
 
 pub trait CleanupEvent {

@@ -6,7 +6,6 @@ interface context {
     use permission.{permission};
     use player.{java-minecraft-version};
     use command.{command};
-    use server.{server};
 
     /// Verified marketplace information belonging to the loaded plugin.
     record marketplace-metadata {
@@ -43,8 +42,6 @@ interface context {
         register-bedrock-versions: func(protocols: list<u32>);
         /// Returns the plugin's private directory in its own filesystem view.
         get-data-folder: func() -> string;
-        /// Returns another handle to the server that loaded this plugin.
-        get-server: func() -> server;
         /// Returns verified metadata for this plugin, or none when no signature was verified.
         get-marketplace-metadata: func() -> option<marketplace-metadata>;
     }

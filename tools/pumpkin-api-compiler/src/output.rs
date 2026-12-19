@@ -285,6 +285,7 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
         outputs.push(dir.join(format!("{}.wit", module.name)));
     }
     if host {
+        outputs.push(out.join("common.wit"));
         outputs.push(out.join("api_host.rs"));
         outputs.push(out.join("runtime_tracks.rs"));
         outputs.push(out.join("legacy_managers.rs"));
@@ -327,7 +328,7 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
         }
     }
     // All three bindgen macros parse a string literal before env! can expand.
-    let bindings = format!(
+    let mut bindings = format!(
         r#"macro_rules! plugin_bindgen {{
     ($($generator:ident)::+ {{ $($options:tt)* }}) => {{
         $($generator)::+!({{ path: {dir:?}, $($options)* }});
@@ -336,6 +337,21 @@ pub fn prepare_bindings(target: BindingTarget) -> Result<()> {
 "#
     );
     write_changed(&out.join("event_bindings.rs"), registrations.as_bytes())?;
+    if host {
+        let common = out.join("common.wit");
+        write_changed(
+            &common,
+            crate::versions::common_world(&tracks, package.clone())?.as_bytes(),
+        )?;
+        bindings.push_str(&format!(
+            r#"macro_rules! wasm_host_bindgen {{
+    ($($options:tt)*) => {{
+        wasmtime::component::bindgen!({{ path: {common:?}, $($options)* }});
+    }};
+}}
+"#
+        ));
+    }
     write_changed(&out.join("wit_path.rs"), bindings.as_bytes())?;
     if let Some(glue) = glue {
         write_changed(&out.join("api_host.rs"), glue.to_string().as_bytes())?;

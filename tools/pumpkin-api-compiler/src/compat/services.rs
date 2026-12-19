@@ -13,8 +13,32 @@ pub struct Service {
     pub to: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub getter: Option<String>,
+    /// Host marker for a removed resource whose acquisition needs a custom adapter.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub legacy_marker: Option<String>,
     #[serde(default)]
     pub suspend: bool,
+}
+
+impl Service {
+    pub(crate) fn marker(&self) -> Result<Option<syn::Path>, String> {
+        self.legacy_marker.as_deref().map(marker_path).transpose()
+    }
+}
+
+pub(super) fn marker_path(marker: &str) -> Result<syn::Path, String> {
+    let path = syn::parse_str::<syn::Path>(marker)
+        .map_err(|_| format!("invalid legacy marker {marker}"))?;
+    if path.leading_colon.is_some()
+        || path.segments.len() < 2
+        || path.segments[0].ident != "crate"
+        || path.segments.iter().any(|s| !s.arguments.is_none())
+    {
+        return Err(format!(
+            "expected a crate-relative legacy marker, got {marker}"
+        ));
+    }
+    Ok(path)
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -90,6 +114,7 @@ pub(super) fn expand(
     }
     let mut moves = BTreeMap::new();
     let mut methods = Vec::new();
+    let mut markers = BTreeSet::new();
     for (source, service) in &rules.services {
         let start = methods.len();
         let check = (|| -> Result<(), String> {
@@ -102,10 +127,23 @@ pub(super) fn expand(
                 .get(name)
                 .ok_or_else(|| format!("unknown resource {source}"))?;
             let retained = new.declarations.contains_key(source);
-            if !matches!(old.types[resource].kind, Kind::Resource)
-                || retained == service.getter.is_some()
-            {
-                return Err(format!("{source}: only removed resources require a getter"));
+            if !matches!(old.types[resource].kind, Kind::Resource) {
+                return Err(format!("{source}: expected a resource"));
+            }
+            if let Some(marker) = service.marker()? {
+                if retained || service.getter.is_some() {
+                    return Err(format!(
+                        "{source}: legacy_marker requires a removed resource without a getter"
+                    ));
+                }
+                super::legacy::binding(old, owner)?;
+                if !markers.insert(quote::quote!(#marker).to_string()) {
+                    return Err(format!("{source}: duplicate legacy marker"));
+                }
+            } else if retained == service.getter.is_some() {
+                return Err(format!(
+                    "{source}: removed resources require a getter or legacy_marker"
+                ));
             }
             if let Some(path) = &service.getter {
                 let (provider, getter) = path.rsplit_once('/').ok_or("invalid getter")?;
@@ -214,7 +252,7 @@ pub(super) fn adapter_input(
             .cases
             .iter()
             .filter_map(|case| case.ty)
-            .try_for_each(|payload| retained(old, payload, original, new)),
+            .try_for_each(|payload| retained(old, payload, original, new, &route.layout)),
         Kind::Record(record)
             if binding_key(old, def)?.is_some_and(|key| {
                 route.layout.contains_key(&key) && !new.declarations.contains_key(&key)
@@ -223,9 +261,9 @@ pub(super) fn adapter_input(
             record
                 .fields
                 .iter()
-                .try_for_each(|field| retained(old, field.ty, original, new))
+                .try_for_each(|field| retained(old, field.ty, original, new, &route.layout))
         }
-        _ => retained(old, ty, original, new),
+        _ => retained(old, ty, original, new, &route.layout),
     }
 }
 
@@ -251,10 +289,16 @@ pub(super) fn retained(
     ty: Type,
     original: &Schema,
     new: &Schema,
+    layout: &super::types::Layout,
 ) -> Result<(), String> {
     let Type::Id(id) = ty else { return Ok(()) };
     let def = &old.types[canonical(old, id)];
     if let Some(key) = binding_key(old, def)? {
+        if matches!(def.kind, Kind::Resource)
+            && matches!(layout.get(&key), Some(super::types::Historical::Marker(_)))
+        {
+            return Ok(());
+        }
         if original.declarations.get(&key) != new.declarations.get(&key) {
             return Err(format!("{key} changed"));
         }
@@ -264,15 +308,15 @@ pub(super) fn retained(
         Kind::Tuple(tuple) => tuple
             .types
             .iter()
-            .try_for_each(|t| retained(old, *t, original, new)),
-        Kind::List(t) | Kind::Option(t) => retained(old, *t, original, new),
+            .try_for_each(|t| retained(old, *t, original, new, layout)),
+        Kind::List(t) | Kind::Option(t) => retained(old, *t, original, new, layout),
         Kind::Result(r) => {
             r.ok.into_iter()
                 .chain(r.err)
-                .try_for_each(|t| retained(old, t, original, new))
+                .try_for_each(|t| retained(old, t, original, new, layout))
         }
         Kind::Handle(Handle::Own(id) | Handle::Borrow(id)) => {
-            retained(old, Type::Id(*id), original, new)
+            retained(old, Type::Id(*id), original, new, layout)
         }
         _ => Err("requires a retained binding".into()),
     }

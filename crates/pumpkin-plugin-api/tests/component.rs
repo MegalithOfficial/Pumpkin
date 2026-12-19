@@ -22,7 +22,7 @@ use std::{
 use tokio::sync::{Notify, oneshot};
 use wasmtime::{
     Config, Engine, Store,
-    component::{Accessor, Component, Func, Instance, Linker, Val, types::ComponentItem},
+    component::{Accessor, Component, Func, Instance, Linker, Type, Val, types::ComponentItem},
 };
 
 const METADATA_INSTANCE: &str = "pumpkin:plugin/metadata@0.3.0";
@@ -131,13 +131,16 @@ fn component_declares_the_current_world() {
         );
     }
 
-    // Edits go through the borrowed event resource, so nothing is returned to the host
     let handle_event = ty
         .get_export(&engine, "handle-event")
         .map(|export| export.ty);
     assert!(
-        matches!(handle_event, Some(ComponentItem::ComponentFunc(func)) if func.results().len() == 0),
-        "handle-event should return nothing"
+        matches!(handle_event, Some(ComponentItem::ComponentFunc(func))
+            if func.params().len() == 2
+                && matches!(func.params().next(), Some((_, Type::U32)))
+                && matches!(func.params().nth(1), Some((_, Type::Borrow(_))))
+                && func.results().len() == 0),
+        "handle-event should receive just the handler ID and a borrowed event and return nothing"
     );
 
     let init = ty
@@ -363,8 +366,8 @@ async fn async_handler_awaits_a_host_import_while_other_calls_proceed() {
 }
 
 struct ContextResource;
-struct ServerResource;
 struct PlayerResource;
+struct InventoryResource;
 struct CommandResource;
 struct NodeResource;
 struct SenderResource;
@@ -404,14 +407,6 @@ fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
             },
         )
         .expect("context command registration");
-    context
-        .func_wrap(
-            "[method]context.get-server",
-            |_, (_context,): (Resource<ContextResource>,)| {
-                Ok((Resource::<ServerResource>::new_own(0),))
-            },
-        )
-        .expect("context server");
     let mut command = interface!("command", "command" => CommandResource, "command-node" => NodeResource,
         "command-sender" => SenderResource, "consumed-args" => ArgsResource);
     command
@@ -485,7 +480,6 @@ fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
             Ok((Some(Resource::<PlayerResource>::new_own(0)),))
         })
         .expect("fixture player");
-    interface!("server", "server" => ServerResource);
     linker
         .instance("pumpkin:plugin/messages@0.3.0")
         .expect("messages")
@@ -510,37 +504,62 @@ fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
             },
         )
         .expect("broadcast");
-    let mut player = interface!("player", "player" => PlayerResource);
-    player
+    interface!("player", "player" => PlayerResource);
+    let mut players = linker
+        .instance("pumpkin:plugin/players@0.3.0")
+        .expect("players");
+    players
         .func_wrap(
-            "[method]player.get-item-cooldown",
+            "cooldown-ticks",
             |_, (_player, item): (Resource<PlayerResource>, String)| {
                 assert_eq!(item, "minecraft:diamond");
                 Ok((Some(12i32),))
             },
         )
         .expect("get item cooldown");
-    player
+    players
+        .func_wrap(
+            "ender-chest",
+            |_, (_player,): (Resource<PlayerResource>,)| {
+                Ok((Resource::<InventoryResource>::new_own(0),))
+            },
+        )
+        .expect("ender chest");
+    let mut inventory = interface!("inventory", "inventory" => InventoryResource);
+    inventory
+        .func_wrap(
+            "[method]inventory.get-size",
+            |_, (_chest,): (Resource<InventoryResource>,)| Ok((27u32,)),
+        )
+        .expect("inventory size");
+    inventory
         .func_new_concurrent(
-            "[method]player.set-ender-chest-item",
+            "[method]inventory.set-storage-contents",
             |accessor, _, params, _| {
                 Box::pin(async move {
-                    let Val::U8(slot) = params[1] else {
-                        return Err(wasmtime::Error::msg("expected an ender chest slot"));
+                    let Val::List(items) = &params[1] else {
+                        return Err(wasmtime::Error::msg("expected storage contents"));
                     };
+                    assert_eq!(items.len(), 27);
                     accessor.with(|mut store| {
                         store
                             .data_mut()
                             .ender_chest_slots
                             .lock()
                             .expect("ender chest")
-                            .push((slot, matches!(params[2], Val::Option(Some(_)))));
+                            .extend(
+                                (0u8..).zip(
+                                    items
+                                        .iter()
+                                        .map(|item| matches!(item, Val::Option(Some(_)))),
+                                ),
+                            );
                         release_values(&mut store, params)
                     })
                 })
             },
         )
-        .expect("set ender chest item");
+        .expect("set ender chest contents");
     let mut recipes = linker
         .instance("pumpkin:plugin/recipe@0.3.0")
         .expect("recipe");
@@ -751,16 +770,16 @@ async fn sdk_helpers_and_registered_callbacks_run_in_a_component() {
         on_load.call_concurrent(accessor, &[owned::<ContextResource>(accessor)], &mut result).await.expect("load");
         assert!(matches!(&result[0], Val::Result(Ok(None))));
         let id = |key| *state.ids.lock().expect("ids").get(key).expect("registered id");
-        command.call_concurrent(accessor, &[Val::U32(id("command")), owned::<SenderResource>(accessor), owned::<ServerResource>(accessor), owned::<ArgsResource>(accessor)], &mut result).await.expect("command");
+        command.call_concurrent(accessor, &[Val::U32(id("command")), owned::<SenderResource>(accessor), owned::<ArgsResource>(accessor)], &mut result).await.expect("command");
         assert_eq!(result[0], Val::Result(Ok(Some(Box::new(Val::S32(1))))));
         let request = Val::Record(vec![("input".into(), Val::String("fixture f".into())), ("cursor".into(), Val::U32(9)), ("start".into(), Val::U32(8)), ("remaining".into(), Val::String("f".into()))]);
-        suggest.call_concurrent(accessor, &[Val::U32(id("suggestion")), owned::<SenderResource>(accessor), owned::<ServerResource>(accessor), request], &mut result).await.expect("suggestions");
+        suggest.call_concurrent(accessor, &[Val::U32(id("suggestion")), owned::<SenderResource>(accessor), request], &mut result).await.expect("suggestions");
         assert!(matches!(&result[0], Val::Record(fields) if fields[0].1 == Val::U32(8) && fields[1].1 == Val::U32(1)));
         for key in ["task", "task", "repeating", "repeating"] {
-            task.call_concurrent(accessor, &[Val::U32(id(key)), owned::<ServerResource>(accessor)], &mut []).await.expect("task");
+            task.call_concurrent(accessor, &[Val::U32(id(key))], &mut []).await.expect("task");
         }
         for (index, hook) in ai.iter().enumerate() {
-            let params = [Val::U32(0), owned::<ServerResource>(accessor), owned::<EntityResource>(accessor)];
+            let params = [Val::U32(0), owned::<EntityResource>(accessor)];
             if index < 2 {
                 hook.call_concurrent(accessor, &params, &mut result).await.expect("AI predicate");
                 assert_eq!(result[0], Val::Bool(index == 0));
@@ -824,8 +843,8 @@ fn release_value(
             }
             release!(
                 ContextResource,
-                ServerResource,
                 PlayerResource,
+                InventoryResource,
                 CommandResource,
                 NodeResource,
                 SenderResource,

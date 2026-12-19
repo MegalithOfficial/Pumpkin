@@ -42,7 +42,13 @@ pub(super) enum Shape {
 
 // Unchanged predecessors share the Rust representation of the last contract
 // before a layout change. A missing entry uses current bindgen.
-pub(super) type Layout = Arc<BTreeMap<String, String>>;
+pub(super) type Layout = Arc<BTreeMap<String, Historical>>;
+
+#[derive(Clone, Debug)]
+pub(super) enum Historical {
+    Version(String),
+    Marker(String),
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub(super) struct Named {
@@ -54,7 +60,10 @@ impl Named {
     fn new(path: &str, layout: &Layout) -> Self {
         Self {
             path: path.into(),
-            version: layout.get(path).cloned(),
+            version: match layout.get(path) {
+                Some(Historical::Version(version)) => Some(version.clone()),
+                _ => None,
+            },
         }
     }
 
@@ -492,6 +501,10 @@ pub(super) fn wire(
     let mut inner = |ty| wire(resolve, ty, layout, defs);
     match &def.kind {
         TypeDefKind::Type(t) => return inner(*t),
+        TypeDefKind::Handle(wit_parser::Handle::Own(id) | wit_parser::Handle::Borrow(id)) => {
+            let marker = inner(Type::Id(*id))?;
+            return Ok(quote!(wasmtime::component::Resource<#marker>));
+        }
         TypeDefKind::Option(t) => {
             let t = inner(*t)?;
             return Ok(quote!(Option<#t>));
@@ -529,8 +542,13 @@ pub(super) fn wire(
         "{}:{}/{module}/type:{name}",
         package.namespace, package.name
     );
-    let Some(version) = layout.get(&path) else {
-        return wire_type(resolve, ty);
+    let version = match layout.get(&path) {
+        None => return wire_type(resolve, ty),
+        Some(Historical::Marker(marker)) => {
+            let marker = super::services::marker_path(marker)?;
+            return Ok(quote!(#marker));
+        }
+        Some(Historical::Version(version)) => version,
     };
     let module = format!("v{}_{}", version.replace('.', "_"), module.to_snake_case());
     let historical = Named::new(&path, layout).rust()?;

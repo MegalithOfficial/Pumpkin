@@ -3073,6 +3073,7 @@ dependencies = [
  "syn 3.0.10",
  "tempfile",
  "wit-bindgen-core",
+ "wit-component 0.264.0",
  "wit-encoder",
  "wit-parser 0.264.0",
 ]

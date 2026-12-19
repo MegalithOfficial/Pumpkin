@@ -93,6 +93,27 @@ fn tracks_for(layout: &Layout, selected: &str) -> Result<Vec<Track>> {
         .collect()
 }
 
+// Wasmtime validates these exports separately against the selected historical
+// signature. Native plugins and guest SDKs still bind the entire current world.
+pub(crate) fn common_world(tracks: &[Track], mut resolve: Resolve) -> Result<String> {
+    let names = tracks
+        .iter()
+        .filter_map(|track| track.migration.as_ref())
+        .flat_map(|step| step.rules.callback_context.keys())
+        .filter_map(|path| path.rsplit_once("/export/").map(|(_, name)| name))
+        .collect::<BTreeSet<_>>();
+    let (pkg, package) = resolve
+        .packages
+        .iter()
+        .find(|(_, p)| p.worlds.contains_key("plugin"))
+        .ok_or("missing plugin world")?;
+    let world = package.worlds["plugin"];
+    resolve.worlds[world].exports.retain(|_,item|!matches!(item,wit_parser::WorldItem::Function(f) if names.contains(f.name.as_str())));
+    let mut printer = wit_component::WitPrinter::default();
+    printer.emit_docs(false).print(&resolve, pkg, &[])?;
+    Ok(printer.output.to_string())
+}
+
 pub(crate) fn runtime_bindings(
     tracks: &[Track],
     current: &Resolve,
@@ -136,6 +157,8 @@ fn generate(
     let mut defs = BTreeMap::new();
     let mut imports = proc_macro2::TokenStream::new();
     let mut managers = proc_macro2::TokenStream::new();
+    let mut callbacks = BTreeMap::new();
+    let mut callback_tracks = Vec::new();
     for (i, world) in history.iter().enumerate() {
         let mut rules = steps[i..].iter().map(|r| (*r).clone()).collect::<Vec<_>>();
         for step in &mut rules {
@@ -143,6 +166,22 @@ fn generate(
                 .retain(|v, _| !tracks[..i].iter().any(|t| &t.label == v));
         }
         let mut routes = compat::plan(&worlds[i..], &rules)?;
+        let adapted = routes
+            .iter()
+            .filter_map(|route| {
+                route
+                    .callback_context
+                    .clone()
+                    .map(|c| (route.source.clone(), c))
+            })
+            .collect::<BTreeMap<_, _>>();
+        if !adapted.is_empty() {
+            if !callbacks.is_empty() && callbacks != adapted {
+                return Err("cannot combine distinct historical callback ABIs".into());
+            }
+            callbacks = adapted;
+            callback_tracks.push(tracks[i].label.as_str());
+        }
         imports.extend(compat::tracks::imports(
             world, current, &routes, bindings, &mut defs,
         )?);
@@ -164,9 +203,11 @@ fn generate(
     if !version.starts_with(&format!("{label}.")) {
         return Err("active WIT package version mismatch".into());
     }
+    let callbacks = compat::callbacks::bindings(current, &callbacks, &callback_tracks)?;
     let definitions = compat::types::declarations(defs);
     let runtime = quote! {
         #definitions
+        #callbacks
         const CURRENT_TRACK:&str=#label;
         const CURRENT_VERSION:&str=#version;
         const SUPPORTED_TRACKS:&[&str]=&[#(#labels),*];

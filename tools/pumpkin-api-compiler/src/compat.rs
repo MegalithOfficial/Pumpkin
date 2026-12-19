@@ -1,5 +1,6 @@
 //! Compare resolved guest contracts and compose explicit migrations at build time.
 //! No WIT parser IDs or version-specific Rust paths escape into a migration plan.
+pub(crate) mod callbacks;
 mod emit;
 pub(crate) mod legacy;
 mod schema;
@@ -20,6 +21,9 @@ use wit_parser::Resolve;
 pub struct Rules {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub services: BTreeMap<String, Service>,
+    /// Historical world export to the owned service parameter it no longer receives.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub callback_context: BTreeMap<String, String>,
     /// Original version and operation path to a typed historical-to-current adapter.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub direct: BTreeMap<String, BTreeMap<String, String>>,
@@ -53,6 +57,8 @@ pub struct Route {
     pub args: Vec<Argument>,
     pub adapter: Option<String>,
     pub callback: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) callback_context: Option<callbacks::Context>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub receiver: Option<Receiver>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -188,7 +194,15 @@ pub fn plan(versions: &[&Resolve], rules: &[Rules]) -> Result<Vec<Route>, String
                 && schemas[i + 1].declarations.get(path) != Some(key)
                 && let Some(version) = version_of(versions[i], path)
             {
-                std::sync::Arc::make_mut(&mut layout).insert(path.clone(), version);
+                let binding = match rules[i]
+                    .services
+                    .get(path)
+                    .and_then(|s| s.legacy_marker.clone())
+                {
+                    Some(marker) => types::Historical::Marker(marker),
+                    None => types::Historical::Version(version),
+                };
+                std::sync::Arc::make_mut(&mut layout).insert(path.clone(), binding);
             }
         }
         layouts[i] = layout;
@@ -273,9 +287,13 @@ pub fn plan(versions: &[&Resolve], rules: &[Rules]) -> Result<Vec<Route>, String
                 .kind
                 .resource()
                 .ok_or("missing receiver")?;
-            if let Err(e) =
-                services::retained(versions[0], wit_parser::Type::Id(handle), first, old)
-            {
+            if let Err(e) = services::retained(
+                versions[0],
+                wit_parser::Type::Id(handle),
+                first,
+                old,
+                &route.layout,
+            ) {
                 issues.insert(format!("{provider}: invalid legacy receiver: {e}"));
             }
         }
@@ -304,7 +322,7 @@ pub fn plan(versions: &[&Resolve], rules: &[Rules]) -> Result<Vec<Route>, String
         }
         if let (Some(ty), Some(key)) = (f.result, &sig.result)
             && (service || first.handles.contains(key))
-            && let Err(e) = services::retained(versions[0], ty, first, old)
+            && let Err(e) = services::retained(versions[0], ty, first, old, &route.layout)
         {
             issues.insert(format!("{}: result: {e}", route.source));
         }
@@ -334,6 +352,14 @@ fn compose(
     hop: &Route,
     direct: &mut BTreeMap<&String, &String>,
 ) -> Result<(), String> {
+    if let Some(context) = &hop.callback_context
+        && route.callback_context.replace(context.clone()).is_some()
+    {
+        return Err(format!(
+            "{}: multiple callback context migrations",
+            route.source
+        ));
+    }
     let incoming = !route.inputs.is_empty() || route.output.is_some();
     let outgoing = !hop.inputs.is_empty() || hop.output.is_some();
     if incoming && hop.receiver.is_some() || outgoing && route.receiver.is_some() {
@@ -430,10 +456,22 @@ fn adjacent(
     for (path, binding) in &old.declarations {
         if (binding == "package" || path.contains("/world:") && !path.contains("/type:"))
             && new.declarations.get(path) != Some(binding)
+            && !(path.contains("/import/")
+                && !new.declarations.contains_key(path)
+                && rules.services.iter().any(|(key, service)| {
+                    service.legacy_marker.is_some() && old.declarations.get(key) == Some(binding)
+                }))
         {
             issues.insert(format!(
                 "{path} requires an explicit world or package adapter"
             ));
+        }
+    }
+    for key in rules.callback_context.keys() {
+        if !key.contains("/world:plugin/export/")
+            || !old.operations.get(key).is_some_and(|sig| sig.callback)
+        {
+            issues.insert(format!("{key}: expected a plugin world callback"));
         }
     }
     let services = services::expand(resolve, new, rules, issues)?;
@@ -441,6 +479,7 @@ fn adjacent(
         .renames
         .keys()
         .chain(rules.adapters.keys())
+        .chain(rules.callback_context.keys())
         .chain(rules.semantics.keys())
     {
         if !old.operations.contains_key(key) {
@@ -486,14 +525,35 @@ fn adjacent(
             args: (0..sig.params.len()).map(Argument::Input).collect(),
             adapter: rules.adapters.get(path).cloned(),
             callback: sig.callback,
+            callback_context: None,
             receiver: None,
             enum_params: BTreeMap::new(),
             inputs: BTreeMap::new(),
             output: None,
         };
         let current = new.operations.get(target);
-        // The runtime can relabel an export, but it cannot rewrite a guest
-        // callback ABI. A host-side Rust function cannot supply that export.
+        if let Some(param) = rules.callback_context.get(path) {
+            if rules.renames.contains_key(path)
+                || route.adapter.is_some()
+                || rules.semantics.contains_key(path)
+            {
+                issues.insert(format!("{path}: conflicting callback migration"));
+            } else {
+                match current
+                    .ok_or_else(|| "missing callback".to_string())
+                    .and_then(|next| callbacks::validate(resolve, path, param, sig, next, rules))
+                {
+                    Ok(context) => {
+                        route.callback_context = Some(context);
+                        routes.push(route);
+                    }
+                    Err(e) => {
+                        issues.insert(format!("{path}: {e}"));
+                    }
+                }
+            }
+            continue;
+        }
         if sig.callback
             && (target != path
                 || route.adapter.is_some()

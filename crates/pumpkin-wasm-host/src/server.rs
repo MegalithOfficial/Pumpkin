@@ -1,18 +1,10 @@
-use wasmtime::component::Resource;
-
-use crate::pumpkin::{
-    self,
-    plugin::server::{Dimension, Server},
-};
+use crate::pumpkin::{self, plugin::server::Dimension};
 use crate::state::PluginHostState;
 
 impl pumpkin::plugin::server::Host for PluginHostState {}
 
-impl pumpkin::plugin::server::HostServer for PluginHostState {
-    fn drop(&mut self, rep: Resource<Server>) -> wasmtime::Result<()> {
-        self.drop(rep)
-    }
-}
+/// Resource identity used only by plugins with the original server handle ABI.
+pub struct Server;
 
 impl From<Dimension> for pumpkin_data::dimension::Dimension {
     fn from(dimension: Dimension) -> Self {

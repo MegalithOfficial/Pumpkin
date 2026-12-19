@@ -4,7 +4,7 @@
 #![cfg(target_family = "wasm")]
 
 use pumpkin_plugin_api::{
-    Context, EventPriority, Plugin, PluginMetadata, Result, Server,
+    Context, EventPriority, Plugin, PluginMetadata, Result,
     ai::{AiGoal, register_ai_goal},
     commands::{CommandHandler, CommandSuggestionHandler},
     display::EntityDisplayExt,
@@ -15,7 +15,7 @@ use pumpkin_plugin_api::{
             Command, CommandError, CommandNode, CommandSender, CommandSuggestion,
             CommandSuggestions, ConsumedArgs, SuggestionRequest,
         },
-        ipc, scheduler,
+        entity_state, ipc, players, scheduler,
         world::{ChunkBuffer, Entity},
     },
     register_plugin,
@@ -28,12 +28,12 @@ struct Fixture;
 struct ChatGuard;
 
 impl EventHandler<PlayerChatEvent> for ChatGuard {
-    async fn handle(&self, _server: Server, event: EventRef<'_, PlayerChatEvent>) {
+    async fn handle(&self, event: EventRef<'_, PlayerChatEvent>) {
         let Ok(mut chat) = event.get() else {
             return;
         };
         // has_permission is an async import, so the handler suspends here
-        if !chat.player.has_permission("fixture.chat".to_string()).await {
+        if !players::has_permission(&chat.player, "fixture.chat".to_string()).await {
             chat.cancelled = true;
             let _ = event.set(chat);
         }
@@ -46,7 +46,6 @@ impl CommandHandler for Ping {
     async fn handle(
         &self,
         sender: CommandSender,
-        _server: Server,
         _args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
         Ok(i32::from(
@@ -61,7 +60,6 @@ impl CommandSuggestionHandler for Suggest {
     async fn suggest(
         &self,
         _sender: CommandSender,
-        _server: Server,
         request: SuggestionRequest,
     ) -> CommandSuggestions {
         CommandSuggestions {
@@ -78,18 +76,18 @@ impl CommandSuggestionHandler for Suggest {
 struct NotDisplay;
 
 impl AiGoal for NotDisplay {
-    async fn can_start(&self, _server: Server, entity: Entity) -> bool {
+    async fn can_start(&self, entity: Entity) -> bool {
         // A failed cast leaves the original entity available for another cast
         entity.as_display().is_none() && entity.as_interaction().is_none()
     }
 
-    async fn start(&self, _server: Server, _entity: Entity) {
+    async fn start(&self, _entity: Entity) {
         scheduler::cancel(101);
     }
-    async fn tick(&self, _server: Server, _entity: Entity) {
+    async fn tick(&self, _entity: Entity) {
         scheduler::cancel(102);
     }
-    async fn stop(&self, _server: Server, _entity: Entity) {
+    async fn stop(&self, _entity: Entity) {
         scheduler::cancel(103);
     }
 }
@@ -146,30 +144,30 @@ impl Plugin for Fixture {
         ShapedRecipeBuilder::new("fixture:diamond", ItemStack::of("diamond", 2))
             .pattern(["   ", " D ", " D "])
             .key('D', "diamond")
-            .register_to_context(&context)
+            .register()
             .await
             .map_err(|error| error.to_string())?;
         EnchantmentBuilder::new("fixture:test", TextComponent::text("Test"))
-            .register_to_context(&context)
+            .register()
             .await
             .map_err(|error| error.to_string())?;
         tracing::info!("fixture loaded");
         register_ai_goal(NotDisplay);
-        register_entity_predicate(Entity::is_on_ground);
+        register_entity_predicate(entity_state::is_on_ground);
         register_chunk_generator(Flat);
         let done = register_void_callback(|| {});
         register_async_test(move |test| async move {
             let _ = test.succeed_when(done);
         });
         let message = std::cell::Cell::new("fixture task ran".to_string());
-        schedule_delayed_task(20, move |_server| async move {
+        schedule_delayed_task(20, move || async move {
             pumpkin_plugin_api::messages::broadcast(
                 &TextComponent::text(&message.into_inner()),
                 &TextComponent::text("Server"),
             )
             .await;
         });
-        schedule_repeating_task(20, 40, |_server| async move {
+        schedule_repeating_task(20, 40, || async move {
             pumpkin_plugin_api::messages::broadcast(
                 &TextComponent::text("fixture repeating task ran"),
                 &TextComponent::text("Server"),
@@ -271,7 +269,7 @@ fn check_cancelled_tasks() -> Result<()> {
     use std::sync::Arc;
     let captured = Arc::new(());
     let delayed = Arc::downgrade(&captured);
-    let task = schedule_delayed_task(20, move |_server| async move {
+    let task = schedule_delayed_task(20, move || async move {
         drop(captured);
     });
     pumpkin_plugin_api::scheduler::cancel_task(task);
@@ -281,7 +279,7 @@ fn check_cancelled_tasks() -> Result<()> {
 
     let captured = Arc::new(());
     let repeating = Arc::downgrade(&captured);
-    let task = schedule_repeating_task(20, 40, move |_server| {
+    let task = schedule_repeating_task(20, 40, move || {
         let captured = Arc::clone(&captured);
         async move { drop(captured) }
     });

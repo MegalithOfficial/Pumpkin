@@ -2999,6 +2999,15 @@ pub(super) fn bedrock_send_raw_packet(
         .map(drop)
 }
 
+#[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
+pub(super) fn context_server(
+    state: &mut PluginHostState,
+    context: Resource<crate::pumpkin::plugin::context::Context>,
+) -> wasmtime::Result<Resource<crate::server::Server>> {
+    let server = state.get(&context)?.core.server.clone();
+    state.add(server)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

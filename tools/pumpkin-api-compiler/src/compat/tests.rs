@@ -161,6 +161,7 @@ fn service_migration_preserves_the_original_receiver_across_a_rename() -> Result
         Service {
             to: "fixture:api/metrics".into(),
             getter: Some("fixture:api/hub/[method]root.acquire".into()),
+            legacy_marker: None,
             suspend: false,
         },
     );
@@ -221,6 +222,7 @@ fn reject_wrong_getter_and_incompatible_or_ambiguous_method_moves() -> Result<()
         Service {
             to: "fixture:api/metrics".into(),
             getter: Some("fixture:api/hub/[method]meter.set".into()),
+            legacy_marker: None,
             suspend: false,
         },
     );
@@ -272,6 +274,7 @@ fn converters_require_the_retained_input_layout() -> Result<(), String> {
         Service {
             to: "fixture:api/metrics".into(),
             getter: Some("fixture:api/hub/[method]root.acquire".into()),
+            legacy_marker: None,
             suspend: false,
         },
     );
@@ -487,6 +490,7 @@ fn retained_receivers_survive_a_shared_target_rename() -> Result<(), String> {
             Service {
                 to: "fixture:api/metrics".into(),
                 getter: None,
+                legacy_marker: None,
                 suspend: false,
             },
         );
@@ -541,6 +545,7 @@ fn rename_alone_cannot_remove_a_borrowed_receiver() -> Result<(), String> {
         Service {
             to: "fixture:api/status".into(),
             getter: None,
+            legacy_marker: None,
             suspend: false,
         },
     );
@@ -872,5 +877,115 @@ fn ordinary_adapter_lifts_removed_record_with_retained_handle() -> Result<(), St
     let mut defs = types::Definitions::new();
     tracks::imports(&old, &current, &routes, &bindings, &mut defs)?;
     assert!(defs["v0_2_probe"].contains_key("pumpkin:plugin/probe/type:options"));
+    Ok(())
+}
+
+#[test]
+fn removed_provider_shares_one_marker_with_getters_and_operation_adapters() -> Result<(), String> {
+    let parse = |wit: &str| {
+        let mut resolve = Resolve::default();
+        resolve
+            .push_str("hub.wit", wit)
+            .map_err(|e| e.to_string())?;
+        Ok::<_, String>(resolve)
+    };
+    let old = parse(
+        "package pumpkin:plugin@0.2.0;
+         interface hub {
+             resource meter { read: func() -> u32; }
+             resource root { acquire: func() -> meter; active: func() -> bool; }
+             open: func() -> root;
+             check: func(handle: borrow<root>);
+         }
+         world plugin { import hub; }",
+    )?;
+    let current = parse(
+        "package pumpkin:plugin@0.3.0;
+         interface hub { read: func() -> u32; active: func() -> bool; }
+         world plugin { import hub; }",
+    )?;
+    let mut rules: Rules = serde_json::from_value(json!({
+        "services": {
+            "pumpkin:plugin/hub/type:root": {"to":"pumpkin:plugin/hub","legacy_marker":"crate::host::OldRoot"},
+            "pumpkin:plugin/hub/type:meter": {"to":"pumpkin:plugin/hub","getter":"pumpkin:plugin/hub/[method]root.acquire"}
+        },
+        "adapters": {"pumpkin:plugin/hub/open":"acquire", "pumpkin:plugin/hub/check":"validate"}
+    })).map_err(|e|e.to_string())?;
+    let plan_pair = |rules: &Rules| plan(&[&old, &current], std::slice::from_ref(rules));
+    let routes = plan_pair(&rules)?;
+    let mut bindings = RustBindings::default();
+    for name in ["acquire", "validate"] {
+        bindings.adapters.insert(
+            name.into(),
+            syn::parse_str(name).map_err(|e| e.to_string())?,
+        );
+    }
+    let mut defs = types::Definitions::new();
+    let wrappers = tracks::imports(&old, &current, &routes, &bindings, &mut defs)?;
+    let modules = [crate::api::discover(
+        "hub",
+        "#[api] pub fn read()->u32 {0} #[api] pub fn active()->bool {true}",
+    )?];
+    let managers = legacy::emit(&old, &current, &modules, &routes, &bindings, &mut defs)?;
+    let output = quote::quote!({ #wrappers #managers });
+    syn::parse2::<syn::Block>(output.clone()).map_err(|e| e.to_string())?;
+    let code = output.to_string();
+    assert!(code.contains("ResourceType :: host :: < crate :: host :: OldRoot >"));
+    assert!(code.contains("Resource :: < crate :: host :: OldRoot > :: new_own"));
+    assert!(code.contains("manager :: < HubMeter , crate :: host :: OldRoot >"));
+    assert!(!code.contains("plugin :: hub :: Root"));
+
+    let root = "pumpkin:plugin/hub/type:root";
+    rules.services.get_mut(root).unwrap().legacy_marker = None;
+    assert!(plan_pair(&rules).is_err_and(|e| e.contains("legacy_marker")));
+    rules.services.get_mut(root).unwrap().legacy_marker = Some("make()".into());
+    assert!(plan_pair(&rules).is_err_and(|e| e.contains("invalid legacy marker")));
+    Ok(())
+}
+
+#[test]
+fn callback_context_only_removes_the_declared_owned_service() -> Result<(), String> {
+    let before = |resource: &str| {
+        contract(2,&format!(
+        "interface hub {{ resource root {{ active: func() -> bool; }} }}
+         world plugin {{ import hub; use hub.{{root}}; export tick: async func(id: u32, ctx: {resource}, label: string); }}"
+    ))
+    };
+    let after = |minor, signature: &str| {
+        contract(
+            minor,
+            &format!(
+                "interface hub {{ active: func() -> bool; }}
+         world plugin {{ import hub; export tick: {signature}; }}"
+            ),
+        )
+    };
+    let old = before("root")?;
+    let new = after(3, "async func(id: u32, label: string)")?;
+    let path = "fixture:api/world:plugin/export/tick";
+    let mut rules:Rules=serde_json::from_value(json!({
+        "services":{"fixture:api/hub/type:root":{"to":"fixture:api/hub","legacy_marker":"crate::host::OldRoot"}}
+    })).map_err(|e|e.to_string())?;
+    assert!(plan(&[&old, &new], std::slice::from_ref(&rules)).is_err());
+    rules.callback_context.insert(path.into(), "ctx".into());
+    let step = std::slice::from_ref(&rules);
+    assert!(plan(&[&before("borrow<root>")?, &new], step).is_err());
+    for signature in [
+        "func(id: u32, label: string)",
+        "async func(id: u64, label: string)",
+        "async func(label: string, id: u32)",
+        "async func(id: u32, label: string) -> bool",
+    ] {
+        assert!(plan(&[&old, &after(3, signature)?], step).is_err());
+    }
+    let third = after(4, "async func(id: u32, label: string)")?;
+    let routes = plan(&[&old, &new, &third], &[rules.clone(), Rules::default()])?;
+    assert!(
+        routes
+            .iter()
+            .any(|route| route.source == path && route.callback_context.is_some())
+    );
+    rules.callback_context.insert(path.into(), "id".into());
+    assert!(plan(&[&old, &new], &[rules]).is_err());
     Ok(())
 }

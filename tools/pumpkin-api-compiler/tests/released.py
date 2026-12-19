@@ -27,12 +27,14 @@ def build_guest(work, target, version, destination):
 
 
 def check(server, binary):
-    text = run_server(server, binary)
+    names = ("releasedprobe", "currentprobe")
+    text = run_server(server, binary, wait_for=[f"{name} task limit=" for name in names])
     assert "Plugins (2)" in text, text
     observations = {}
-    for name in ("releasedprobe", "currentprobe"):
+    for name in names:
         result = re.search(rf"{name} limit=(\d+) vanilla=(true|false) diameter=([\d.]+) chunk=-3,1 world=(\S+/\d+/\d+) rain=-?\d+", text)
         assert result and float(result[3]) > 0, text
+        assert re.findall(rf"{name} task limit=(\d+)", text) == [result[1]], text
         observations[name] = result.groups()
     assert observations["releasedprobe"] == observations["currentprobe"], text
 

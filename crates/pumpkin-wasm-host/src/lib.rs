@@ -296,13 +296,22 @@ impl PluginLoader for WasmPluginLoader {
     }
 }
 
+pub struct WasmExports {
+    common: bindings::Plugin,
+    callbacks: runtime::Callbacks,
+}
+
 /// A plugin instance backed either by a Wasmtime component or a native (`cdylib`) WIT library.
 pub enum Plugin {
-    Wasm(Box<bindings::Plugin>),
+    Wasm(Box<WasmExports>),
     Native(Arc<bindings::native::Plugin>),
 }
 
 impl Plugin {
+    pub(crate) fn needs_server_handle(&self) -> bool {
+        matches!(self,Self::Wasm(plugin) if plugin.callbacks.legacy)
+    }
+
     #[must_use]
     pub const fn is_native(&self) -> bool {
         matches!(self, Self::Native(_))
@@ -330,7 +339,7 @@ impl Plugin {
         guest: &mut LegacyGuestScope<'_, PluginHostState>,
     ) -> wasmtime::Result<()> {
         match self {
-            Self::Wasm(plugin) => guest.call(plugin.func_init_plugin(), ()).await,
+            Self::Wasm(plugin) => guest.call(plugin.common.func_init_plugin(), ()).await,
             Self::Native(plugin) => {
                 let plugin = Arc::clone(plugin);
                 guest
@@ -347,7 +356,10 @@ impl Plugin {
         let metadata = match self {
             Self::Wasm(plugin) => {
                 guest
-                    .call(plugin.pumpkin_plugin_metadata().func_get_metadata(), ())
+                    .call(
+                        plugin.common.pumpkin_plugin_metadata().func_get_metadata(),
+                        (),
+                    )
                     .await?
                     .0
             }
@@ -375,7 +387,7 @@ impl Plugin {
     ) -> wasmtime::Result<Result<(), String>> {
         match self {
             Self::Wasm(plugin) => guest
-                .call(plugin.func_on_load(), (context,))
+                .call(plugin.common.func_on_load(), (context,))
                 .await
                 .map(|(result,)| result),
             Self::Native(plugin) => {
@@ -394,7 +406,7 @@ impl Plugin {
     ) -> wasmtime::Result<Result<(), String>> {
         match self {
             Self::Wasm(plugin) => guest
-                .call(plugin.func_on_unload(), (context,))
+                .call(plugin.common.func_on_unload(), (context,))
                 .await
                 .map(|(result,)| result),
             Self::Native(plugin) => {
@@ -414,7 +426,7 @@ impl Plugin {
     ) -> wasmtime::Result<Result<Vec<u8>, String>> {
         match self {
             Self::Wasm(plugin) => {
-                let function = *plugin.func_handle_ipc_message().func();
+                let function = *plugin.common.func_handle_ipc_message().func();
                 guest
                     .call_func::<(String, Vec<u8>), (Result<Vec<u8>, String>,)>(
                         function,
@@ -438,50 +450,65 @@ impl Plugin {
         &self,
         guest: &mut LegacyGuestScope<'_, PluginHostState>,
         handler_id: u32,
-        server: Resource<pumpkin::plugin::server::Server>,
+        server: Option<Resource<crate::server::Server>>,
     ) -> wasmtime::Result<()> {
-        match self {
-            Self::Wasm(plugin) => {
-                guest
-                    .call(plugin.func_handle_task(), (handler_id, server))
-                    .await
-            }
-            Self::Native(plugin) => {
+        let unexpected = match self {
+            Self::Wasm(plugin) => match (&plugin.callbacks.handle_task, server) {
+                (runtime::Callback::Current(func), None) => {
+                    return guest.call(*func, (handler_id,)).await;
+                }
+                (runtime::Callback::Legacy(func), Some(server)) => {
+                    return guest.call(*func, (handler_id, server)).await;
+                }
+                (_, server) => server,
+            },
+            Self::Native(plugin) if server.is_none() => {
                 let plugin = Arc::clone(plugin);
-                guest
-                    .call_native_concurrent(move || plugin.call_handle_task(handler_id, server))
-                    .await
+                return guest
+                    .call_native_concurrent(move || plugin.call_handle_task(handler_id))
+                    .await;
             }
+            Self::Native(_) => server,
+        };
+        if let Some(server) = unexpected {
+            guest.with(|mut store| store.data_mut().discard(server));
         }
+        Err(wasmtime::Error::msg(
+            "Server handle does not match callback ABI",
+        ))
     }
 
     pub async fn call_handle_event(
         &self,
         guest: &mut LegacyGuestScope<'_, PluginHostState>,
         handler_id: u32,
-        server: Resource<pumpkin::plugin::server::Server>,
+        server: Option<Resource<crate::server::Server>>,
         event: Resource<pumpkin::plugin::event::Event>,
     ) -> wasmtime::Result<()> {
-        match self {
-            Self::Wasm(plugin) => {
-                let function = *plugin.func_handle_event().func();
-                guest
-                    .call_func::<(
-                        u32,
-                        Resource<pumpkin::plugin::server::Server>,
-                        Resource<pumpkin::plugin::event::Event>,
-                    ), ()>(function, (handler_id, server, event))
-                    .await
-            }
-            Self::Native(plugin) => {
+        let unexpected = match self {
+            Self::Wasm(plugin) => match (&plugin.callbacks.handle_event, server) {
+                (runtime::Callback::Current(func), None) => {
+                    return guest.call(*func, (handler_id, event)).await;
+                }
+                (runtime::Callback::Legacy(func), Some(server)) => {
+                    return guest.call(*func, (handler_id, server, event)).await;
+                }
+                (_, server) => server,
+            },
+            Self::Native(plugin) if server.is_none() => {
                 let plugin = Arc::clone(plugin);
-                guest
-                    .call_native_concurrent(move || {
-                        plugin.call_handle_event(handler_id, server, event)
-                    })
-                    .await
+                return guest
+                    .call_native_concurrent(move || plugin.call_handle_event(handler_id, event))
+                    .await;
             }
+            Self::Native(_) => server,
+        };
+        if let Some(server) = unexpected {
+            guest.with(|mut store| store.data_mut().discard(server));
         }
+        Err(wasmtime::Error::msg(
+            "Server handle does not match callback ABI",
+        ))
     }
 
     pub async fn call_handle_command(
@@ -489,26 +516,46 @@ impl Plugin {
         guest: &mut LegacyGuestScope<'_, PluginHostState>,
         handler_id: u32,
         sender: Resource<pumpkin::plugin::command::CommandSender>,
-        server: Resource<pumpkin::plugin::server::Server>,
+        server: Option<Resource<crate::server::Server>>,
         args: Resource<pumpkin::plugin::command::ConsumedArgs>,
     ) -> wasmtime::Result<Result<i32, pumpkin::plugin::command::CommandError>> {
-        match self {
-            Self::Wasm(plugin) => guest
-                .call(
-                    plugin.func_handle_command(),
-                    (handler_id, sender, server, args),
-                )
-                .await
-                .map(|(result,)| result),
-            Self::Native(plugin) => {
+        let unexpected = match self {
+            Self::Wasm(plugin) => match (&plugin.callbacks.handle_command, server) {
+                (runtime::Callback::Current(func), None) => {
+                    return guest
+                        .call(*func, (handler_id, sender, args))
+                        .await
+                        .map(|(result,)| result);
+                }
+                (runtime::Callback::Legacy(func), Some(server)) => {
+                    return guest
+                        .call(*func, (handler_id, sender, server, args))
+                        .await
+                        .map(|(result,)| result);
+                }
+                (_, server) => server,
+            },
+            Self::Native(plugin) if server.is_none() => {
                 let plugin = Arc::clone(plugin);
-                guest
+                return guest
                     .call_native_concurrent(move || {
-                        plugin.call_handle_command(handler_id, sender, server, args)
+                        plugin.call_handle_command(handler_id, sender, args)
                     })
-                    .await
+                    .await;
             }
-        }
+            Self::Native(_) => server,
+        };
+        guest.with(|mut store| {
+            let state = store.data_mut();
+            state.discard(sender);
+            state.discard(args);
+            if let Some(server) = unexpected {
+                state.discard(server);
+            }
+        });
+        Err(wasmtime::Error::msg(
+            "Server handle does not match callback ABI",
+        ))
     }
 
     pub async fn call_handle_command_suggestion(
@@ -516,101 +563,95 @@ impl Plugin {
         guest: &mut LegacyGuestScope<'_, PluginHostState>,
         handler_id: u32,
         sender: Resource<pumpkin::plugin::command::CommandSender>,
-        server: Resource<pumpkin::plugin::server::Server>,
+        server: Option<Resource<crate::server::Server>>,
         request: pumpkin::plugin::command::SuggestionRequest,
     ) -> wasmtime::Result<pumpkin::plugin::command::CommandSuggestions> {
-        match self {
-            Self::Wasm(plugin) => guest
-                .call(
-                    plugin.func_handle_command_suggestion(),
-                    (handler_id, sender, server, request),
-                )
-                .await
-                .map(|(result,)| result),
-            Self::Native(plugin) => {
+        let unexpected = match self {
+            Self::Wasm(plugin) => match (&plugin.callbacks.handle_command_suggestion, server) {
+                (runtime::Callback::Current(func), None) => {
+                    return guest
+                        .call(*func, (handler_id, sender, request))
+                        .await
+                        .map(|(result,)| result);
+                }
+                (runtime::Callback::Legacy(func), Some(server)) => {
+                    return guest
+                        .call(*func, (handler_id, sender, server, request))
+                        .await
+                        .map(|(result,)| result);
+                }
+                (_, server) => server,
+            },
+            Self::Native(plugin) if server.is_none() => {
                 let plugin = Arc::clone(plugin);
-                guest
+                return guest
                     .call_native_concurrent(move || {
-                        plugin.call_handle_command_suggestion(handler_id, sender, server, &request)
+                        plugin.call_handle_command_suggestion(handler_id, sender, &request)
                     })
-                    .await
+                    .await;
             }
-        }
+            Self::Native(_) => server,
+        };
+        guest.with(|mut store| {
+            let state = store.data_mut();
+            state.discard(sender);
+            if let Some(server) = unexpected {
+                state.discard(server);
+            }
+        });
+        Err(wasmtime::Error::msg(
+            "Server handle does not match callback ABI",
+        ))
     }
 
-    pub async fn call_handle_ai_goal_start(
+    async fn call_ai_goal(
         &self,
         guest: &mut LegacyGuestScope<'_, PluginHostState>,
+        call: mob::GoalCall,
         goal_id: u32,
-        server: Resource<pumpkin::plugin::server::Server>,
+        server: Option<Resource<crate::server::Server>>,
         entity: Resource<pumpkin::plugin::world::Entity>,
     ) -> wasmtime::Result<()> {
-        match self {
-            Self::Wasm(plugin) => {
-                guest
-                    .call(
-                        plugin.func_handle_ai_goal_start(),
-                        (goal_id, server, entity),
-                    )
-                    .await
-            }
-            Self::Native(plugin) => {
+        use mob::GoalCall;
+        let unexpected = match self {
+            Self::Wasm(plugin) => match (
+                match call {
+                    GoalCall::Start => &plugin.callbacks.handle_ai_goal_start,
+                    GoalCall::Tick => &plugin.callbacks.handle_ai_goal_tick,
+                    GoalCall::Stop => &plugin.callbacks.handle_ai_goal_stop,
+                },
+                server,
+            ) {
+                (runtime::Callback::Current(func), None) => {
+                    return guest.call(*func, (goal_id, entity)).await;
+                }
+                (runtime::Callback::Legacy(func), Some(server)) => {
+                    return guest.call(*func, (goal_id, server, entity)).await;
+                }
+                (_, server) => server,
+            },
+            Self::Native(plugin) if server.is_none() => {
                 let plugin = Arc::clone(plugin);
-                guest
-                    .call_native_concurrent(move || {
-                        plugin.call_handle_ai_goal_start(goal_id, server, entity)
+                return guest
+                    .call_native_concurrent(move || match call {
+                        GoalCall::Start => plugin.call_handle_ai_goal_start(goal_id, entity),
+                        GoalCall::Tick => plugin.call_handle_ai_goal_tick(goal_id, entity),
+                        GoalCall::Stop => plugin.call_handle_ai_goal_stop(goal_id, entity),
                     })
-                    .await
+                    .await;
             }
-        }
-    }
-
-    pub async fn call_handle_ai_goal_tick(
-        &self,
-        guest: &mut LegacyGuestScope<'_, PluginHostState>,
-        goal_id: u32,
-        server: Resource<pumpkin::plugin::server::Server>,
-        entity: Resource<pumpkin::plugin::world::Entity>,
-    ) -> wasmtime::Result<()> {
-        match self {
-            Self::Wasm(plugin) => {
-                guest
-                    .call(plugin.func_handle_ai_goal_tick(), (goal_id, server, entity))
-                    .await
+            Self::Native(_) => server,
+        };
+        guest.with(|mut store| {
+            let state = store.data_mut();
+            state.discard(entity);
+            if let Some(server) = unexpected {
+                state.discard(server);
             }
-            Self::Native(plugin) => {
-                let plugin = Arc::clone(plugin);
-                guest
-                    .call_native_concurrent(move || {
-                        plugin.call_handle_ai_goal_tick(goal_id, server, entity)
-                    })
-                    .await
-            }
-        }
-    }
-
-    pub async fn call_handle_ai_goal_stop(
-        &self,
-        guest: &mut LegacyGuestScope<'_, PluginHostState>,
-        goal_id: u32,
-        server: Resource<pumpkin::plugin::server::Server>,
-        entity: Resource<pumpkin::plugin::world::Entity>,
-    ) -> wasmtime::Result<()> {
-        match self {
-            Self::Wasm(plugin) => {
-                guest
-                    .call(plugin.func_handle_ai_goal_stop(), (goal_id, server, entity))
-                    .await
-            }
-            Self::Native(plugin) => {
-                let plugin = Arc::clone(plugin);
-                guest
-                    .call_native_concurrent(move || {
-                        plugin.call_handle_ai_goal_stop(goal_id, server, entity)
-                    })
-                    .await
-            }
-        }
+        });
+        Err(wasmtime::Error::msg(
+            "Server handle does not match callback ABI",
+        ))
     }
 
     pub async fn call_handle_generate_phase(
@@ -624,7 +665,7 @@ impl Plugin {
             Self::Wasm(plugin) => {
                 guest
                     .call(
-                        plugin.func_handle_generate_phase(),
+                        plugin.common.func_handle_generate_phase(),
                         (generator_id, phase, buffer),
                     )
                     .await
@@ -763,7 +804,7 @@ mod resource_with {
     use std::sync::Arc;
     use tokio::sync::Mutex;
 
-    impl FromResource for plugin::server::Server {
+    impl FromResource for crate::server::Server {
         type Internal = Arc<Server>;
     }
     impl FromResource for plugin::context::Context {
@@ -876,14 +917,19 @@ pub async fn init_plugin(
     engine: &Engine,
     plugin_pre: PluginPre<PluginHostState>,
     legacy_sync_reentry: &LegacySyncReentry,
+    track: &str,
 ) -> Result<(Plugin, Store<PluginHostState>, PluginMetadata), PluginInitError> {
     let mut store = Store::new(engine, PluginHostState::new());
     store.limiter(|state| &mut state.limits);
-    let plugin = legacy_sync_reentry
-        .scope_bootstrap(plugin_pre.instantiate_async(&mut store))
+    let instance = legacy_sync_reentry
+        .scope_bootstrap(plugin_pre.instance_pre().instantiate_async(&mut store))
         .await
         .map_err(PluginInitError::InstantiationFailed)?;
 
+    let plugin =
+        bindings::Plugin::new(&mut store, &instance).map_err(PluginInitError::ApiMismatch)?;
+    let callbacks = runtime::Callbacks::load(&mut store, &instance, track)
+        .map_err(PluginInitError::ApiMismatch)?;
     store
         .run_concurrent(async |accessor| {
             legacy_sync_reentry
@@ -913,7 +959,14 @@ pub async fn init_plugin(
         permissions: metadata.permissions,
     };
 
-    Ok((Plugin::Wasm(Box::new(plugin)), store, metadata))
+    Ok((
+        Plugin::Wasm(Box::new(WasmExports {
+            common: plugin,
+            callbacks,
+        })),
+        store,
+        metadata,
+    ))
 }
 
 #[cfg(test)]

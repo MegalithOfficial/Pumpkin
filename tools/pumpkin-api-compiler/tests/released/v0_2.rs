@@ -9,6 +9,7 @@ use pumpkin_plugin_api::{
         world::HeightmapType,
     },
     register_plugin,
+    scheduler::schedule_delayed_task,
 };
 
 struct Probe;
@@ -217,6 +218,13 @@ impl Plugin for Probe {
                 world_id.high, world_id.low
             ),
         );
+        schedule_delayed_task(1, |server| async move {
+            let limit = server.get_max_players();
+            logging::log(
+                logging::Level::Info,
+                &format!("releasedprobe task limit={limit}"),
+            );
+        });
         Ok(())
     }
 }

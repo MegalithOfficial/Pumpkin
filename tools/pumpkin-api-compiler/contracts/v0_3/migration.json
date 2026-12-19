@@ -30,10 +30,23 @@
       },
       "pumpkin:plugin/server/type:server": {
         "to": "pumpkin:plugin/server-status",
+        "legacy_marker": "crate::server::Server",
         "suspend": true
       }
     },
+    "callback_context": {
+      "pumpkin:plugin/world:plugin/export/handle-event": "server",
+      "pumpkin:plugin/world:plugin/export/handle-command": "server",
+      "pumpkin:plugin/world:plugin/export/handle-command-suggestion": "server",
+      "pumpkin:plugin/world:plugin/export/handle-task": "server",
+      "pumpkin:plugin/world:plugin/export/handle-ai-goal-can-start": "server",
+      "pumpkin:plugin/world:plugin/export/handle-ai-goal-should-continue": "server",
+      "pumpkin:plugin/world:plugin/export/handle-ai-goal-start": "server",
+      "pumpkin:plugin/world:plugin/export/handle-ai-goal-tick": "server",
+      "pumpkin:plugin/world:plugin/export/handle-ai-goal-stop": "server"
+    },
     "adapters": {
+      "pumpkin:plugin/context/[method]context.get-server": "context_server",
       "pumpkin:plugin/gui/[constructor]gui": "create_gui",
       "pumpkin:plugin/world/[method]world-border.set-center": "set_border_center",
       "pumpkin:plugin/world/[method]world.get-border": "open_border",

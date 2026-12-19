@@ -171,7 +171,6 @@ pub use host::{
     context::Context,
     event::{Event, EventPriority, EventType},
     ipc::{IpcMessage, PluginId},
-    server::Server,
     text::{self, TextComponent},
     world::Entity,
 };
@@ -306,7 +305,7 @@ pub mod runtime {
         Arc, Context, IpcMessage, PLUGIN, Plugin, PluginId, PluginMetadata, Result, plugin,
     };
     use crate::{
-        Event, Server, ai, commands, events,
+        Event, ai, commands, events,
         host::{
             command::{
                 CommandError, CommandSender, CommandSuggestions, ConsumedArgs, SuggestionRequest,
@@ -339,30 +338,28 @@ pub mod runtime {
         plugin().on_unload(context).await
     }
 
-    pub async fn handle_event(event_id: u32, server: Server, event: &Event) {
-        events::dispatch(event_id, server, event).await;
+    pub async fn handle_event(event_id: u32, event: &Event) {
+        events::dispatch(event_id, event).await;
     }
 
     pub async fn handle_command(
         command_id: u32,
         sender: CommandSender,
-        server: Server,
         args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
-        commands::dispatch_command(command_id, sender, server, args).await
+        commands::dispatch_command(command_id, sender, args).await
     }
 
     pub async fn handle_command_suggestion(
         handler_id: u32,
         sender: CommandSender,
-        server: Server,
         request: SuggestionRequest,
     ) -> CommandSuggestions {
-        commands::dispatch_suggestion(handler_id, sender, server, request).await
+        commands::dispatch_suggestion(handler_id, sender, request).await
     }
 
-    pub async fn handle_task(handler_id: u32, server: Server) {
-        scheduler::dispatch(handler_id, server).await;
+    pub async fn handle_task(handler_id: u32) {
+        scheduler::dispatch(handler_id).await;
     }
 
     pub async fn handle_ipc_message(
@@ -372,28 +369,24 @@ pub mod runtime {
         plugin().handle_ipc_message(sender, message).await
     }
 
-    pub async fn handle_ai_goal_can_start(goal_id: u32, server: Server, entity: Entity) -> bool {
-        ai::can_start(goal_id, server, entity).await
+    pub async fn handle_ai_goal_can_start(goal_id: u32, entity: Entity) -> bool {
+        ai::can_start(goal_id, entity).await
     }
 
-    pub async fn handle_ai_goal_should_continue(
-        goal_id: u32,
-        server: Server,
-        entity: Entity,
-    ) -> bool {
-        ai::should_continue(goal_id, server, entity).await
+    pub async fn handle_ai_goal_should_continue(goal_id: u32, entity: Entity) -> bool {
+        ai::should_continue(goal_id, entity).await
     }
 
-    pub async fn handle_ai_goal_start(goal_id: u32, server: Server, entity: Entity) {
-        ai::start(goal_id, server, entity).await;
+    pub async fn handle_ai_goal_start(goal_id: u32, entity: Entity) {
+        ai::start(goal_id, entity).await;
     }
 
-    pub async fn handle_ai_goal_tick(goal_id: u32, server: Server, entity: Entity) {
-        ai::tick(goal_id, server, entity).await;
+    pub async fn handle_ai_goal_tick(goal_id: u32, entity: Entity) {
+        ai::tick(goal_id, entity).await;
     }
 
-    pub async fn handle_ai_goal_stop(goal_id: u32, server: Server, entity: Entity) {
-        ai::stop(goal_id, server, entity).await;
+    pub async fn handle_ai_goal_stop(goal_id: u32, entity: Entity) {
+        ai::stop(goal_id, entity).await;
     }
 
     pub async fn handle_generate_phase(
@@ -491,35 +484,28 @@ macro_rules! register_plugin {
                     $crate::runtime::on_unload(context).await
                 }
 
-                async fn handle_event(
-                    event_id: u32,
-                    server: $crate::host::server::Server,
-                    event: &$crate::host::event::Event,
-                ) {
-                    $crate::runtime::handle_event(event_id, server, event).await;
+                async fn handle_event(event_id: u32, event: &$crate::host::event::Event) {
+                    $crate::runtime::handle_event(event_id, event).await;
                 }
 
                 async fn handle_command(
                     command_id: u32,
                     sender: $crate::host::command::CommandSender,
-                    server: $crate::host::server::Server,
                     args: $crate::host::command::ConsumedArgs,
                 ) -> ::core::result::Result<i32, $crate::host::command::CommandError> {
-                    $crate::runtime::handle_command(command_id, sender, server, args).await
+                    $crate::runtime::handle_command(command_id, sender, args).await
                 }
 
                 async fn handle_command_suggestion(
                     handler_id: u32,
                     sender: $crate::host::command::CommandSender,
-                    server: $crate::host::server::Server,
                     request: $crate::host::command::SuggestionRequest,
                 ) -> $crate::host::command::CommandSuggestions {
-                    $crate::runtime::handle_command_suggestion(handler_id, sender, server, request)
-                        .await
+                    $crate::runtime::handle_command_suggestion(handler_id, sender, request).await
                 }
 
-                async fn handle_task(handler_id: u32, server: $crate::host::server::Server) {
-                    $crate::runtime::handle_task(handler_id, server).await;
+                async fn handle_task(handler_id: u32) {
+                    $crate::runtime::handle_task(handler_id).await;
                 }
 
                 async fn handle_ipc_message(
@@ -532,42 +518,28 @@ macro_rules! register_plugin {
 
                 async fn handle_ai_goal_can_start(
                     goal_id: u32,
-                    server: $crate::host::server::Server,
                     entity: $crate::host::world::Entity,
                 ) -> bool {
-                    $crate::runtime::handle_ai_goal_can_start(goal_id, server, entity).await
+                    $crate::runtime::handle_ai_goal_can_start(goal_id, entity).await
                 }
 
                 async fn handle_ai_goal_should_continue(
                     goal_id: u32,
-                    server: $crate::host::server::Server,
                     entity: $crate::host::world::Entity,
                 ) -> bool {
-                    $crate::runtime::handle_ai_goal_should_continue(goal_id, server, entity).await
+                    $crate::runtime::handle_ai_goal_should_continue(goal_id, entity).await
                 }
 
-                async fn handle_ai_goal_start(
-                    goal_id: u32,
-                    server: $crate::host::server::Server,
-                    entity: $crate::host::world::Entity,
-                ) {
-                    $crate::runtime::handle_ai_goal_start(goal_id, server, entity).await;
+                async fn handle_ai_goal_start(goal_id: u32, entity: $crate::host::world::Entity) {
+                    $crate::runtime::handle_ai_goal_start(goal_id, entity).await;
                 }
 
-                async fn handle_ai_goal_tick(
-                    goal_id: u32,
-                    server: $crate::host::server::Server,
-                    entity: $crate::host::world::Entity,
-                ) {
-                    $crate::runtime::handle_ai_goal_tick(goal_id, server, entity).await;
+                async fn handle_ai_goal_tick(goal_id: u32, entity: $crate::host::world::Entity) {
+                    $crate::runtime::handle_ai_goal_tick(goal_id, entity).await;
                 }
 
-                async fn handle_ai_goal_stop(
-                    goal_id: u32,
-                    server: $crate::host::server::Server,
-                    entity: $crate::host::world::Entity,
-                ) {
-                    $crate::runtime::handle_ai_goal_stop(goal_id, server, entity).await;
+                async fn handle_ai_goal_stop(goal_id: u32, entity: $crate::host::world::Entity) {
+                    $crate::runtime::handle_ai_goal_stop(goal_id, entity).await;
                 }
 
                 async fn handle_generate_phase(

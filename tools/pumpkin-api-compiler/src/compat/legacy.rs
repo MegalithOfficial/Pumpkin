@@ -57,32 +57,23 @@ pub(crate) fn emit(
             if let Some(path) = &receiver.getter {
                 let (provider, getter) = path.rsplit_once('/').ok_or("missing provider")?;
                 let provider_name = binding(old, provider)?;
-                let provider_module =
-                    format_ident!("{}", provider.rsplit('/').next().unwrap().to_snake_case());
                 let get = interface_fn(old, provider, getter)?;
                 let ty = get.kind.resource().ok_or("missing getter receiver")?;
-                let ty = format_ident!(
-                    "{}",
-                    old.types[ty]
-                        .name
-                        .as_ref()
-                        .ok_or("missing type")?
-                        .to_upper_camel_case()
-                );
+                let ty = types::wire(old, Type::Id(ty), &route.layout, definitions)?;
 
                 markers.extend(quote! {
                     struct #handle;
                     impl FromResource for #handle {type Internal=Arc<pumpkin_core::server::Server>;}
                 });
                 code.extend(quote! {
-                    let mut instance = manager::<#handle, crate::pumpkin::plugin::#provider_module::#ty>(
+                    let mut instance = manager::<#handle, #ty>(
                         linker, #provider_name, #getter, #source_name, #resource
                     )?;
                 });
             } else {
-                let module = format_ident!("{}", owner.rsplit('/').next().unwrap().to_snake_case());
-                let ty = format_ident!("{}", resource.to_upper_camel_case());
-                markers.extend(quote!(type #handle=crate::pumpkin::plugin::#module::#ty;));
+                let ty = interface(old, owner)?.types[resource];
+                let marker = types::wire(old, Type::Id(ty), &route.layout, definitions)?;
+                markers.extend(quote!(type #handle=#marker;));
                 code.extend(quote!(let mut instance=linker.instance(#source_name)?;));
             }
         }
@@ -407,7 +398,7 @@ fn typed_method(
         quote!(if let Err(error)=#check { #discard return Err(error); })
     };
     let ret = if let Some(ty) = f.result {
-        types::wire(resolve, ty, &current, defs)?
+        types::wire(resolve, ty, layout, defs)?
     } else {
         quote!(())
     };

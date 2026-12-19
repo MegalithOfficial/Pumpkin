@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use wasmtime::component::Resource;
 
 use pumpkin_util::text::{
     TextComponent,
@@ -37,6 +38,24 @@ fn map_command_result(
     })
 }
 
+fn command_handles(
+    state: &mut PluginHostState,
+    sender: pumpkin_core::command::CommandSender,
+    server: Option<Arc<Server>>,
+) -> wasmtime::Result<(
+    Resource<crate::pumpkin::plugin::command::CommandSender>,
+    Option<Resource<crate::server::Server>>,
+)> {
+    let sender = state.add(sender)?;
+    match server.map(|server| state.add(server)).transpose() {
+        Ok(server) => Ok((sender, server)),
+        Err(error) => {
+            state.discard(sender);
+            Err(error)
+        }
+    }
+}
+
 impl pumpkin_plugin_host::command::CommandCallbacks for WasmPlugin {
     fn execute(
         self: Arc<Self>,
@@ -55,33 +74,28 @@ impl pumpkin_plugin_host::command::CommandCallbacks for WasmPlugin {
                 self.store
                     .call_guest(move |mut guest| {
                         Box::pin(async move {
+                            let instance = plugin.instance::<crate::Plugin>();
                             let (sender_resource, server_resource, args_resource) =
                                 guest.with(|mut store| {
-                                    let sender_resource = store.data_mut().add(sender)?;
-                                    let server_resource = match store.data_mut().add(server) {
-                                        Ok(resource) => resource,
+                                    let state = store.data_mut();
+                                    let (sender, server) = command_handles(
+                                        state,
+                                        sender,
+                                        instance.needs_server_handle().then_some(server),
+                                    )?;
+                                    match state.add(consumed_args) {
+                                        Ok(args) => Ok((sender, server, args)),
                                         Err(error) => {
-                                            store.data_mut().discard(sender_resource);
-                                            return Err(error);
+                                            state.discard(sender);
+                                            if let Some(server) = server {
+                                                state.discard(server);
+                                            }
+                                            Err(error)
                                         }
-                                    };
-                                    let args_resource = match store.data_mut().add(consumed_args) {
-                                        Ok(resource) => resource,
-                                        Err(error) => {
-                                            store.data_mut().discard(sender_resource);
-                                            store.data_mut().discard(server_resource);
-                                            return Err(error);
-                                        }
-                                    };
-                                    Ok::<_, wasmtime::Error>((
-                                        sender_resource,
-                                        server_resource,
-                                        args_resource,
-                                    ))
+                                    }
                                 })?;
 
-                            let result = plugin
-                                .instance::<crate::Plugin>()
+                            let result = instance
                                 .call_handle_command(
                                     &mut guest,
                                     handler_id,
@@ -136,19 +150,15 @@ impl pumpkin_plugin_host::command::CommandCallbacks for WasmPlugin {
                     .store
                     .call_guest(move |mut guest| {
                         Box::pin(async move {
+                            let instance = plugin.instance::<crate::Plugin>();
                             let (sender_resource, server_resource) = guest.with(|mut store| {
-                                let sender_resource = store.data_mut().add(sender)?;
-                                let server_resource = match store.data_mut().add(server) {
-                                    Ok(resource) => resource,
-                                    Err(error) => {
-                                        store.data_mut().discard(sender_resource);
-                                        return Err(error);
-                                    }
-                                };
-                                Ok::<_, wasmtime::Error>((sender_resource, server_resource))
+                                command_handles(
+                                    store.data_mut(),
+                                    sender,
+                                    instance.needs_server_handle().then_some(server),
+                                )
                             })?;
-                            let response = plugin
-                                .instance::<crate::Plugin>()
+                            let response = instance
                                 .call_handle_command_suggestion(
                                     &mut guest,
                                     handler_id,

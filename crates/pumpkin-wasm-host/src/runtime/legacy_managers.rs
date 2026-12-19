@@ -88,9 +88,10 @@ async fn run_service<T: Send + 'static>(
 mod tests {
     use super::*;
     use crate::pumpkin::plugin::{
-        operators, permission::PermissionLevel, server::Server, uuid::Uuid, world::World, worlds,
+        operators, permission::PermissionLevel, uuid::Uuid, world::World, worlds,
     };
     use crate::runtime::{new_engine, setup_linker};
+    use crate::server::Server;
     use wasmtime::{Store, component::Component};
 
     include!("../../tests/fixtures/server.rs");

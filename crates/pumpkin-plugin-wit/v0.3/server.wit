@@ -18,7 +18,4 @@ interface server {
         nether,
         end,
     }
-
-    /// Represents the global server instance.
-    resource server {}
 }

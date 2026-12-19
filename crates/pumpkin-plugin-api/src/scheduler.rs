@@ -17,13 +17,12 @@ use std::{
 };
 
 use crate::{
-    Server,
     host::scheduler,
     registry::{LocalBoxFuture, Registry},
 };
 
-type DelayedHandler = Box<dyn FnOnce(Server) -> LocalBoxFuture<'static, ()> + Send>;
-type RepeatingHandler = Box<dyn Fn(Server) -> LocalBoxFuture<'static, ()> + Send + Sync>;
+type DelayedHandler = Box<dyn FnOnce() -> LocalBoxFuture<'static, ()> + Send>;
+type RepeatingHandler = Box<dyn Fn() -> LocalBoxFuture<'static, ()> + Send + Sync>;
 
 enum TaskHandler {
     Delayed(Mutex<Option<DelayedHandler>>),
@@ -64,7 +63,7 @@ impl TaskIds {
 
 static TASK_IDS: Mutex<TaskIds> = Mutex::new(TaskIds::new());
 
-pub(crate) async fn dispatch(handler_id: u32, server: Server) {
+pub(crate) async fn dispatch(handler_id: u32) {
     let Some(handler) = TASK_HANDLERS.get(handler_id) else {
         return;
     };
@@ -80,9 +79,9 @@ pub(crate) async fn dispatch(handler_id: u32, server: Server) {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .take();
-            callback.map(|callback| callback(server))
+            callback.map(|callback| callback())
         }
-        TaskHandler::Repeating(callback) => Some(callback(server)),
+        TaskHandler::Repeating(callback) => Some(callback()),
     };
     if let Some(future) = future {
         future.await;
@@ -100,7 +99,7 @@ pub(crate) async fn dispatch(handler_id: u32, server: Server) {
 /// # Examples
 ///
 /// ```rust,ignore
-/// scheduler::schedule_delayed_task(20, |_server| async move {
+/// scheduler::schedule_delayed_task(20, || async move {
 ///     pumpkin_plugin_api::messages::broadcast(
 ///         &TextComponent::text("one second later"),
 ///         &TextComponent::text("Server"),
@@ -110,10 +109,10 @@ pub(crate) async fn dispatch(handler_id: u32, server: Server) {
 /// ```
 pub fn schedule_delayed_task<F, Fut>(delay_ticks: u64, handler: F) -> u32
 where
-    F: FnOnce(Server) -> Fut + Send + 'static,
+    F: FnOnce() -> Fut + Send + 'static,
     Fut: Future<Output = ()> + 'static,
 {
-    let handler: DelayedHandler = Box::new(move |server| Box::pin(handler(server)));
+    let handler: DelayedHandler = Box::new(move || Box::pin(handler()));
     let id = TASK_HANDLERS.register(Arc::new(TaskHandler::Delayed(Mutex::new(Some(handler)))));
     let task_id = scheduler::after(id, delay_ticks);
     TASK_IDS
@@ -133,7 +132,7 @@ where
 /// # Examples
 ///
 /// ```rust,ignore
-/// let task = scheduler::schedule_repeating_task(20, 20 * 60, |_server| async move {
+/// let task = scheduler::schedule_repeating_task(20, 20 * 60, || async move {
 ///     pumpkin_plugin_api::messages::broadcast(
 ///         &TextComponent::text("another minute"),
 ///         &TextComponent::text("Server"),
@@ -143,10 +142,10 @@ where
 /// ```
 pub fn schedule_repeating_task<F, Fut>(delay_ticks: u64, period_ticks: u64, handler: F) -> u32
 where
-    F: Fn(Server) -> Fut + Send + Sync + 'static,
+    F: Fn() -> Fut + Send + Sync + 'static,
     Fut: Future<Output = ()> + 'static,
 {
-    let handler: RepeatingHandler = Box::new(move |server| Box::pin(handler(server)));
+    let handler: RepeatingHandler = Box::new(move || Box::pin(handler()));
     let id = TASK_HANDLERS.register(Arc::new(TaskHandler::Repeating(handler)));
     let task_id = scheduler::every(id, delay_ticks, period_ticks);
     TASK_IDS

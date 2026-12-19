@@ -8,7 +8,6 @@ package pumpkin:plugin@0.3.0;
 world plugin {
     use context.{context};
     use event.{event};
-    use server.{server as server-instance};
     use command.{command-sender, consumed-args, command-error, command-suggestions, suggestion-request};
     use %world.{entity, chunk-buffer, generation-phase};
     use ipc.{plugin-id, ipc-message};
@@ -132,30 +131,30 @@ world plugin {
     ///
     /// Attempts to `get-*` or `set-*` the a different type than the handler was
     /// registered with will return an error result.
-    export handle-event: async func(event-id: u32, server: server-instance, event: borrow<event>);
+    export handle-event: async func(event-id: u32, event: borrow<event>);
 
     /// Dispatches a command execution to the plugin.
-    export handle-command: async func(command-id: u32, sender: command-sender, server: server-instance, args: consumed-args) -> result<s32, command-error>;
+    export handle-command: async func(command-id: u32, sender: command-sender, args: consumed-args) -> result<s32, command-error>;
 
     /// Dispatches a command suggestion request to the plugin.
-    export handle-command-suggestion: async func(handler-id: u32, sender: command-sender, server: server-instance, request: suggestion-request) -> command-suggestions;
+    export handle-command-suggestion: async func(handler-id: u32, sender: command-sender, request: suggestion-request) -> command-suggestions;
 
     /// Dispatches a scheduled task execution to the plugin.
-    export handle-task: async func(handler-id: u32, server: server-instance);
+    export handle-task: async func(handler-id: u32);
 
     /// Processes an incoming message from another plugin if possible, and returns (a possibly empty) response.
     export handle-ipc-message: async func(sender: plugin-id, message: ipc-message) -> result<ipc-message, string>;
 
     /// Checks whether an AI goal can start.
-    export handle-ai-goal-can-start: async func(goal-id: u32, server: server-instance, entity: entity) -> bool;
+    export handle-ai-goal-can-start: async func(goal-id: u32, entity: entity) -> bool;
     /// Checks whether an active AI goal should continue.
-    export handle-ai-goal-should-continue: async func(goal-id: u32, server: server-instance, entity: entity) -> bool;
+    export handle-ai-goal-should-continue: async func(goal-id: u32, entity: entity) -> bool;
     /// Starts an AI goal.
-    export handle-ai-goal-start: async func(goal-id: u32, server: server-instance, entity: entity);
+    export handle-ai-goal-start: async func(goal-id: u32, entity: entity);
     /// Runs one tick of an active AI goal.
-    export handle-ai-goal-tick: async func(goal-id: u32, server: server-instance, entity: entity);
+    export handle-ai-goal-tick: async func(goal-id: u32, entity: entity);
     /// Stops an AI goal.
-    export handle-ai-goal-stop: async func(goal-id: u32, server: server-instance, entity: entity);
+    export handle-ai-goal-stop: async func(goal-id: u32, entity: entity);
 
     /// Dispatches a chunk generation phase to the plugin.
     export handle-generate-phase: async func(generator-id: u32, phase: generation-phase, chunk: chunk-buffer);
