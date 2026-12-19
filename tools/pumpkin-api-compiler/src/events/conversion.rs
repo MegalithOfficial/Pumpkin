@@ -9,6 +9,7 @@ fn needs_clone(ty: &Wit) -> bool {
     match ty {
         Wit::String | Wit::List(_) => true,
         Wit::Option(inner) => needs_clone(inner),
+        Wit::Tuple(items) => items.types().iter().any(needs_clone),
         _ => false,
     }
 }
@@ -16,6 +17,7 @@ fn needs_clone(ty: &Wit) -> bool {
 fn direct(conversion: &Conversion) -> bool {
     match conversion {
         Conversion::Direct => true,
+        Conversion::Tuple(items) => !items.is_empty() && items.iter().all(direct),
         Conversion::Option(inner) | Conversion::List(inner) => direct(inner),
         _ => false,
     }
@@ -303,7 +305,7 @@ pub(super) fn generate(event: &ResolvedEvent<'_>) -> Result<String, String> {
     let mut encode = Vec::new();
     let mut decode = Vec::new();
     let mut assignments = Vec::new();
-    let mut consumes = false;
+    let mut updates = Vec::new();
     let mut reconstruct = true;
     let mut allocations = Vec::new();
     let mut handles = Vec::new();
@@ -412,7 +414,7 @@ pub(super) fn generate(event: &ResolvedEvent<'_>) -> Result<String, String> {
             if field.writable {
                 retarget = Some(quote! {
                     if #input != #value.get_entity().entity_id
-                        && let Some(target) = player.world().get_entity_by_id(#input)
+                        && let Some(target) = self.player.world().get_entity_by_id(#input)
                     {
                         #value = target;
                     }
@@ -445,7 +447,6 @@ pub(super) fn generate(event: &ResolvedEvent<'_>) -> Result<String, String> {
                 if field.conversion == Conversion::SharedItemStack && field.writable {
                     take = Some(quote!(enchantment::take_item(state, data.#wire)));
                 }
-                consumes |= field.writable;
                 let handle = format_ident!("handle_{}", wire);
                 // Failed allocations must release all earlier fields of this record.
                 let add = if event.case == "entity-dye" && *source == "player" {
@@ -465,6 +466,16 @@ pub(super) fn generate(event: &ResolvedEvent<'_>) -> Result<String, String> {
                     }
                 };
                 allocations.push(quote!(let #handle = #add;));
+                if field.writable {
+                    let expr = take.as_ref().ok_or_else(|| {
+                        format!("{}: no reverse mapping for {}", event.record, field.name)
+                    })?;
+                    updates.push(quote!(let #handle = #expr;));
+                } else if live_target {
+                    updates.push(quote!(take_event_resource(state, data.#wire)?;));
+                } else {
+                    updates.push(quote!(data.#wire.cleanup_event(state);));
+                }
                 // Delay error propagation until all incoming handles have been consumed.
                 let incoming = if let Some(take) = take {
                     if live_target {
@@ -524,35 +535,24 @@ pub(super) fn generate(event: &ResolvedEvent<'_>) -> Result<String, String> {
                 Ok(Self { #(#decode),* })
             }
         }
-    } else if consumes || matches!(event.core.writeback, Writeback::Replace) {
+    } else if matches!(event.core.writeback, Writeback::Replace) {
         return Err(format!("{} cannot reconstruct the event", event.record));
     } else {
         quote!()
     };
     let apply = if matches!(event.core.writeback, Writeback::Only(_)) {
-        // Consume owned values exactly once. Read-only handles can be discarded
-        // together when no writable field needs a value from the resource table.
-        let prepare = if let Some(update) = retarget {
-            quote! {
-                let player = take_event_resource(state, data.player)?;
-                #update
-            }
-        } else if consumes {
-            quote!(let returned = Self::from_wasm_event(data, state)?;)
+        // Evaluate every fallible conversion before changing any field.
+        let (names, values): (Vec<_>, Vec<_>) = assignments.into_iter().unzip();
+        let state = if updates.is_empty() {
+            quote!(_state)
         } else {
-            quote!(data.cleanup_event(state);)
+            quote!(state)
         };
-        let writes = assignments.iter().map(|(name, incoming)| {
-            if consumes {
-                quote!(self.#name = returned.#name;)
-            } else {
-                quote!(self.#name = #incoming;)
-            }
-        });
         quote! {
-            fn apply_wasm_event(&mut self, data: Self::Wit, state: &mut PluginHostState) -> wasmtime::Result<()> {
-                #prepare
-                #(#writes)*
+            fn apply_wasm_event(&mut self, data: Self::Wit, #state: &mut PluginHostState) -> wasmtime::Result<()> {
+                #(#updates)*
+                (#(self.#names,)*) = (#(#values,)*);
+                #retarget
                 Ok(())
             }
         }

@@ -160,6 +160,25 @@ async fn interaction_retargets_only_live_entities() -> wasmtime::Result<()> {
     );
     let mut state = PluginHostState::new();
     let mut data = event.to_wasm_event(&mut state)?;
+    let nether = server.get_world_from_dimension(&Dimension::THE_NETHER);
+    let other = server
+        .spawn_simulated_player(
+            &nether,
+            "Other",
+            Vector3::new(0., 64., 0.),
+            GameMode::Survival,
+        )
+        .await
+        .map_err(wasmtime::Error::msg)?;
+    state.take(data.player)?;
+    data.player = state.add(other.player().clone())?;
+    data.entity_id = other.entity_id();
+    event.apply_wasm_event(data, &mut state)?;
+    assert!(state.resource_table.is_empty());
+    assert_eq!(event.target.get_entity().entity_id, player.entity_id());
+    other.disconnect().await.map_err(wasmtime::Error::msg)?;
+
+    let mut data = event.to_wasm_event(&mut state)?;
     data.entity_id = target.entity_id();
     event.apply_wasm_event(data, &mut state)?;
     assert_eq!(event.target.get_entity().entity_id, target.entity_id());

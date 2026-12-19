@@ -57,7 +57,8 @@ impl events::Contract {
             crate::versions::ensure_development()?;
         }
         let events = events::collect()?;
-        interfaces.insert("event.wit".into(), self.render(&events)?);
+        let (resolved, wit) = self.compile(&events)?;
+        interfaces.insert("event.wit".into(), wit);
         let modules = api::collect(Path::new(api::SOURCE))?;
         let mut files = self.inputs(&modules)?;
         for module in modules.iter().filter(|m| m.external_wit) {
@@ -83,6 +84,9 @@ impl events::Contract {
             files.insert(name, contents);
         }
         let package = resolve_package(&files)?;
+        for target in [BindingTarget::Host, BindingTarget::Sdk] {
+            events::bindings::generate(target, &resolved, &package)?;
+        }
         host_glue(&modules, &package)?;
         crate::sdk::inherent_methods(&package, &modules)?;
         let mut changes = Vec::new();

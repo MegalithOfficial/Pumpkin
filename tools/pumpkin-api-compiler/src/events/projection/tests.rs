@@ -311,3 +311,39 @@ fn live_entity_adapter_rejects_new_write_permissions() {
     let err = events::conversion::generate(&resolved).unwrap_err();
     assert!(err.contains("live entity adapter"), "{err}");
 }
+
+#[test]
+fn selective_text_does_not_require_entity_reconstruction() {
+    let mut events = events::collect().unwrap();
+    let entity = events
+        .remove("PlayerInteractEntityEvent")
+        .unwrap()
+        .fields
+        .remove(1)
+        .ty;
+    let event = events.get_mut("PlayerJoinEvent").unwrap();
+    event.fields[0].ty = entity;
+    event.writeback = Writeback::Only(vec!["join_message".into()]);
+    let resolved = resolve_event("PlayerJoinEvent", event).unwrap();
+    events::conversion::generate(&resolved).unwrap();
+}
+
+#[test]
+fn direct_tuples_work_inside_containers() {
+    let mut events = events::collect().unwrap();
+    let event = events.get_mut("PlayerTransferEvent").unwrap();
+    for ty in [
+        Type::Tuple(vec![Type::named("i32"), Type::named("bool")]),
+        Type::Named {
+            path: "Vec".into(),
+            args: vec![Type::Named {
+                path: "Option".into(),
+                args: vec![Type::Tuple(vec![Type::named("String"), Type::named("u32")])],
+            }],
+        },
+    ] {
+        event.fields[0].ty = ty;
+        let resolved = resolve_event("PlayerTransferEvent", event).unwrap();
+        events::conversion::generate(&resolved).unwrap();
+    }
+}
