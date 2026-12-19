@@ -364,6 +364,16 @@ pub(super) fn delete_by_id(state: &PluginHostState, id: i32) -> wasmtime::Result
     Ok(())
 }
 
+// The old setter did not expose whether the rule change was accepted.
+pub(super) fn set_game_rule(
+    state: &mut PluginHostState,
+    world: Resource<World>,
+    rule: crate::pumpkin::plugin::game_rules::GameRule,
+    value: crate::pumpkin::plugin::game_rules::GameRuleValue,
+) -> wasmtime::Result<()> {
+    worlds::Host::set_rule(state, world, rule, value).map(|_| ())
+}
+
 // Invalid NBT trapped before the released setter had an error result.
 pub(super) fn set_world_data(
     state: &mut PluginHostState,

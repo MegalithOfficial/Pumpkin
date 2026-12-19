@@ -94,7 +94,8 @@
       "pumpkin:plugin/world/[method]world.get-block-id": "world_block_id",
       "pumpkin:plugin/world/[method]world.get-block": "world_block",
       "pumpkin:plugin/world/[method]world.get-biome": "world_biome",
-      "pumpkin:plugin/world/[method]world.set-biome": "set_world_biome"
+      "pumpkin:plugin/world/[method]world.set-biome": "set_world_biome",
+      "pumpkin:plugin/world/[method]world.set-game-rule": "set_game_rule"
     },
     "renames": {
       "pumpkin:plugin/world/[method]chunk-buffer.get-x": "pumpkin:plugin/world/[method]chunk-buffer.x",
@@ -208,7 +209,12 @@
       "pumpkin:plugin/world/[method]world.get-sky-light": "pumpkin:plugin/terrain/sky-light",
       "pumpkin:plugin/world/[method]world.get-custom-data": "pumpkin:plugin/worlds/custom-data",
       "pumpkin:plugin/world/[method]world.has-custom-data": "pumpkin:plugin/worlds/has-custom-data",
-      "pumpkin:plugin/world/[method]world.remove-custom-data": "pumpkin:plugin/worlds/remove-custom-data"
+      "pumpkin:plugin/world/[method]world.remove-custom-data": "pumpkin:plugin/worlds/remove-custom-data",
+      "pumpkin:plugin/world/[method]world.get-spawn-location": "pumpkin:plugin/worlds/spawn-location",
+      "pumpkin:plugin/world/[method]world.set-spawn-location": "pumpkin:plugin/worlds/set-spawn-location",
+      "pumpkin:plugin/world/[method]world.get-difficulty": "pumpkin:plugin/worlds/difficulty",
+      "pumpkin:plugin/world/[method]world.set-difficulty": "pumpkin:plugin/worlds/set-difficulty",
+      "pumpkin:plugin/world/[method]world.get-game-rule": "pumpkin:plugin/worlds/rule"
     }
   }
 }

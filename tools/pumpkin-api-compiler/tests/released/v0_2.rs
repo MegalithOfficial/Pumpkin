@@ -1,5 +1,5 @@
 use pumpkin_plugin_api::{
-    Context, Plugin, PluginMetadata, Result,
+    Context, GameRule, Plugin, PluginMetadata, Result,
     host::{
         common::{BlockPos, NbtTag, NbtTree},
         logging,
@@ -52,6 +52,15 @@ impl Plugin for Probe {
             return Err("legacy NBT did not round-trip".into());
         }
         world.remove_custom_data(ns, key);
+        let rule = GameRule::BlockDrops;
+        let drops = world
+            .get_game_rule_bool(rule)
+            .ok_or("missing block drops rule")?;
+        world.set_game_rule_bool(rule, !drops);
+        if world.get_game_rule_bool(rule) != Some(!drops) {
+            return Err("legacy rule setter failed".into());
+        }
+        world.set_game_rule_bool(rule, drops);
         let time = world.get_time_of_day();
         world.set_time_of_day(u64::MAX);
         let restored_bits = world.get_time_of_day();

@@ -11,7 +11,6 @@ interface %world {
     use attributes.{attribute, modifier-operation, attribute-modifier};
     use item-stack.{item-stack};
     use damage-types.{damage-type};
-    use game-rules.{game-rule, game-rule-value};
     use status-effect.{status-effect-instance, status-effect-type};
 
     use uuid.{uuid};
@@ -793,12 +792,6 @@ interface %world {
         /// Returns true if the block was recognized and set.
         set-block-by-name: async func(pos: block-pos, name: string, update-flags: block-flags) -> bool;
 
-        /// Returns the configured shared spawn location for this world.
-        get-spawn-location: func() -> world-spawn-location;
-
-        /// Sets the shared spawn location for this world.
-        set-spawn-location: func(location: world-spawn-location);
-
         /// Broadcasts a system message to all players in this world.
         broadcast-system-message: func(message: text-component, overlay: bool);
 
@@ -898,17 +891,6 @@ interface %world {
         /// Removes an overlay this plugin added with `add-worldgen-worker`.
         @since(version = 0.3.0)
         remove-worldgen-worker: async func(id: u32) -> result<_, string>;
-
-        /// Gets the value of a game rule in this world.
-        get-game-rule: func(rule: game-rule) -> game-rule-value;
-        /// Sets the value of a game rule in this world.
-        set-game-rule: func(rule: game-rule, value: game-rule-value);
-
-        /// Returns this world's difficulty level.
-        get-difficulty: func() -> world-difficulty;
-
-        /// Sets this world's difficulty level.
-        set-difficulty: func(difficulty: world-difficulty);
 
         /// Removes the block entity at the specified position, if any.
         remove-block-entity: func(pos: block-pos);

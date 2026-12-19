@@ -1,10 +1,12 @@
 use pumpkin_plugin_api::{
-    Context, PersistentDataHolder, Plugin, PluginMetadata, Result, WorldBorder,
+    Context, GameRule, PersistentDataHolder, Plugin, PluginMetadata, Result, WorldBorder,
     host::{
         biomes::Biome,
         chunks,
         common::{BlockPos, NbtTag, NbtTree},
-        datapack, logging, server_status, terrain, weather, worlds,
+        datapack, logging, server_status, terrain, weather,
+        world::WorldDifficulty,
+        worlds,
     },
     register_plugin,
 };
@@ -31,6 +33,36 @@ impl Plugin for Probe {
         let enabled = datapack::is_enabled("vanilla");
         let worlds = worlds::loaded();
         let world = &worlds[0];
+        let rule = GameRule::BlockDrops;
+        let drops = world
+            .get_game_rule_bool(rule)
+            .ok_or("missing block drops rule")?;
+        if world.set_game_rule_int(rule, 1)
+            || !world.set_game_rule_bool(rule, !drops)
+            || world.get_game_rule_bool(rule) != Some(!drops)
+            || !world.set_game_rule_bool(rule, drops)
+        {
+            return Err("incorrect game rule validation".into());
+        }
+        let spawn = worlds::spawn_location(world);
+        let mut changed = spawn;
+        changed.yaw = 71.0;
+        changed.pitch = -25.0;
+        worlds::set_spawn_location(world, changed);
+        let actual = worlds::spawn_location(world);
+        worlds::set_spawn_location(world, spawn);
+        let difficulty = worlds::difficulty(world);
+        let target = if difficulty == WorldDifficulty::Hard {
+            WorldDifficulty::Easy
+        } else {
+            WorldDifficulty::Hard
+        };
+        worlds::set_difficulty(world, target);
+        let observed = worlds::difficulty(world);
+        worlds::set_difficulty(world, difficulty);
+        if observed != target || actual.yaw != changed.yaw || actual.pitch != changed.pitch {
+            return Err("world settings did not round-trip".into());
+        }
         let time = worlds::time_of_day(world);
         worlds::set_time_of_day(world, -1);
         let signed = worlds::time_of_day(world);

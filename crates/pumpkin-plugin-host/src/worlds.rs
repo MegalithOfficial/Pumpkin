@@ -166,3 +166,62 @@ pub fn remove_custom_data(world: &World, namespace: &str, key: &str) {
 pub fn has_custom_data(world: &World, namespace: &str, key: &str) -> bool {
     world.has_custom_data(namespace, key)
 }
+
+#[api(import = "game-rules", name = "game-rule")]
+pub type Rule = &'static pumpkin_data::game_rules::GameRule;
+#[api(import = "game-rules", name = "game-rule-value")]
+pub type RuleValue = pumpkin_data::game_rules::GameRuleValue<i64, bool>;
+#[api(import = "world", name = "world-difficulty")]
+pub type Difficulty = pumpkin_util::Difficulty;
+#[api(import = "world", name = "world-spawn-location")]
+pub type SpawnLocation = (crate::world::BlockPos, f32, f32);
+
+/// Returns the shared spawn position, yaw and pitch.
+#[api]
+#[must_use]
+pub fn spawn_location(world: &World) -> SpawnLocation {
+    world.get_spawn_location()
+}
+
+/// Updates the shared spawn in this dimension without moving players.
+#[api]
+pub fn set_spawn_location(world: &World, location: SpawnLocation) {
+    let (pos, yaw, pitch) = location;
+    world.level_info.rcu(|current| {
+        let mut info = (**current).clone();
+        info.spawn_dimension = world.dimension.minecraft_name.to_string();
+        info.spawn_x = pos.0.x;
+        info.spawn_y = pos.0.y;
+        info.spawn_z = pos.0.z;
+        info.spawn_yaw = yaw;
+        info.spawn_pitch = pitch;
+        info
+    });
+}
+
+/// Returns the configured difficulty of this world.
+#[api]
+#[must_use]
+pub fn difficulty(world: &World) -> Difficulty {
+    world.level_info.load().difficulty
+}
+
+/// Changes the difficulty for this world.
+#[api]
+pub fn set_difficulty(world: &World, difficulty: Difficulty) {
+    world.set_difficulty(difficulty);
+}
+
+/// Reads the current boolean or integer value of a game rule.
+#[api]
+#[must_use]
+pub fn rule(world: &World, rule: Rule) -> RuleValue {
+    world.get_game_rule(rule)
+}
+
+/// Returns false if the rule is disabled, the type is wrong or the value is out of range.
+#[api]
+#[must_use]
+pub fn set_rule(world: &World, rule: Rule, value: RuleValue) -> bool {
+    world.set_game_rule(rule, value)
+}

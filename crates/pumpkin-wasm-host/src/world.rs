@@ -21,7 +21,7 @@ use crate::pumpkin::plugin::world::{
     BlockStateInfo as WitBlockStateInfo, BoundingBox as WitBoundingBox, Flammable as WitFlammable,
     NoteblockInstrument as WitNoteblockInstrument, PistonBehavior as WitPistonBehavior,
     RayTraceBlockResult as WitRayTraceBlockResult, RayTraceEntityResult as WitRayTraceEntityResult,
-    WorldSpawnLocation as WitWorldSpawnLocation,
+    WorldDifficulty, WorldSpawnLocation as WitWorldSpawnLocation,
 };
 use crate::pumpkin::{self, plugin::world::World};
 use crate::state::PluginHostState;
@@ -30,24 +30,68 @@ use pumpkin_core::world::explosion::ExplosionInteraction;
 use pumpkin_data::game_rules::{GameRule, GameRuleValue};
 use pumpkin_plugin_host::world::{BiomeId, ChunkBuffer, ChunkPhase};
 
-pub(crate) fn from_wit_game_rule(rule: WitGameRule) -> GameRule {
-    // SAFETY: WIT GameRule and pumpkin_data::game_rules::GameRule have identical variant order
-    unsafe { std::mem::transmute::<u8, GameRule>(rule as u8) }
-}
-
-pub(crate) fn to_wit_game_rule_value(value: &GameRuleValue<i64, bool>) -> WitGameRuleValue {
-    match *value {
-        GameRuleValue::Int(v) => {
-            WitGameRuleValue::Int(v.clamp(i32::MIN as i64, i32::MAX as i64) as i32)
-        }
-        GameRuleValue::Bool(v) => WitGameRuleValue::Bool(v),
+impl From<WitGameRule> for &'static GameRule {
+    fn from(rule: WitGameRule) -> Self {
+        // Both lists are emitted in registry order by pumpkin-codegen.
+        &GameRule::all()[rule as usize]
     }
 }
 
-pub(crate) const fn from_wit_game_rule_value(value: WitGameRuleValue) -> GameRuleValue<i64, bool> {
-    match value {
-        WitGameRuleValue::Int(v) => GameRuleValue::Int(v as i64),
-        WitGameRuleValue::Bool(v) => GameRuleValue::Bool(v),
+impl From<GameRuleValue<i64, bool>> for WitGameRuleValue {
+    fn from(value: GameRuleValue<i64, bool>) -> Self {
+        match value {
+            GameRuleValue::Int(v) => {
+                Self::Int(v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32)
+            }
+            GameRuleValue::Bool(v) => Self::Bool(v),
+        }
+    }
+}
+
+impl From<WitGameRuleValue> for GameRuleValue<i64, bool> {
+    fn from(value: WitGameRuleValue) -> Self {
+        match value {
+            WitGameRuleValue::Int(v) => Self::Int(i64::from(v)),
+            WitGameRuleValue::Bool(v) => Self::Bool(v),
+        }
+    }
+}
+
+impl From<WitWorldSpawnLocation> for pumpkin_plugin_host::worlds::SpawnLocation {
+    fn from(location: WitWorldSpawnLocation) -> Self {
+        (location.pos.into(), location.yaw, location.pitch)
+    }
+}
+
+impl From<pumpkin_plugin_host::worlds::SpawnLocation> for WitWorldSpawnLocation {
+    fn from((pos, yaw, pitch): pumpkin_plugin_host::worlds::SpawnLocation) -> Self {
+        Self {
+            pos: pos.into(),
+            yaw,
+            pitch,
+        }
+    }
+}
+
+impl From<WorldDifficulty> for pumpkin_util::Difficulty {
+    fn from(value: WorldDifficulty) -> Self {
+        match value {
+            WorldDifficulty::Peaceful => Self::Peaceful,
+            WorldDifficulty::Easy => Self::Easy,
+            WorldDifficulty::Normal => Self::Normal,
+            WorldDifficulty::Hard => Self::Hard,
+        }
+    }
+}
+
+impl From<pumpkin_util::Difficulty> for WorldDifficulty {
+    fn from(value: pumpkin_util::Difficulty) -> Self {
+        match value {
+            pumpkin_util::Difficulty::Peaceful => Self::Peaceful,
+            pumpkin_util::Difficulty::Easy => Self::Easy,
+            pumpkin_util::Difficulty::Normal => Self::Normal,
+            pumpkin_util::Difficulty::Hard => Self::Hard,
+        }
     }
 }
 
@@ -280,40 +324,6 @@ impl pumpkin::plugin::particles::Host for PluginHostState {}
 impl pumpkin::plugin::sounds::Host for PluginHostState {}
 
 impl pumpkin::plugin::world::HostWorld for PluginHostState {
-    fn get_spawn_location(
-        &mut self,
-        world: Resource<World>,
-    ) -> wasmtime::Result<WitWorldSpawnLocation> {
-        let (pos, yaw, pitch) = self.get(&world)?.get_spawn_location();
-        Ok(WitWorldSpawnLocation {
-            pos: WitBlockPos {
-                x: pos.0.x,
-                y: pos.0.y,
-                z: pos.0.z,
-            },
-            yaw,
-            pitch,
-        })
-    }
-
-    fn set_spawn_location(
-        &mut self,
-        world: Resource<World>,
-        location: WitWorldSpawnLocation,
-    ) -> wasmtime::Result<()> {
-        let world_ref = self.get(&world)?;
-        let current_info = world_ref.level_info.load();
-        let mut new_info = (**current_info).clone();
-        new_info.spawn_dimension = world_ref.dimension.minecraft_name.to_string();
-        new_info.spawn_x = location.pos.x;
-        new_info.spawn_y = location.pos.y;
-        new_info.spawn_z = location.pos.z;
-        new_info.spawn_yaw = location.yaw;
-        new_info.spawn_pitch = location.pitch;
-        world_ref.level_info.store(Arc::new(new_info));
-        Ok(())
-    }
-
     fn broadcast_system_message(
         &mut self,
         world: Resource<World>,
@@ -800,59 +810,6 @@ impl pumpkin::plugin::world::HostWorld for PluginHostState {
         world_ref.level.set_world_gen(Arc::new(
             pumpkin_world::generation::generator::WorldGenerator::Custom(wasm_gen),
         ));
-        Ok(())
-    }
-
-    fn get_game_rule(
-        &mut self,
-        world: Resource<World>,
-        rule: WitGameRule,
-    ) -> wasmtime::Result<WitGameRuleValue> {
-        let world_res = self.get(&world)?;
-        let internal_rule = from_wit_game_rule(rule);
-        let value = world_res.get_game_rule(&internal_rule);
-        Ok(to_wit_game_rule_value(&value))
-    }
-
-    fn set_game_rule(
-        &mut self,
-        world: Resource<World>,
-        rule: WitGameRule,
-        value: WitGameRuleValue,
-    ) -> wasmtime::Result<()> {
-        let world_res = self.get(&world)?;
-        let internal_rule = from_wit_game_rule(rule);
-        let internal_value = from_wit_game_rule_value(value);
-        world_res.set_game_rule(&internal_rule, internal_value);
-        Ok(())
-    }
-
-    fn get_difficulty(
-        &mut self,
-        world: Resource<World>,
-    ) -> wasmtime::Result<pumpkin::plugin::world::WorldDifficulty> {
-        let world_res = self.get(&world)?;
-        Ok(match world_res.level_info.load().difficulty {
-            pumpkin_util::Difficulty::Peaceful => pumpkin::plugin::world::WorldDifficulty::Peaceful,
-            pumpkin_util::Difficulty::Easy => pumpkin::plugin::world::WorldDifficulty::Easy,
-            pumpkin_util::Difficulty::Normal => pumpkin::plugin::world::WorldDifficulty::Normal,
-            pumpkin_util::Difficulty::Hard => pumpkin::plugin::world::WorldDifficulty::Hard,
-        })
-    }
-
-    fn set_difficulty(
-        &mut self,
-        world: Resource<World>,
-        difficulty: pumpkin::plugin::world::WorldDifficulty,
-    ) -> wasmtime::Result<()> {
-        let world_res = self.get(&world)?;
-        let diff = match difficulty {
-            pumpkin::plugin::world::WorldDifficulty::Peaceful => pumpkin_util::Difficulty::Peaceful,
-            pumpkin::plugin::world::WorldDifficulty::Easy => pumpkin_util::Difficulty::Easy,
-            pumpkin::plugin::world::WorldDifficulty::Normal => pumpkin_util::Difficulty::Normal,
-            pumpkin::plugin::world::WorldDifficulty::Hard => pumpkin_util::Difficulty::Hard,
-        };
-        world_res.set_difficulty(diff);
         Ok(())
     }
 
