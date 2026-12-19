@@ -59,8 +59,18 @@ impl JavaClient {
                                 return;
                             }
 
-                            if final_id == player.entity_id() {
-                                self.try_kick(&TextComponent::translate_cross(translation::java::MULTIPLAYER_DISCONNECT_INVALID_ENTITY_ATTACKED, translation::java::MULTIPLAYER_DISCONNECT_INVALID_ENTITY_ATTACKED, []));
+                            if super::attack::is_invalid_attack_target(
+                                player,
+                                event.target.as_ref(),
+                            ) {
+                                if action == ActionType::Attack && Arc::ptr_eq(&target, &event.target)
+                                {
+                                    self.try_kick(&TextComponent::translate_cross(
+                                        translation::java::MULTIPLAYER_DISCONNECT_INVALID_ENTITY_ATTACKED,
+                                        translation::java::MULTIPLAYER_DISCONNECT_INVALID_ENTITY_ATTACKED,
+                                        [],
+                                    ));
+                                }
                                 return;
                             }
 

@@ -77,7 +77,7 @@ impl JavaClient {
 
 /// Vanilla `handleAttack`: items, experience orbs, the player itself and arrows that can't be
 /// hit are never valid targets.
-fn is_invalid_attack_target(player: &Player, target: &dyn EntityBase) -> bool {
+pub(super) fn is_invalid_attack_target(player: &Player, target: &dyn EntityBase) -> bool {
     let target_entity = target.get_entity();
     let entity_type = target_entity.entity_type;
     target_entity.entity_id == player.entity_id()
