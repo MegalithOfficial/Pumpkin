@@ -205,6 +205,6 @@ pub(super) fn valid_target(
             .is_some_and(|live| Arc::ptr_eq(&live, target))
         && target
             .get_living_entity()
-            .is_none_or(|living| living.is_alive())
+            .is_none_or(crate::entity::living::LivingEntity::is_alive)
         && player.can_interact_with_entity(target.as_ref(), 1.0)
 }

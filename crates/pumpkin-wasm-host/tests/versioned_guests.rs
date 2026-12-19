@@ -195,7 +195,15 @@ async fn interaction_retargets_only_live_entities() -> wasmtime::Result<()> {
     data.entity_id = -1;
     assert!(PlayerInteractEntityEvent::from_wasm_event(data, &mut state).is_err());
     assert!(state.resource_table.is_empty());
+    target.disconnect().await.map_err(wasmtime::Error::msg)?;
+    player.disconnect().await.map_err(wasmtime::Error::msg)?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn interact_at_dispatch_rechecks_the_redirected_target() -> wasmtime::Result<()> {
     use pumpkin_core::entity::EntityBase;
+    use pumpkin_core::plugin::player::player_interact_entity_event::PlayerInteractEntityEvent;
     use pumpkin_core::{
         net::{
             PacketRateLimiter, PlayerConfig,
@@ -203,7 +211,10 @@ async fn interaction_retargets_only_live_entities() -> wasmtime::Result<()> {
         },
         plugin::{EventRwHandler, player::player_interact_at_entity::PlayerInteractAtEntityEvent},
     };
+    use pumpkin_data::dimension::Dimension;
+    use pumpkin_protocol::java::server::play::ActionType;
     use pumpkin_protocol::{codec::var_int::VarInt, java::server::play::SInteract};
+    use pumpkin_util::{GameMode, math::vector3::Vector3};
     use std::sync::atomic::{AtomicI32, Ordering};
 
     struct Redirect(Arc<pumpkin_core::entity::player::Player>, AtomicI32);
@@ -230,6 +241,15 @@ async fn interaction_retargets_only_live_entities() -> wasmtime::Result<()> {
             })
         }
     }
+
+    let (_dir, server) = test_server().await?;
+    let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
+    let spawn = |name| {
+        server.spawn_simulated_player(&world, name, Vector3::new(0., 64., 0.), GameMode::Survival)
+    };
+    let player = spawn("Viewer").await.map_err(wasmtime::Error::msg)?;
+    let target = spawn("Target").await.map_err(wasmtime::Error::msg)?;
+    let hit = Some(Vector3::new(0., 1., 0.));
     let redirect = Arc::new(Redirect(target.player().clone(), AtomicI32::new(-1)));
     server
         .plugin_manager
