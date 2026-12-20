@@ -3,24 +3,11 @@ use super::ResolvedEvent;
 use std::fmt::Write;
 use wit_encoder::Ident;
 
-fn docs(out: &mut String, indent: &str, text: Option<&str>) {
-    if let Some(text) = text {
-        for line in text.lines() {
-            write!(out, "{indent}///").unwrap();
-            if !line.is_empty() {
-                out.push(' ');
-                out.push_str(line);
-            }
-            out.push('\n');
-        }
-    }
-}
-
 fn record(out: &mut String, event: &ResolvedEvent<'_>) {
-    docs(out, "    ", event.core.docs.as_deref());
+    crate::write_docs(out, "    ", event.core.docs.as_deref());
     writeln!(out, "    record {} {{", event.record).unwrap();
     for (index, field) in event.fields.iter().enumerate() {
-        docs(out, "        ", field.docs);
+        crate::write_docs(out, "        ", field.docs);
         let name = Ident::new(field.name.clone());
         write!(out, "        {name}: {}", field.ty).unwrap();
         if index + 1 < event.fields.len() {

@@ -47,6 +47,21 @@ pub(crate) fn plugin_package_version(resolve: &wit_parser::Resolve) -> Result<St
         .ok_or_else(|| "missing pumpkin:plugin package version".into())
 }
 
+/// Writes WIT `///` doc lines with the given indentation.
+pub(crate) fn write_docs(out: &mut String, indent: &str, text: Option<&str>) {
+    use std::fmt::Write;
+    if let Some(text) = text {
+        for line in text.lines() {
+            write!(out, "{indent}///").unwrap();
+            if !line.is_empty() {
+                out.push(' ');
+                out.push_str(line);
+            }
+            out.push('\n');
+        }
+    }
+}
+
 /// Extracts doc comment lines from a slice of syn attributes, if any.
 pub fn extract_doc_comments(attrs: &[syn::Attribute]) -> Option<String> {
     let mut lines = Vec::new();

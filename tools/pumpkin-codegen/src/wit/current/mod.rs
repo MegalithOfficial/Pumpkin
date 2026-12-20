@@ -17,13 +17,7 @@ pub mod statistic;
 
 use pumpkin_api_compiler::CURRENT;
 use semver::Version;
-use std::{
-    collections::BTreeMap,
-    fs,
-    io::Write,
-    path::Path,
-    process::{Command, Stdio},
-};
+use std::{collections::BTreeMap, fs, path::Path};
 use wit_encoder::{Interface, Package, PackageName};
 
 pub const MAPPING_OUT_DIR: &str = "../../crates/pumpkin-wasm-host/src";
@@ -96,7 +90,7 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mapping = packet_mapping::build_java_mapping(&java)
         + &packet_mapping::build_bedrock_mapping(&bedrock);
     let mapping =
-        format_code(&mapping).map_err(|_| "rustfmt failed for generated packet mapping")?;
+        crate::format_code(&mapping).map_err(|_| "rustfmt failed for generated packet mapping")?;
     let worldgen = biome::build_worldgen_api();
     syn::parse_file(&mapping)?;
     syn::parse_file(&worldgen)?;
@@ -126,44 +120,6 @@ fn without_docs(wit: &str) -> impl Iterator<Item = &str> {
         .filter(|line| !line.trim_start().starts_with("///"))
 }
 
-/// Error returned when `rustfmt` is unavailable or fails to format code.
-#[derive(Debug)]
-pub struct RustFmtError;
-
-/// Formats a Rust source string by piping it through `rustfmt`.
-///
-/// # Arguments
-/// - `unformatted_code` – Raw Rust source code to format.
-///
-/// # Returns
-/// The formatted source string, or `Err(RustFmtError)` if `rustfmt` is not available
-/// or formatting fails.
-pub fn format_code(unformatted_code: &str) -> Result<String, RustFmtError> {
-    let child_result = Command::new("rustfmt")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn();
-
-    let Ok(mut child) = child_result else {
-        return Err(RustFmtError);
-    };
-
-    // Write the code to rustfmt's stdin
-    if let Some(mut stdin) = child.stdin.take()
-        && stdin.write_all(unformatted_code.as_bytes()).is_err()
-    {
-        return Err(RustFmtError);
-    }
-
-    match child.wait_with_output() {
-        Ok(output) if output.status.success() => {
-            String::from_utf8(output.stdout).map_err(|_| RustFmtError)
-        }
-        _ => Err(RustFmtError),
-    }
-}
-
 #[test]
 fn packet_contract_matches_published_bindings() {
     let java = packets::Packets::java();
@@ -179,7 +135,7 @@ fn packet_contract_matches_published_bindings() {
         + &packet_mapping::build_bedrock_mapping(&bedrock);
     let host = fs::read_to_string(Path::new(MAPPING_OUT_DIR).join("generated_packets.rs")).unwrap();
     assert_eq!(
-        format_code(&generated).unwrap(),
-        format_code(&host).unwrap()
+        crate::format_code(&generated).unwrap(),
+        crate::format_code(&host).unwrap()
     );
 }

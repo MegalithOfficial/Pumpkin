@@ -208,36 +208,23 @@ impl Value {
     }
 }
 
-fn docs(wit: &mut String, indent: &str, docs: &Option<String>) {
-    if let Some(text) = docs {
-        for line in text.lines() {
-            writeln!(
-                wit,
-                "{indent}///{}",
-                if line.is_empty() {
-                    String::new()
-                } else {
-                    format!(" {line}")
-                }
-            )
-            .unwrap();
-        }
-    }
-}
-
-fn declaration(wit: &mut String, def: &Definition, layout: Option<&BTreeMap<&str, String>>) {
+fn declaration(
+    wit: &mut String,
+    def: &Definition,
+    layout: Option<&BTreeMap<&str, (String, Option<&str>)>>,
+) {
     declaration_in(wit, def, layout, "", &BTreeMap::new());
 }
 
 fn declaration_in(
     wit: &mut String,
     def: &Definition,
-    layout: Option<&BTreeMap<&str, String>>,
+    layout: Option<&BTreeMap<&str, (String, Option<&str>)>>,
     local_module: &str,
     aliases: &BTreeMap<(String, String), String>,
 ) {
     if layout.is_none() {
-        docs(wit, "    ", &def.docs);
+        crate::write_docs(wit, "    ", def.docs.as_deref());
     }
     let kind = if !def.variant {
         "record"
@@ -255,25 +242,33 @@ fn declaration_in(
     } in &def.fields
     {
         let name = wire_name(name);
-        if let Some(doc) = layout.and_then(|comments| comments.get(name.as_str())) {
+        let inline = if let Some((doc, trailing)) =
+            layout.and_then(|comments| comments.get(name.as_str()))
+        {
             wit.push_str(doc);
+            *trailing
         } else {
-            docs(wit, "        ", field_docs);
-        }
+            crate::write_docs(wit, "        ", field_docs.as_deref());
+            None
+        };
         match (def.variant, ty) {
-            (true, Value::Unit) => writeln!(wit, "        {name},"),
-            (true, _) => writeln!(
+            (true, Value::Unit) => write!(wit, "        {name},"),
+            (true, _) => write!(
                 wit,
                 "        {name}({}),",
                 ty.wire_in(local_module, aliases)
             ),
-            _ => writeln!(
+            _ => write!(
                 wit,
                 "        {name}: {},",
                 ty.wire_in(local_module, aliases)
             ),
         }
         .unwrap();
+        if let Some(comment) = inline {
+            write!(wit, " {comment}").unwrap();
+        }
+        wit.push('\n');
     }
     wit.push_str("    }\n");
 }
@@ -322,7 +317,10 @@ pub(super) fn structural_types(
                     }
                     continue;
                 }
-                let code = trimmed.split("//").next().unwrap_or_default().trim();
+                let (code, trailing) = match trimmed.split_once("//") {
+                    Some((before, _)) => (before.trim(), Some(&trimmed[before.len()..])),
+                    None => (trimmed, None),
+                };
                 if code.is_empty() {
                     continue;
                 }
@@ -331,7 +329,10 @@ pub(super) fn structural_types(
                 }
                 if depth == 0 {
                     let key = code.split([':', ',', '(']).next().unwrap().trim();
-                    if comments.insert(key, std::mem::take(&mut doc)).is_some() {
+                    if comments
+                        .insert(key, (std::mem::take(&mut doc), trailing))
+                        .is_some()
+                    {
                         return Err(format!("duplicate field {key} in {header}"));
                     }
                 }
@@ -371,7 +372,7 @@ fn signature_in(
     } else {
         "    "
     };
-    docs(wit, indent, &op.docs);
+    crate::write_docs(wit, indent, op.docs.as_deref());
     let params = op
         .params
         .iter()
@@ -913,7 +914,7 @@ pub(crate) fn resource_methods(
 
 pub(crate) fn append_declarations(api: &Interface, mut wit: String) -> String {
     for alias in &api.aliases {
-        docs(&mut wit, "    ", &alias.docs);
+        crate::write_docs(&mut wit, "    ", alias.docs.as_deref());
         writeln!(
             wit,
             "    type {} = {};",

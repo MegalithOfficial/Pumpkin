@@ -1459,3 +1459,101 @@ fn moving_a_free_function_to_a_method_preserves_owned_world() -> Result<(), Stri
     crate::operations::resource_adapter(&[module], &routes[0], &syn::parse_quote!(old_players))?;
     Ok(())
 }
+
+#[test]
+fn method_discard_status_method_projection_and_service_to_method_work() -> Result<(), String> {
+    let old = contract(
+        1,
+        r#"
+        interface %world {
+            resource server {
+                count: func(target: realm) -> u32;
+            }
+            resource realm {
+                paint: func(color: u32);
+            }
+            resource actor {
+                speed: func() -> u32;
+            }
+            resource mob {
+                speed: func() -> u32;
+            }
+        }
+        world plugin { import %world; }
+    "#,
+    )?;
+    let new = contract(
+        2,
+        r#"
+        interface %world {
+            resource realm {
+                count: func() -> u32;
+                paint: func(color: u32) -> bool;
+            }
+            resource actor {
+                speed: func() -> u32;
+            }
+            resource mob {
+                as-actor: func() -> actor;
+            }
+        }
+        world plugin { import %world; }
+    "#,
+    )?;
+    let mut rules = Rules::default();
+    rules.services.insert(
+        "fixture:api/world/type:server".into(),
+        Service {
+            to: "fixture:api/world".into(),
+            getter: None,
+            legacy_marker: Some("crate::Server".into()),
+            suspend: false,
+        },
+    );
+    rules.renames.insert(
+        "fixture:api/world/[method]server.count".into(),
+        "fixture:api/world/[method]realm.count".into(),
+    );
+    rules
+        .take_inputs
+        .insert("fixture:api/world/[method]server.count/target".into());
+    rules.parameter_renames.insert(
+        "fixture:api/world/[method]server.count/target".into(),
+        "self".into(),
+    );
+    rules.discard_status.insert(
+        "fixture:api/world/[method]realm.paint".into(),
+        "fixture:api/world/[method]realm.paint".into(),
+    );
+    rules.renames.insert(
+        "fixture:api/world/[method]mob.speed".into(),
+        "fixture:api/world/[method]actor.speed".into(),
+    );
+    rules.resource_projections.insert(
+        "fixture:api/world/[method]mob.speed/self".into(),
+        "fixture:api/world/[method]mob.as-actor".into(),
+    );
+    let routes = plan(&[&old, &new], &[rules])?;
+    let paint = routes
+        .iter()
+        .find(|r| r.source.ends_with("realm.paint"))
+        .ok_or("missing paint route")?;
+    assert!(paint.discard_status);
+    let mob_speed = routes
+        .iter()
+        .find(|r| r.source.ends_with("mob.speed"))
+        .ok_or("missing mob.speed route")?;
+    assert_eq!(
+        mob_speed.resources.get(&0),
+        Some(&ResourceInput::Project(
+            "fixture:api/world/[method]mob.as-actor".into()
+        ))
+    );
+    let count = routes
+        .iter()
+        .find(|r| r.source.ends_with("server.count"))
+        .ok_or("missing server.count route")?;
+    assert_eq!(count.target, "fixture:api/world/[method]realm.count");
+    assert_eq!(count.resources.get(&0), Some(&ResourceInput::Take));
+    Ok(())
+}

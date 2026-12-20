@@ -56,11 +56,13 @@ pub(crate) fn generate(
         imports.extend(quote!((#module) => { sdk_exports!(types #module); #reexports };));
     }
 
+    let mut types = wit_bindgen_core::Types::default();
+    types.analyze(package);
     let mut methods = TokenStream::new();
     let mut interfaces = TokenStream::new();
     for item in world.exports.values() {
         match item {
-            WorldItem::Function(f) => methods.extend(guest_method(package, f, None)?),
+            WorldItem::Function(f) => methods.extend(guest_method(package, &mut types, f, None)?),
             WorldItem::Interface { id, .. } => {
                 let interface = &package.interfaces[*id];
                 let module = format_ident!(
@@ -74,7 +76,7 @@ pub(crate) fn generate(
                 let scope = quote!($crate::wit::exports::pumpkin::plugin::#module);
                 let mut body = TokenStream::new();
                 for f in interface.functions.values() {
-                    body.extend(guest_method(package, f, Some(&module))?);
+                    body.extend(guest_method(package, &mut types, f, Some(&module))?);
                 }
                 interfaces.extend(quote! {
                     impl<P: Plugin> #scope::Guest for Component<P> { #body }
@@ -83,7 +85,7 @@ pub(crate) fn generate(
             WorldItem::Type { .. } => {}
         }
     }
-    let inherent = inherent_methods(package, modules)?;
+    let inherent = inherent_methods_with_types(package, &mut types, modules)?;
     Ok(quote! {
         #inherent
         macro_rules! sdk_exports { #imports }
@@ -96,6 +98,7 @@ pub(crate) fn generate(
 
 fn guest_method(
     package: &Resolve,
+    type_info: &mut wit_bindgen_core::Types,
     f: &Function,
     module: Option<&syn::Ident>,
 ) -> Result<TokenStream, String> {
@@ -113,11 +116,11 @@ fn guest_method(
     let params = f
         .params
         .iter()
-        .map(|p| sdk_type(package, p.ty, &scope, false, None))
+        .map(|p| sdk_type(package, type_info, p.ty, &scope, false, None))
         .collect::<Result<Vec<_>, _>>()?;
     let result = f
         .result
-        .map(|ty| sdk_type(package, ty, &scope, false, None))
+        .map(|ty| sdk_type(package, type_info, ty, &scope, false, None))
         .transpose()?
         .map(|ty| quote!(-> #ty));
     let asynchronous = f.kind.is_async().then(|| quote!(async));
@@ -131,8 +134,19 @@ fn guest_method(
 
 /// Only explicitly marked operations get a second Rust spelling. Use the linked
 /// WIT import to keep argument ownership and async lowering aligned with bindgen.
+#[cfg(test)]
 pub(crate) fn inherent_methods(
     package: &Resolve,
+    modules: &[crate::api::Interface],
+) -> Result<TokenStream, String> {
+    let mut types = wit_bindgen_core::Types::default();
+    types.analyze(package);
+    inherent_methods_with_types(package, &mut types, modules)
+}
+
+fn inherent_methods_with_types(
+    package: &Resolve,
+    type_info: &mut wit_bindgen_core::Types,
     modules: &[crate::api::Interface],
 ) -> Result<TokenStream, String> {
     let world = package
@@ -234,11 +248,20 @@ pub(crate) fn inherent_methods(
                 .collect::<Vec<_>>();
             let types = rest
                 .iter()
-                .map(|p| sdk_type(package, p.ty, &scope, !f.kind.is_async(), Some(resource)))
+                .map(|p| {
+                    sdk_type(
+                        package,
+                        type_info,
+                        p.ty,
+                        &scope,
+                        !f.kind.is_async(),
+                        Some(resource),
+                    )
+                })
                 .collect::<Result<Vec<_>, _>>()?;
             let result = f
                 .result
-                .map(|ty| sdk_type(package, ty, &scope, false, Some(resource)))
+                .map(|ty| sdk_type(package, type_info, ty, &scope, false, Some(resource)))
                 .transpose()?
                 .map(|ty| quote!(-> #ty));
             let docs = op.docs.as_ref().map(|doc| quote!(#[doc=#doc]));
@@ -270,6 +293,7 @@ pub(crate) fn inherent_methods(
 // records. Async imports and export signatures use owned values.
 fn sdk_type(
     package: &Resolve,
+    type_info: &mut wit_bindgen_core::Types,
     ty: Type,
     scope: &TokenStream,
     borrow: bool,
@@ -288,31 +312,40 @@ fn sdk_type(
     if let Some(name) = &def.name {
         let ident = format_ident!("{}", name.to_upper_camel_case());
         if borrow {
-            let info = wit_bindgen_core::Types::default().type_info(package, &ty);
+            let info = type_info.type_info(package, &ty);
             if info.has_list && !info.has_own_handle {
                 return Ok(quote!(&#scope::#ident));
             }
         }
         return Ok(quote!(#scope::#ident));
     }
-    let mapped = |ty| sdk_type(package, ty, scope, borrow, receiver);
     Ok(match &def.kind {
-        TypeDefKind::Handle(Handle::Own(resource)) => mapped(Type::Id(*resource))?,
+        TypeDefKind::Handle(Handle::Own(resource)) => sdk_type(
+            package,
+            type_info,
+            Type::Id(*resource),
+            scope,
+            borrow,
+            receiver,
+        )?,
         TypeDefKind::Handle(Handle::Borrow(resource)) => {
-            let inner = mapped(Type::Id(*resource))?;
+            let inner = sdk_type(
+                package,
+                type_info,
+                Type::Id(*resource),
+                scope,
+                borrow,
+                receiver,
+            )?;
             quote!(&#inner)
         }
         TypeDefKind::Option(t) => {
-            let ty = mapped(*t)?;
+            let ty = sdk_type(package, type_info, *t, scope, borrow, receiver)?;
             quote!(::core::option::Option<#ty>)
         }
         TypeDefKind::List(t) => {
-            let inner = sdk_type(package, *t, scope, false, receiver)?;
-            if borrow
-                && !wit_bindgen_core::Types::default()
-                    .type_info(package, t)
-                    .has_own_handle
-            {
+            let inner = sdk_type(package, type_info, *t, scope, false, receiver)?;
+            if borrow && !type_info.type_info(package, t).has_own_handle {
                 quote!(&[#inner])
             } else {
                 quote!(::std::vec::Vec<#inner>)
@@ -323,19 +356,19 @@ fn sdk_type(
                 .types
                 .iter()
                 .copied()
-                .map(mapped)
+                .map(|ty| sdk_type(package, type_info, ty, scope, borrow, receiver))
                 .collect::<Result<Vec<_>, _>>()?;
             quote!((#(#types,)*))
         }
         TypeDefKind::Result(result) => {
             let ok = result
                 .ok
-                .map(mapped)
+                .map(|ty| sdk_type(package, type_info, ty, scope, borrow, receiver))
                 .transpose()?
                 .unwrap_or_else(|| quote!(()));
             let err = result
                 .err
-                .map(mapped)
+                .map(|ty| sdk_type(package, type_info, ty, scope, borrow, receiver))
                 .transpose()?
                 .unwrap_or_else(|| quote!(()));
             quote!(::core::result::Result<#ok,#err>)
@@ -438,5 +471,46 @@ mod tests {
         )
         .unwrap_err();
         assert!(error.contains("collision"), "{error}");
+    }
+
+    #[test]
+    fn sync_methods_borrow_records_containing_lists() -> Result<(), String> {
+        let module = discover(
+            "actions",
+            r#"
+            #[api(resource = "objects")] pub type Actor = crate::Actor;
+            #[api] pub struct Payload { pub note: String }
+            #[api(method)] pub fn send_payload(actor: &Actor, payload: Payload) {}
+            #[api(method)] pub async fn send_async(actor: &Actor, payload: Payload) {}
+        "#,
+        )?;
+        let mut package = Resolve::default();
+        package
+            .push_str(
+                "sdk.wit",
+                r#"
+            package fixture:sdk;
+            interface objects { resource actor; }
+            interface actions {
+                use objects.{actor};
+                record payload { note: string }
+                send-payload: func(actor: borrow<actor>, payload: payload);
+                send-async: async func(actor: borrow<actor>, payload: payload);
+            }
+            world plugin { import objects; import actions; }
+        "#,
+            )
+            .map_err(|e| e.to_string())?;
+        let rendered = inherent_methods(&package, &[module])?.to_string();
+        assert!(
+            rendered.contains("payload : & crate :: host :: actions :: Payload"),
+            "{rendered}"
+        );
+        assert!(
+            rendered
+                .contains("send_async (& self , payload : crate :: host :: actions :: Payload)"),
+            "{rendered}"
+        );
+        Ok(())
     }
 }

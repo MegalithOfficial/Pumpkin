@@ -840,3 +840,39 @@ fn resource_methods_validate_collisions_aliases_and_handwritten_methods() -> Res
     assert!(err.contains("handwritten methods"), "{err}");
     Ok(())
 }
+
+#[test]
+fn structural_types_preserve_leading_and_inline_comments() -> Result<()> {
+    let def = crate::api::Definition {
+        rust: None,
+        name: "Config".into(),
+        docs: None,
+        variant: false,
+        fields: vec![
+            crate::api::Field {
+                rust_name: None,
+                name: "rate".into(),
+                docs: None,
+                ty: crate::api::Value::Scalar("u32".into()),
+            },
+            crate::api::Field {
+                rust_name: None,
+                name: "enabled".into(),
+                docs: None,
+                ty: crate::api::Value::Scalar("bool".into()),
+            },
+        ],
+    };
+    let input = "interface cfg {\n    record config {\n        /// Tick rate.\n        rate: u32, // ticks per second\n        enabled: bool, // active flag\n    }\n}\n";
+    let rendered = operations::structural_types(input, BTreeMap::from([("config".into(), &def)]))?;
+    assert!(rendered.contains("/// Tick rate.\n"), "{rendered}");
+    assert!(
+        rendered.contains("rate: u32, // ticks per second\n"),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains("enabled: bool, // active flag\n"),
+        "{rendered}"
+    );
+    Ok(())
+}
