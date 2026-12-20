@@ -390,7 +390,6 @@ pub fn collect(root: &Path) -> Result<Vec<Interface>, String> {
     let file = syn::parse_file(&read(&root.join("lib.rs"))?).map_err(|e| e.to_string())?;
     let sources = RefCell::new(Sources::new(root)?);
     let mut interfaces = Vec::new();
-    let mut seen = BTreeSet::new();
     let names = Names::new("pumpkin_plugin_host", &file.items);
     for item in file.items {
         reject_unsupported(&item, &names, Some(&sources), true)?;
@@ -420,9 +419,6 @@ pub fn collect(root: &Path) -> Result<Vec<Interface>, String> {
         {
             continue;
         }
-        if !seen.insert(interface.name.clone()) {
-            return Err(format!("duplicate API interface {}", interface.name));
-        }
         interfaces.push(interface);
     }
     // A type used only through another interface still needs a WIT re-export.
@@ -435,6 +431,61 @@ pub fn collect(root: &Path) -> Result<Vec<Interface>, String> {
             && let Some(import) = api.imported_enums.get(&ty)
         {
             api.imports.insert((import.owner.clone(), ty));
+        }
+    }
+    // Validate cross-module collisions when multiple Rust modules share an API_INTERFACE.
+    let mut group_since = BTreeMap::<&str, Option<&str>>::new();
+    let mut group_types = BTreeMap::<(&str, String), &str>::new();
+    let mut group_ops = BTreeMap::<(&str, Option<&str>, String), &str>::new();
+    for interface in &interfaces {
+        if let Some(prev) = group_since.get(interface.name.as_str()) {
+            if prev.is_some() && interface.since.is_some() && *prev != interface.since.as_deref() {
+                return Err(format!(
+                    "{}: conflicting API_SINCE values across modules",
+                    interface.name
+                ));
+            }
+            if prev.is_none() && interface.since.is_some() {
+                group_since.insert(&interface.name, interface.since.as_deref());
+            }
+        } else {
+            group_since.insert(&interface.name, interface.since.as_deref());
+        }
+        for name in interface
+            .types
+            .iter()
+            .map(|d| d.name.to_kebab_case())
+            .chain(interface.aliases.iter().map(|a| a.name.to_kebab_case()))
+            .chain(interface.resources.values().cloned())
+        {
+            if let Some(prev) =
+                group_types.insert((&interface.name, name.clone()), &interface.module)
+            {
+                return Err(format!(
+                    "{}.{name}: duplicate declaration across {prev} and {}",
+                    interface.name, interface.module
+                ));
+            }
+        }
+        for op in interface
+            .operations
+            .iter()
+            .filter(|o| o.resource_method.is_none())
+        {
+            let binding = if op.kind == Kind::Constructor {
+                "new".to_owned()
+            } else {
+                op.name.clone()
+            };
+            if let Some(prev) = group_ops.insert(
+                (&interface.name, op.resource.as_deref(), binding.clone()),
+                &op.path,
+            ) {
+                return Err(format!(
+                    "{}.{binding}: duplicate operation declared by {prev} and {}",
+                    interface.name, op.path
+                ));
+            }
         }
     }
     let mut enum_bindings = BTreeSet::new();
@@ -1277,12 +1328,35 @@ fn analyze(
         resources: BTreeMap::new(),
     };
     let mut since = None;
+    let mut explicit_interface = None;
     let mut types = Vec::new();
     let mut operations = Vec::new();
     let mut seen = BTreeSet::new();
     for item in items {
         reject_unsupported(item, &resolver.names, sources, false)?;
         let (attrs, ident, vis, generics) = match item {
+            Item::Const(c) if c.ident == "API_INTERFACE" => {
+                unconditional(&c.attrs)?;
+                let syn::Expr::Lit(syn::ExprLit {
+                    lit: syn::Lit::Str(iface),
+                    ..
+                }) = c.expr.as_ref()
+                else {
+                    return Err("API_INTERFACE requires a kebab-case string literal".into());
+                };
+                let iface = iface.value();
+                if iface.is_empty()
+                    || iface != iface.to_kebab_case()
+                    || !valid_identifier(&iface.to_snake_case())
+                    || matches!(iface.as_str(), "plugin" | "event")
+                {
+                    return Err(format!("invalid API_INTERFACE {iface}"));
+                }
+                if explicit_interface.replace(iface).is_some() {
+                    return Err("duplicate API_INTERFACE declaration".into());
+                }
+                continue;
+            }
             Item::Const(c) if c.ident == "API_SINCE" => {
                 unconditional(&c.attrs)?;
                 let syn::Expr::Lit(syn::ExprLit {
@@ -1495,7 +1569,10 @@ fn analyze(
         }
         let value = ident.to_string();
         if let Some(owner) = opts.owner {
-            if owner == name.to_kebab_case() {
+            let target_iface = explicit_interface
+                .clone()
+                .unwrap_or_else(|| name.to_kebab_case());
+            if owner == target_iface {
                 return Err(format!(
                     "{ident}: omit owner when declaring a type in its own interface"
                 ));
@@ -1789,8 +1866,12 @@ fn analyze(
                 _ => ty.owned_handle(),
             };
             if let Some((module, handle)) = imported {
+                let target_iface = explicit_interface
+                    .as_deref()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| name.to_kebab_case());
                 // The backing type of a local mapped resource is already in scope.
-                if module == &name.to_kebab_case()
+                if *module == target_iface
                     && resolver
                         .mapped_resources
                         .contains_key(&handle.to_kebab_case())
@@ -1802,7 +1883,7 @@ fn analyze(
         }
     }
     // A reference to a type already declared in this interface requires its WIT prefix.
-    let interface = name.to_kebab_case();
+    let interface = explicit_interface.unwrap_or_else(|| name.to_kebab_case());
     external_wit |= resolver
         .imported_enums
         .values()

@@ -414,19 +414,39 @@ fn signature_in(
     .unwrap();
 }
 
+#[cfg(test)]
 pub fn wit(api: &Interface) -> String {
+    wit_group(&[api])
+}
+
+pub(crate) fn wit_group(apis: &[&Interface]) -> String {
+    let first = apis[0];
     let mut wit = String::new();
-    if let Some(version) = &api.since {
+    if let Some(version) = apis.iter().find_map(|api| api.since.as_deref()) {
         writeln!(wit, "@since(version = {version})").unwrap();
     }
-    writeln!(wit, "interface {} {{", wire_name(&api.name)).unwrap();
-    for (module, ty) in api.imports.iter().chain(&api.handle_imports) {
+    writeln!(wit, "interface {} {{", wire_name(&first.name)).unwrap();
+    let mut value_imports = BTreeSet::new();
+    let mut handle_imports = BTreeSet::new();
+    for api in apis {
+        for (module, ty) in &api.imports {
+            if module != &first.name {
+                value_imports.insert((module.as_str(), ty.as_str()));
+            }
+        }
+        for (module, ty) in &api.handle_imports {
+            if module != &first.name {
+                handle_imports.insert((module.as_str(), ty.as_str()));
+            }
+        }
+    }
+    for (module, ty) in value_imports.iter().chain(&handle_imports) {
         writeln!(wit, "    use {}.{{{}}};", wire_name(module), wire_name(ty)).unwrap();
     }
-    if !api.imports.is_empty() || !api.handle_imports.is_empty() {
+    if !value_imports.is_empty() || !handle_imports.is_empty() {
         wit.push('\n');
     }
-    append_declarations(api, wit)
+    append_declarations_group(apis, wit)
 }
 
 fn check_dependencies<'a>(
@@ -912,42 +932,51 @@ pub(crate) fn resource_methods(
     Ok(())
 }
 
-pub(crate) fn append_declarations(api: &Interface, mut wit: String) -> String {
-    for alias in &api.aliases {
-        crate::write_docs(&mut wit, "    ", alias.docs.as_deref());
-        writeln!(
-            wit,
-            "    type {} = {};",
-            wire_name(&alias.name),
-            alias.ty.wire()
-        )
-        .unwrap();
+pub(crate) fn append_declarations_group(apis: &[&Interface], mut wit: String) -> String {
+    let has_aliases = apis.iter().any(|api| !api.aliases.is_empty());
+    for api in apis {
+        for alias in &api.aliases {
+            crate::write_docs(&mut wit, "    ", alias.docs.as_deref());
+            writeln!(
+                wit,
+                "    type {} = {};",
+                wire_name(&alias.name),
+                alias.ty.wire()
+            )
+            .unwrap();
+        }
     }
-    if !api.aliases.is_empty() {
+    if has_aliases {
         wit.push('\n');
     }
-    for def in &api.types {
-        declaration(&mut wit, def, None);
-        wit.push('\n');
+    for api in apis {
+        for def in &api.types {
+            declaration(&mut wit, def, None);
+            wit.push('\n');
+        }
     }
-    for name in api.resources.values() {
-        writeln!(wit, "    resource {} {{", wire_name(name)).unwrap();
+    for api in apis {
+        for name in api.resources.values() {
+            writeln!(wit, "    resource {} {{", wire_name(name)).unwrap();
+            for op in api
+                .operations
+                .iter()
+                .filter(|o| o.resource.as_ref() == Some(name))
+            {
+                signature(&mut wit, op);
+            }
+            wit.push_str("    }\n\n");
+        }
+    }
+    for api in apis {
         for op in api
             .operations
             .iter()
-            .filter(|o| o.resource.as_ref() == Some(name))
+            .filter(|o| o.kind == Kind::Function && o.resource_method.is_none())
         {
             signature(&mut wit, op);
+            wit.push('\n');
         }
-        wit.push_str("    }\n\n");
-    }
-    for op in api
-        .operations
-        .iter()
-        .filter(|o| o.kind == Kind::Function && o.resource_method.is_none())
-    {
-        signature(&mut wit, op);
-        wit.push('\n');
     }
     if wit.ends_with("\n\n") {
         wit.pop();
@@ -1134,14 +1163,10 @@ pub(crate) fn operation<'a>(
             }
         }
     }
-    let api = modules
-        .iter()
-        .find(|api| api.name == module)
-        .ok_or_else(|| format!("{path}: missing Rust interface"))?;
-    let op = api
-        .operations
-        .iter()
-        .find(|op| {
+    let mut found_module = false;
+    for api in modules.iter().filter(|api| api.name == module) {
+        found_module = true;
+        if let Some(op) = api.operations.iter().find(|op| {
             op.name == name
                 && op.resource.as_deref() == owner
                 && (if is_static {
@@ -1149,9 +1174,14 @@ pub(crate) fn operation<'a>(
                 } else {
                     matches!(op.kind, Kind::Function | Kind::Method { .. })
                 })
-        })
-        .ok_or_else(|| format!("{path}: missing Rust operation"))?;
-    Ok((api, op))
+        }) {
+            return Ok((api, op));
+        }
+    }
+    if !found_module {
+        return Err(format!("{path}: missing Rust interface"));
+    }
+    Err(format!("{path}: missing Rust operation"))
 }
 
 /// Project the backing value directly. A temporary table entry would survive a
@@ -1612,9 +1642,11 @@ pub fn opaque_handles(
         let Some(owner) = &interface.name else {
             continue;
         };
-        let api = apis.iter().find(|api| &api.name == owner);
+        let has_local_wit = apis
+            .iter()
+            .any(|api| &api.name == owner && api.has_local_wit());
         let module = format_ident!("{}", owner.to_snake_case());
-        if !api.is_some_and(Interface::has_local_wit)
+        if !has_local_wit
             && interface
                 .functions
                 .values()
@@ -1635,7 +1667,9 @@ pub fn opaque_handles(
                 })
                 .collect::<Vec<_>>();
             if !matches!(package.types[*id].kind, wit_parser::TypeDefKind::Resource)
-                || api.is_some_and(|api| api.resources.values().any(|r| r == name))
+                || apis
+                    .iter()
+                    .any(|api| &api.name == owner && api.resources.values().any(|r| r == name))
                 || (methods.is_empty()
                     && interface
                         .functions
@@ -1719,44 +1753,72 @@ pub(crate) fn value_conversions(api: &Interface) -> Result<TokenStream, String> 
     Ok(code)
 }
 
+#[cfg(test)]
 pub fn host(api: &Interface) -> Result<TokenStream, String> {
+    host_group(&[api])
+}
+
+pub(crate) fn host_group(apis: &[&Interface]) -> Result<TokenStream, String> {
     let mut code = TokenStream::new();
-    code.extend(value_conversions(api)?);
-    if !api.has_local_wit() {
+    for api in apis {
+        code.extend(value_conversions(api)?);
+    }
+    if !apis.iter().any(|api| api.has_local_wit()) {
         return Ok(quote! {const _:()={#code};});
     }
-    let module = format_ident!("{}", api.name.to_snake_case());
-    for resource in std::iter::once(None).chain(api.resources.iter().map(Some)) {
-        let label = resource
-            .map(|(_, name)| name.to_upper_camel_case())
-            .unwrap_or_default();
-        let sync = format_ident!("Host{label}");
-        let concurrent = format_ident!("Host{label}WithStore");
-        let mapped = resource
-            .and_then(|(_, name)| api.mapped_resources.get(name))
-            .map(|path| syn::parse_str::<syn::Path>(path))
-            .transpose()
-            .map_err(|e| e.to_string())?;
-        let mut direct = TokenStream::new();
-        let mut deferred = TokenStream::new();
-        for op in api.operations.iter().filter(|o| {
-            o.resource_method.is_none() && o.resource.as_ref() == resource.map(|(_, n)| n)
-        }) {
-            let tokens = method(
-                op,
-                &module,
-                mapped.as_ref(),
-                &api.mapped_resources,
-                &[],
-                None,
-            )?;
+    let module = format_ident!("{}", apis[0].name.to_snake_case());
+    let mut free_direct = TokenStream::new();
+    let mut free_deferred = TokenStream::new();
+    for api in apis {
+        for op in api
+            .operations
+            .iter()
+            .filter(|o| o.resource_method.is_none() && o.resource.is_none())
+        {
+            let tokens = method(op, &module, None, &api.mapped_resources, &[], None)?;
             if op.execution == Execution::Sync {
-                direct.extend(tokens)
+                free_direct.extend(tokens);
             } else {
-                deferred.extend(tokens)
+                free_deferred.extend(tokens);
             }
         }
-        if let Some((owner, _)) = resource {
+    }
+    code.extend(quote! {impl #module::Host for PluginHostState {#free_direct}});
+    if !free_deferred.is_empty() {
+        code.extend(quote! {impl #module::HostWithStore<PluginHostState> for HasSelf<PluginHostState>{#free_deferred}});
+    }
+    for api in apis {
+        for (owner, name) in &api.resources {
+            let label = name.to_upper_camel_case();
+            let sync = format_ident!("Host{label}");
+            let concurrent = format_ident!("Host{label}WithStore");
+            let mapped = api
+                .mapped_resources
+                .get(name)
+                .map(|path| syn::parse_str::<syn::Path>(path))
+                .transpose()
+                .map_err(|e| e.to_string())?;
+            let mut direct = TokenStream::new();
+            let mut deferred = TokenStream::new();
+            for op in api
+                .operations
+                .iter()
+                .filter(|o| o.resource_method.is_none() && o.resource.as_deref() == Some(name))
+            {
+                let tokens = method(
+                    op,
+                    &module,
+                    mapped.as_ref(),
+                    &api.mapped_resources,
+                    &[],
+                    None,
+                )?;
+                if op.execution == Execution::Sync {
+                    direct.extend(tokens);
+                } else {
+                    deferred.extend(tokens);
+                }
+            }
             let owner = syn::parse_str::<syn::Path>(owner).map_err(|e| e.to_string())?;
             let id = format_ident!("{label}");
             // Use the concrete alias, not its generic tuple constructor, so Rust
@@ -1768,10 +1830,10 @@ pub fn host(api: &Interface) -> Result<TokenStream, String> {
             };
             code.extend(quote!(impl FromResource for #module::#id {type Internal=#internal;}));
             direct.extend(resource_drop(quote!(#module::#id)));
-        }
-        code.extend(quote! {impl #module::#sync for PluginHostState {#direct}});
-        if !deferred.is_empty() {
-            code.extend(quote! {impl #module::#concurrent<PluginHostState> for HasSelf<PluginHostState>{#deferred}});
+            code.extend(quote! {impl #module::#sync for PluginHostState {#direct}});
+            if !deferred.is_empty() {
+                code.extend(quote! {impl #module::#concurrent<PluginHostState> for HasSelf<PluginHostState>{#deferred}});
+            }
         }
     }
     Ok(quote! {const _:()={use crate::pumpkin::plugin::#module; #code};})

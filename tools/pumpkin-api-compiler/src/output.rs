@@ -161,11 +161,18 @@ impl events::Contract {
                 continue;
             }
             let contents = fs::read_to_string(&path)?;
-            let module = path
+            let matching: Vec<_> = path
                 .file_stem()
-                .and_then(|name| modules.iter().find(|m| name == m.name.as_str()));
-            let discovered = module.is_some_and(|m| !m.external_wit && m.has_local_wit());
-            if contents.contains(crate::MARKER) && !module.is_some_and(|m| m.external_wit) {
+                .map(|name| {
+                    modules
+                        .iter()
+                        .filter(|m| name == m.name.as_str())
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            let is_external = matching.iter().any(|m| m.external_wit);
+            let discovered = !is_external && matching.iter().any(|m| m.has_local_wit());
+            if contents.contains(crate::MARKER) && matching.is_empty() {
                 return Err(format!(
                     "{} has generated operations without a matching Rust module",
                     path.display()
@@ -197,6 +204,17 @@ impl events::Contract {
     }
 }
 
+fn group_modules(modules: &[api::Interface]) -> BTreeMap<&str, Vec<&api::Interface>> {
+    let mut grouped = BTreeMap::<&str, Vec<&api::Interface>>::new();
+    for module in modules {
+        grouped
+            .entry(module.name.as_str())
+            .or_default()
+            .push(module);
+    }
+    grouped
+}
+
 fn api_files(
     modules: &[api::Interface],
     inputs: &BTreeMap<PathBuf, String>,
@@ -204,31 +222,38 @@ fn api_files(
     let mut files = BTreeMap::new();
     let (prefix, suffix) = crate::template_parts(CURRENT.world)?;
     let mut world = prefix.to_owned();
-    for module in modules {
-        if module.external_wit {
-            let path = PathBuf::from(format!("{}.wit", module.name));
+    for (name, group) in group_modules(modules) {
+        let path = PathBuf::from(format!("{name}.wit"));
+        let external = group.iter().any(|m| m.external_wit)
+            || inputs
+                .get(&path)
+                .is_some_and(|input| input.contains(crate::MARKER));
+        if external {
+            if !group.iter().any(|m| m.has_local_wit()) {
+                continue;
+            }
             let input = inputs
                 .get(&path)
                 .ok_or_else(|| format!("missing registry types in {}", path.display()))?;
             let (prefix, _) = crate::template_parts(input)?;
             let content =
-                operations::append_declarations(module, format!("{prefix}{}", crate::MARKER));
+                operations::append_declarations_group(&group, format!("{prefix}{}", crate::MARKER));
             files.insert(path, content);
             continue;
         }
-        if !module.has_local_wit() {
+        if !group.iter().any(|m| m.has_local_wit()) {
             continue;
         }
-        if matches!(module.name.as_str(), "plugin" | "event") {
-            return Err(format!("reserved interface name {}", module.name).into());
+        if matches!(name, "plugin" | "event") {
+            return Err(format!("reserved interface name {name}").into());
         }
         world.push_str(&format!(
             "    import {};\n",
-            wit_encoder::Ident::new(module.name.clone())
+            wit_encoder::Ident::new(name.to_owned())
         ));
         files.insert(
-            format!("{}.wit", module.name).into(),
-            format!("{API_HEADER}{}", operations::wit(module)),
+            path,
+            format!("{API_HEADER}{}", operations::wit_group(&group)),
         );
     }
     world.push_str(suffix);
@@ -311,7 +336,9 @@ fn host_glue(
     let mut glue = operations::opaque_handles(modules, package)?;
     for module in modules {
         glue.extend(operations::imported_enums(module, package)?);
-        glue.extend(operations::host(module)?);
+    }
+    for group in group_modules(modules).into_values() {
+        glue.extend(operations::host_group(&group)?);
     }
     Ok(glue)
 }
@@ -366,11 +393,17 @@ pub fn prepare_bindings() -> Result<()> {
         dir.join("event.wit"),
     ];
     outputs.push(dir.join("plugin.wit"));
-    for module in modules
-        .iter()
-        .filter(|m| !m.external_wit && m.has_local_wit())
-    {
-        outputs.push(dir.join(format!("{}.wit", module.name)));
+    let mut generated_wit_count = 0usize;
+    for (name, group) in group_modules(&modules) {
+        let path = PathBuf::from(format!("{name}.wit"));
+        let external = group.iter().any(|m| m.external_wit)
+            || files
+                .get(&path)
+                .is_some_and(|input| input.contains(crate::MARKER));
+        if !external && group.iter().any(|m| m.has_local_wit()) {
+            outputs.push(dir.join(path));
+            generated_wit_count += 1;
+        }
     }
     outputs.push(out.join("common.wit"));
     outputs.push(out.join("api_host.rs"));
@@ -383,15 +416,8 @@ pub fn prepare_bindings() -> Result<()> {
     }
     if let Ok(saved) = fs::read_to_string(&stamp)
         && saved.starts_with(&key)
-        && fs::read_dir(&dir).is_ok_and(|entries| {
-            entries.count()
-                == files.len()
-                    + modules
-                        .iter()
-                        .filter(|m| !m.external_wit && m.has_local_wit())
-                        .count()
-                    + 2
-        })
+        && fs::read_dir(&dir)
+            .is_ok_and(|entries| entries.count() == files.len() + generated_wit_count + 2)
         && let Ok(digest) = output_digest(&outputs)
         && saved == format!("{key}:{digest}")
     {
@@ -874,5 +900,72 @@ fn structural_types_preserve_leading_and_inline_comments() -> Result<()> {
         rendered.contains("enabled: bool, // active flag\n"),
         "{rendered}"
     );
+    Ok(())
+}
+
+#[test]
+fn explicit_api_interface_merges_multiple_rust_modules_and_detects_collisions() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    fs::write(root.join("lib.rs"), "pub mod alpha; pub mod beta;")?;
+    fs::write(
+        root.join("alpha.rs"),
+        r#"
+            use pumpkin_macros::api;
+            const API_INTERFACE: &str = "realm";
+            #[api] pub fn one() -> u32 { 1 }
+        "#,
+    )?;
+    fs::write(
+        root.join("beta.rs"),
+        r#"
+            use pumpkin_macros::api;
+            const API_INTERFACE: &str = "realm";
+            #[api] pub fn two() -> u32 { 2 }
+        "#,
+    )?;
+    let modules = api::collect(root)?;
+    assert_eq!(modules.len(), 2);
+    assert!(modules.iter().all(|m| m.name == "realm"));
+    let refs: Vec<_> = modules.iter().collect();
+    let wit = format!("package test:pkg@0.1.0;\n{}", operations::wit_group(&refs));
+    assert!(wit.contains("one: func() -> u32;"), "{wit}");
+    assert!(wit.contains("two: func() -> u32;"), "{wit}");
+    let mut pkg = wit_parser::Resolve::default();
+    pkg.push_str("realm.wit", &wit)?;
+    let glue = host_glue(&modules, &pkg)?.to_string();
+    assert_eq!(
+        glue.matches("impl realm :: Host for PluginHostState")
+            .count(),
+        1
+    );
+    assert!(glue.contains("alpha :: one") && glue.contains("beta :: two"));
+
+    // Duplicate freestanding operation across modules sharing API_INTERFACE is rejected.
+    fs::write(
+        root.join("beta.rs"),
+        r#"
+            use pumpkin_macros::api;
+            const API_INTERFACE: &str = "realm";
+            #[api] pub fn one() -> u32 { 2 }
+        "#,
+    )?;
+    let err = api::collect(root).unwrap_err();
+    assert!(err.contains("duplicate operation"), "{err}");
+
+    // Invalid API_INTERFACE names are rejected.
+    for bad in ["BadName", "plugin", "event", ""] {
+        fs::write(
+            root.join("beta.rs"),
+            format!(
+                r#"
+                use pumpkin_macros::api;
+                const API_INTERFACE: &str = "{bad}";
+                #[api] pub fn two() -> u32 {{ 2 }}
+            "#
+            ),
+        )?;
+        assert!(api::collect(root).is_err(), "expected {bad:?} to fail");
+    }
     Ok(())
 }
