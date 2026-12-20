@@ -74,6 +74,7 @@ impl Names {
     }
 
     fn expand_local(&mut self) {
+        let self_prefix = self.imports.get("self").map(|module| format!("{module}::"));
         let keys: Vec<String> = self.imports.keys().cloned().collect();
         for key in keys {
             if key == "self" || key == "super" {
@@ -82,9 +83,13 @@ impl Names {
             let mut seen = HashSet::new();
             let mut current = self.imports[&key].clone();
             loop {
-                let (first, rest) = match current.split_once("::") {
+                let candidate = self_prefix
+                    .as_deref()
+                    .and_then(|prefix| current.strip_prefix(prefix))
+                    .unwrap_or(current.as_str());
+                let (first, rest) = match candidate.split_once("::") {
                     Some((first, rest)) => (first, Some(rest)),
-                    None => (current.as_str(), None),
+                    None => (candidate, None),
                 };
                 if first == "self" || first == "super" {
                     break;

@@ -348,6 +348,10 @@ pub(crate) fn plan_checked(
                                     && route.output.is_none()
                                     && !route.discard_status
                                     && !route.retired_stub
+                                    && matches!(
+                                        first.operations.get(&route.source).map(|s| &s.kind),
+                                        Some(wit_parser::FunctionKind::Method(_))
+                                    )
                                     && route
                                         .args
                                         .iter()
@@ -356,7 +360,7 @@ pub(crate) fn plan_checked(
                                 Ok(route.source.clone())
                             }
                             _ => Err(format!(
-                                "{path}: changed service getter requires rules.direct"
+                                "{path}: changed service getter cannot be composed across versions"
                             )),
                         }
                     });
@@ -751,7 +755,8 @@ fn adjacent(
         };
         let current = new.operations.get(target);
         if route.discard_status {
-            if rules.renames.contains_key(path)
+            if sig.callback
+                || rules.renames.contains_key(path)
                 || route.adapter.is_some()
                 || service.is_some()
                 || rules.semantics.contains_key(path)

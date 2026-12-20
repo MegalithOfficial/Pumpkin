@@ -111,6 +111,7 @@ fn resolve_attr(
                                         | "method"
                                         | "name"
                                         | "resource"
+                                        | "owner"
                                         | "import"
                                         | "mapped"
                                         | "structural"
@@ -1315,9 +1316,6 @@ fn analyze(
                     return Err("expected public non-generic API type alias".into());
                 }
                 let id = alias.ident.to_string();
-                if opts.owner.is_some() {
-                    return Err("owner requires a struct or enum".into());
-                }
                 if opts.structural {
                     let Type::Named { path, args } = resolver.names.lower(&alias.ty)? else {
                         return Err(format!("{id}: expected a concrete Rust type"));

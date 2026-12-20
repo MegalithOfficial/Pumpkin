@@ -121,17 +121,33 @@ impl Sources {
             if !seen.insert(path.clone()) {
                 return Err(format!("{path}: cyclic macro re-export"));
             }
-            let (owner, name) = path.rsplit_once("::").ok_or("missing macro name")?;
-            let module = self.module(owner)?;
-            let id = syn::parse_str::<syn::Path>(name).map_err(|e| e.to_string())?;
-            let next = module.names.path(&id)?;
-            if next == name || next == path {
-                if module.names.glob {
-                    return Err(format!("{path}: import the API macro explicitly"));
+            // Walk from the longest existing module prefix so `crate::pm::api` expands
+            // even when `pm` is a re-export in an ancestor module rather than a submodule.
+            let mut owner = path.as_str();
+            let mut resolved = None;
+            while let Some((parent, _)) = owner.rsplit_once("::") {
+                owner = parent;
+                let Ok(module) = self.module(owner) else {
+                    continue;
+                };
+                let tail = &path[owner.len() + 2..];
+                let id = syn::parse_str::<syn::Path>(tail).map_err(|e| e.to_string())?;
+                let next = module.names.path(&id)?;
+                if next == tail || next == path {
+                    if module.names.glob {
+                        return Err(format!("{path}: import the API macro explicitly"));
+                    }
+                    resolved = Some(None);
+                } else {
+                    resolved = Some(Some(next));
                 }
                 break;
             }
-            path = next;
+            match resolved {
+                Some(Some(next)) => path = next,
+                Some(None) => break,
+                None => return Err(format!("{path}: missing module declaration")),
+            }
         }
         Ok(path)
     }

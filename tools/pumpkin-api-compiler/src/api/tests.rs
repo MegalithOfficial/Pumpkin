@@ -875,6 +875,53 @@ fn chained_macro_aliases_and_reexported_unsupported_items_resolve() {
     .unwrap();
     assert!(collect(root).is_err());
 
+    // Ancestor crate re-export `pub use pumpkin_macros as pm;` used directly via `#[crate::pm::api(skip)]`.
+    fs::write(
+        root.join("lib.rs"),
+        "pub use pumpkin_macros as pm; pub mod meters;",
+    )
+    .unwrap();
+    fs::write(
+        root.join("meters.rs"),
+        r#"
+            pub struct Meter;
+            #[pumpkin_macros::api(resource="meter")] impl Meter {
+                pub fn visible(&self) {}
+                #[crate::pm::api(skip)] pub fn hidden(&self) {}
+            }
+        "#,
+    )
+    .unwrap();
+    let ops: Vec<_> = collect(root)
+        .unwrap()
+        .into_iter()
+        .flat_map(|m| m.operations.into_iter().map(|o| o.name))
+        .collect();
+    assert_eq!(ops, ["visible"]);
+
+    // Local `use self::a as b;` chained macro alias resolves even in standalone discover().
+    let self_chained = discover(
+        "meters",
+        r#"
+            use pumpkin_macros::api as a;
+            use self::a as b;
+            pub struct Meter;
+            #[pumpkin_macros::api(resource="meter")] impl Meter {
+                pub fn visible(&self) {}
+                #[b(skip)] pub fn hidden(&self) {}
+            }
+        "#,
+    )
+    .unwrap();
+    assert_eq!(
+        self_chained
+            .operations
+            .iter()
+            .map(|o| o.name.as_str())
+            .collect::<Vec<_>>(),
+        ["visible"]
+    );
+
     // Unrelated attributes with a `skip` argument must not be misclassified in a glob module.
     let unrelated = discover(
         "meters",

@@ -7,7 +7,7 @@
 //!
 //! ## Inspecting and Modifying a Player's Inventory
 //! ```rust,ignore
-//! use pumpkin_plugin_api::{ItemStack, Player, players};
+//! use pumpkin_plugin_api::{ItemStack, Player};
 //!
 //! async fn equip_player(player: &Player) {
 //!     let inv = player.storage();

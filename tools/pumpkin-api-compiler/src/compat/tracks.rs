@@ -175,6 +175,7 @@ pub(crate) fn resource_method(old: &Resolve, route: &Route) -> Result<syn::Ident
 
 pub(crate) fn unchanged(route: &Route) -> bool {
     !route.retired_stub
+        && !route.discard_status
         && route.source == route.target
         && route.receiver.is_none()
         && route.resources.is_empty()

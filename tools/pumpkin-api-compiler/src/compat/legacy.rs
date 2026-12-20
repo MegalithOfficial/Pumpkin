@@ -4,7 +4,7 @@ use super::{
     services::{canonical, interface, interface_fn},
     types::{self, Definitions, Layout},
 };
-use crate::api::{Execution, Interface, Kind, Parameter, Value};
+use crate::api::{Execution, Interface, Parameter, Value};
 use heck::{ToSnakeCase, ToUpperCamelCase};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
@@ -115,31 +115,36 @@ fn method(
     let (target, name) = route.target.rsplit_once('/').ok_or("missing target")?;
     let module_name = target.rsplit('/').next().unwrap();
     let module = format_ident!("{}", module_name.to_snake_case());
-    let method = format_ident!("{}", name.to_snake_case());
     let f = interface_fn(current, target, name)?;
+    let resource = f
+        .kind
+        .resource()
+        .map(|id| {
+            current.types[id]
+                .name
+                .as_deref()
+                .ok_or("missing resource name")
+        })
+        .transpose()?;
+    let method = format_ident!("{}", f.item_name().to_snake_case());
+    let host_prefix = heck::ToUpperCamelCase::to_upper_camel_case(resource.unwrap_or_default());
     if source.kind.is_async() {
         if !f.kind.is_async() {
             return Err(format!("{legacy}: expected an async service target"));
         }
-        let call = quote!(<HasSelf<PluginHostState> as crate::pumpkin::plugin::#module::HostWithStore<PluginHostState>>::#method);
+        let host = format_ident!("Host{host_prefix}WithStore");
+        let call = quote!(<HasSelf<PluginHostState> as crate::pumpkin::plugin::#module::#host<PluginHostState>>::#method);
         return typed_method(current, f, handle, call, route, bindings, definitions);
     }
-    let Some(op) = modules
-        .iter()
-        .find(|m| m.name == module_name)
-        .and_then(|m| {
-            m.operations
-                .iter()
-                .find(|op| op.kind == Kind::Function && op.name == name)
-        })
-    else {
+    let Ok((_, op)) = crate::operations::operation(modules, &route.target) else {
         return Err(format!(
             "{} requires resolved Rust execution metadata",
             route.target
         ));
     };
     if op.execution == Execution::Sync {
-        let call = quote!(crate::pumpkin::plugin::#module::Host::#method);
+        let host = format_ident!("Host{host_prefix}");
+        let call = quote!(crate::pumpkin::plugin::#module::#host::#method);
         return typed_method(current, f, handle, call, route, bindings, definitions);
     }
     let mut types = wit_bindgen_core::Types::default();

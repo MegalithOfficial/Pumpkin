@@ -1539,6 +1539,7 @@ fn method_discard_status_method_projection_and_service_to_method_work() -> Resul
         .find(|r| r.source.ends_with("realm.paint"))
         .ok_or("missing paint route")?;
     assert!(paint.discard_status);
+    assert!(!tracks::unchanged(paint));
     let mob_speed = routes
         .iter()
         .find(|r| r.source.ends_with("mob.speed"))
@@ -1555,5 +1556,71 @@ fn method_discard_status_method_projection_and_service_to_method_work() -> Resul
         .ok_or("missing server.count route")?;
     assert_eq!(count.target, "fixture:api/world/[method]realm.count");
     assert_eq!(count.resources.get(&0), Some(&ResourceInput::Take));
+
+    // A retired service method forwarding a borrowed handle directly to a #[api(resource_method)]
+    // (without adapter or take_inputs) must emit HostRealm::count in legacy::generate.
+    let old_borrow = contract(
+        1,
+        r#"
+        interface %world {
+            resource server {
+                count: func(target: borrow<realm>) -> u32;
+            }
+            resource realm;
+        }
+        world plugin { import %world; }
+    "#,
+    )?;
+    let new_borrow = contract(
+        2,
+        r#"
+        interface %world {
+            resource realm {
+                count: func() -> u32;
+            }
+        }
+        world plugin { import %world; }
+    "#,
+    )?;
+    let mut borrow_rules = Rules::default();
+    borrow_rules.services.insert(
+        "fixture:api/world/type:server".into(),
+        Service {
+            to: "fixture:api/world".into(),
+            getter: None,
+            legacy_marker: Some("crate::Server".into()),
+            suspend: false,
+        },
+    );
+    borrow_rules.renames.insert(
+        "fixture:api/world/[method]server.count".into(),
+        "fixture:api/world/[method]realm.count".into(),
+    );
+    borrow_rules.parameter_renames.insert(
+        "fixture:api/world/[method]server.count/target".into(),
+        "self".into(),
+    );
+    let borrow_routes = plan(&[&old_borrow, &new_borrow], &[borrow_rules])?;
+    let host_mod = crate::api::discover(
+        "realms",
+        r#"
+        #[api(resource = "world")] pub type Realm = crate::Realm;
+        #[api(resource_method)] pub fn count(realm: &Realm) -> u32 { 0 }
+    "#,
+    )?;
+    let mut defs = types::Definitions::default();
+    let generated = legacy::emit(
+        &old_borrow,
+        &new_borrow,
+        &[host_mod],
+        &borrow_routes,
+        &RustBindings::default(),
+        &mut defs,
+    )?
+    .to_string();
+    assert!(
+        generated.contains("HostRealm :: count"),
+        "expected HostRealm::count in generated legacy adapter: {generated}"
+    );
     Ok(())
 }

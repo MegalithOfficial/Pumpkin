@@ -1104,7 +1104,7 @@ fn with_state(execution: Execution, body: TokenStream) -> TokenStream {
     }
 }
 
-fn operation<'a>(
+pub(crate) fn operation<'a>(
     modules: &'a [Interface],
     path: &str,
 ) -> Result<(&'a Interface, &'a Operation), String> {
@@ -1195,7 +1195,8 @@ pub(crate) fn resource_adapter(
         .resource_method
         .as_ref()
         .map_or(api.name.as_str(), |(owner, _)| owner.as_str());
-    let module = format_ident!("{}", wit_module.to_snake_case());
+    let wit_ident = format_ident!("{}", wit_module.to_snake_case());
+    let source_module = format_ident!("{}", api.name.to_snake_case());
     let mapped = op
         .resource
         .as_ref()
@@ -1205,7 +1206,7 @@ pub(crate) fn resource_adapter(
         .map_err(|e| e.to_string())?;
     let body = method(
         op,
-        &module,
+        &source_module,
         mapped.as_ref(),
         &api.mapped_resources,
         modules,
@@ -1214,7 +1215,7 @@ pub(crate) fn resource_adapter(
     Ok(quote! {
         const _: () = {
             #[allow(unused_imports, reason = "Imports depend on execution strategy and handle ownership")]
-            use crate::{Accessor, AccessorExt, HasSelf, PluginHostState, Resource, in_active_context, run_blocking, pumpkin::plugin::#module};
+            use crate::{Accessor, AccessorExt, HasSelf, PluginHostState, Resource, in_active_context, run_blocking, pumpkin::plugin::#wit_ident};
             #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::needless_pass_by_ref_mut, reason = "Historical import signature uses mutable host state")]
             impl PluginHostState { #body }
         };
@@ -1613,7 +1614,7 @@ pub fn opaque_handles(
         };
         let api = apis.iter().find(|api| &api.name == owner);
         let module = format_ident!("{}", owner.to_snake_case());
-        if api.is_none()
+        if !api.is_some_and(Interface::has_local_wit)
             && interface
                 .functions
                 .values()
@@ -1674,7 +1675,8 @@ pub fn opaque_handles(
             let mut direct = resource_drop(wire);
             let mut deferred = TokenStream::new();
             for (api, op) in methods {
-                let body = method(op, &module, None, &api.mapped_resources, apis, None)?;
+                let source = format_ident!("{}", api.name.to_snake_case());
+                let body = method(op, &source, None, &api.mapped_resources, apis, None)?;
                 if op.execution == Execution::Sync {
                     direct.extend(body);
                 } else {
