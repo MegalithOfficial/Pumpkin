@@ -5,6 +5,8 @@ use crate::{
 use pumpkin_core::{command::CommandSender, plugin::permissions::SERVER_SHUTDOWN};
 use pumpkin_macros::api;
 
+pub const API_SINCE: &str = "0.3.0";
+
 /// Sets the player idle timeout in minutes. Zero disables the timeout.
 #[api]
 pub fn set_idle_timeout(ctx: &HostContext<'_>, minutes: i32) -> HostResult<()> {

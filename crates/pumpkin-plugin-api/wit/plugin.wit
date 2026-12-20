@@ -111,6 +111,7 @@ interface attributes {
 
 // bans.wit
 // Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+@since(version = 0.3.0)
 interface bans {
     use uuid.{uuid};
 
@@ -3565,6 +3566,7 @@ interface block-entity {
 
 // blocks.wit
 // Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+@since(version = 0.3.0)
 interface blocks {
     use %world.{block};
     use %world.{block-state};
@@ -13025,6 +13027,7 @@ interface logging {
 
 // messages.wit
 // Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+@since(version = 0.3.0)
 interface messages {
     use text.{text-component};
 
@@ -13067,6 +13070,7 @@ interface metadata {
 
 // operators.wit
 // Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+@since(version = 0.3.0)
 interface operators {
     use permission.{permission-level};
     use uuid.{uuid};
@@ -15076,6 +15080,7 @@ interface screens {
 
 // server-control.wit
 // Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+@since(version = 0.3.0)
 interface server-control {
     use player.{server-link};
     use server-status.{difficulty};
@@ -15126,6 +15131,7 @@ interface server-control {
 
 // server-status.wit
 // Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+@since(version = 0.3.0)
 interface server-status {
     use common.{game-mode};
     use server.{difficulty};
@@ -17501,6 +17507,7 @@ interface status-effect {
 
 // tags.wit
 // Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+@since(version = 0.3.0)
 interface tags {
     /// Tests a block name against a tag such as `#minecraft:logs`.
     /// Unknown blocks and tags return false.
@@ -17638,6 +17645,7 @@ interface uuid {
 
 // whitelist.wit
 // Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+@since(version = 0.3.0)
 interface whitelist {
     use uuid.{uuid};
 

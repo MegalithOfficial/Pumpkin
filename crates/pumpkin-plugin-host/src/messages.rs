@@ -2,6 +2,8 @@ use crate::{HostContext, HostResult};
 use pumpkin_macros::api;
 use pumpkin_protocol::java::client::play::CDeleteChat;
 
+pub const API_SINCE: &str = "0.3.0";
+
 #[api(resource = "text")]
 pub type TextComponent = pumpkin_util::text::TextComponent;
 

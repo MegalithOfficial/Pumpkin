@@ -1,4 +1,5 @@
 // Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+@since(version = 0.3.0)
 interface tags {
     /// Tests a block name against a tag such as `#minecraft:logs`.
     /// Unknown blocks and tags return false.

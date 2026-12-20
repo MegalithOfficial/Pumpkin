@@ -4,6 +4,8 @@ use pumpkin_data::translation;
 use pumpkin_macros::api;
 use std::sync::atomic::Ordering;
 
+pub const API_SINCE: &str = "0.3.0";
+
 /// A player entry in the server whitelist.
 #[api]
 pub struct WhitelistEntry {

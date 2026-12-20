@@ -1,6 +1,8 @@
 use crate::{HostContext, HostResult};
 use pumpkin_macros::api;
 
+pub const API_SINCE: &str = "0.3.0";
+
 /// Returns whether the server difficulty is locked.
 #[api]
 pub fn is_difficulty_locked(ctx: &HostContext<'_>) -> HostResult<bool> {

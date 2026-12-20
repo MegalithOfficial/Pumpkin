@@ -6,6 +6,8 @@ use pumpkin_macros::api;
 use pumpkin_util::PermissionLvl;
 use std::sync::{PoisonError, RwLockReadGuard};
 
+pub const API_SINCE: &str = "0.3.0";
+
 /// An operator entry in the server configuration.
 #[api]
 pub struct OpEntry {

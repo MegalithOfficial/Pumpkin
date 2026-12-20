@@ -5,6 +5,8 @@ use pumpkin_data::{
 };
 use pumpkin_macros::api;
 
+pub const API_SINCE: &str = "0.3.0";
+
 fn names<T: Taggable>(tag: &str) -> Vec<String> {
     T::get_tag_values(tag)
         .unwrap_or_default()

@@ -254,6 +254,13 @@ fn api_files(
         if matches!(name, "plugin" | "event") {
             return Err(format!("reserved interface name {name}").into());
         }
+        // A generated interface states its version, so none can appear by accident.
+        if group.iter().all(|m| m.since.is_none()) {
+            return Err(format!(
+                "{name}: a module that creates a WIT interface must declare API_SINCE"
+            )
+            .into());
+        }
         world.push_str(&format!(
             "    import {};\n",
             wit_encoder::Ident::new(name.to_owned())

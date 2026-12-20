@@ -8,6 +8,8 @@ use pumpkin_util::text::TextComponent;
 use std::{net::IpAddr, sync::RwLockWriteGuard};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
+pub const API_SINCE: &str = "0.3.0";
+
 #[api(resource = "player")]
 pub type Player = crate::players::Player;
 

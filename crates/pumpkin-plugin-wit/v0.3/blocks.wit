@@ -1,4 +1,5 @@
 // Generated from pumpkin-plugin-host by pumpkin-api-compiler.
+@since(version = 0.3.0)
 interface blocks {
     use %world.{block};
     use %world.{block-state};

@@ -1,6 +1,8 @@
 use pumpkin_data::{Block as NativeBlock, BlockId, BlockState as NativeState, BlockStateId};
 use pumpkin_macros::api;
 
+pub const API_SINCE: &str = "0.3.0";
+
 #[api(import = "world")]
 pub type PistonBehavior = pumpkin_data::block_state::PistonBehavior;
 #[api(import = "world")]
