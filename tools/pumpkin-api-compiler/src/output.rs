@@ -62,9 +62,14 @@ impl events::Contract {
         interfaces.insert("event.wit".into(), wit);
         let modules = api::collect(Path::new(api::SOURCE))?;
         let mut files = self.inputs(&modules)?;
-        for module in modules.iter().filter(|m| m.external_wit) {
+        for module in &modules {
             let path = PathBuf::from(format!("{}.wit", module.name));
-            if let Some(candidate) = interfaces.remove(&path) {
+            if (module.external_wit
+                || interfaces
+                    .get(&path)
+                    .is_some_and(|c| c.contains(crate::MARKER)))
+                && let Some(candidate) = interfaces.remove(&path)
+            {
                 files.insert(path, candidate);
             }
         }
@@ -170,9 +175,11 @@ impl events::Contract {
                         .collect::<Vec<_>>()
                 })
                 .unwrap_or_default();
-            let is_external = matching.iter().any(|m| m.external_wit);
-            let discovered = !is_external && matching.iter().any(|m| m.has_local_wit());
-            if contents.contains(crate::MARKER) && matching.is_empty() {
+            let has_local_wit = matching.iter().any(|m| m.has_local_wit());
+            let is_external = matching.iter().any(|m| m.external_wit)
+                || (contents.contains(crate::MARKER) && has_local_wit);
+            let discovered = !is_external && has_local_wit;
+            if contents.contains(crate::MARKER) && !has_local_wit {
                 return Err(format!(
                     "{} has generated operations without a matching Rust module",
                     path.display()

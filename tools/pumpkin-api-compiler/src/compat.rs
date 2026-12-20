@@ -32,6 +32,9 @@ pub struct Rules {
     /// Original version and operation path to a typed historical-to-current adapter.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub direct: BTreeMap<String, BTreeMap<String, String>>,
+    /// Historical nominal type path (`pkg/iface/type:name`) moved or renamed to another nominal type path.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub type_renames: BTreeMap<String, String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub type_adapters: BTreeMap<String, TypeAdapter>,
     /// Historical operations allowed to synthesize newly required record fields.
@@ -413,6 +416,7 @@ pub(crate) fn plan_checked(
         routes = next;
         old = new;
     }
+    let mut types = wit_bindgen_core::Types::default();
     for route in routes.values().flatten().chain(&detached) {
         if let Some(receiver) = &route.receiver {
             let provider = receiver.getter.as_ref().unwrap_or(&route.source);
@@ -446,17 +450,15 @@ pub(crate) fn plan_checked(
         // use historical layouts except where a handle needs a live resource.
         let service = route.receiver.is_some();
         for (param, (_, key)) in f.params.iter().zip(&sig.params).skip(usize::from(service)) {
-            if route.retired_stub
-                && !wit_bindgen_core::Types::default()
-                    .type_info(versions[0], &param.ty)
-                    .has_own_handle
-            {
+            if route.retired_stub && !types.type_info(versions[0], &param.ty).has_own_handle {
                 continue;
             }
             if !service && !first.handles.contains(key) {
                 continue;
             }
-            if let Err(e) = services::adapter_input(versions[0], param.ty, first, old, route) {
+            if let Err(e) =
+                services::adapter_input(versions[0], &mut types, param.ty, first, old, route)
+            {
                 issues.insert(format!(
                     "{}: converter input {}: {e}",
                     route.source, param.name
@@ -468,7 +470,7 @@ pub(crate) fn plan_checked(
         }
         if let (Some(ty), Some(key)) = (f.result, &sig.result)
             && (service || first.handles.contains(key))
-            && let Err(e) = services::retained(versions[0], ty, first, old, &route.layout)
+            && let Err(e) = services::adapter_result(versions[0], &mut types, ty, first, old, route)
         {
             issues.insert(format!("{}: result: {e}", route.source));
         }
@@ -700,12 +702,24 @@ fn adjacent(
             issues.insert(format!("unknown migration source {key}"));
         }
     }
+    for (from, to) in &rules.type_renames {
+        if from == to {
+            issues.insert(format!("{from}: redundant type rename"));
+        }
+        if !old.declarations.contains_key(from) {
+            issues.insert(format!("unknown type rename source {from}"));
+        }
+        if !new.declarations.contains_key(to) {
+            issues.insert(format!("unknown type rename target {to}"));
+        }
+    }
     let mut conversions = types::Planner {
         layouts,
         old,
         new,
         rules,
         used: BTreeSet::new(),
+        used_type_renames: BTreeSet::new(),
         defaults: BTreeSet::new(),
         adapters: BTreeSet::new(),
     };

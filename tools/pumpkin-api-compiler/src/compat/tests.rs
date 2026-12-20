@@ -1624,3 +1624,128 @@ fn method_discard_status_method_projection_and_service_to_method_work() -> Resul
     );
     Ok(())
 }
+
+#[test]
+fn manual_adapter_allows_retained_record_with_updated_non_handle_field() -> Result<(), String> {
+    let old = contract(
+        1,
+        r#"
+        interface %world {
+            resource item;
+            enum tint { red, blue }
+            record offer { item: item, tint: tint }
+            get-offer: func() -> result<offer>;
+            set-offer: func(value: offer) -> result;
+        }
+        world plugin { import %world; }
+    "#,
+    )?;
+    let new = contract(
+        2,
+        r#"
+        interface common {
+            enum tint { red, blue, green }
+        }
+        interface %world {
+            use common.{tint};
+            resource item;
+            record offer { item: item, tint: tint }
+            get-offer: func() -> result<offer>;
+            set-offer: func(value: offer) -> result;
+        }
+        world plugin { import common; import %world; }
+    "#,
+    )?;
+    let mut rules = Rules::default();
+    rules
+        .adapters
+        .insert("fixture:api/world/get-offer".into(), "get_offer".into());
+    rules
+        .adapters
+        .insert("fixture:api/world/set-offer".into(), "set_offer".into());
+    let routes = plan(&[&old, &new], &[rules.clone()])?;
+    assert_eq!(routes.len(), 2);
+
+    // Dropping the handle resource inside the retained record must still be rejected.
+    let dropped_handle = contract(
+        2,
+        r#"
+        interface common {
+            enum tint { red, blue, green }
+        }
+        interface %world {
+            use common.{tint};
+            record offer { tint: tint }
+            get-offer: func() -> result<offer>;
+            set-offer: func(value: offer) -> result;
+        }
+        world plugin { import common; import %world; }
+    "#,
+    )?;
+    let err = plan(&[&old, &dropped_handle], &[rules]).expect_err("removed nested handle");
+    assert!(err.contains("item"), "unexpected error: {err}");
+    Ok(())
+}
+
+#[test]
+fn type_renames_auto_convert_identical_enums_and_records() -> Result<(), String> {
+    let old = contract(
+        1,
+        r#"
+        interface legacy {
+            enum color { red, blue }
+            record banner { color: color, label: string }
+            get-color: func() -> color;
+            set-banner: func(value: banner);
+        }
+        world plugin { import legacy; }
+    "#,
+    )?;
+    let new = contract(
+        2,
+        r#"
+        interface common {
+            enum color { red, blue }
+            record banner { color: color, label: string }
+        }
+        interface legacy {
+            use common.{color, banner};
+            get-color: func() -> color;
+            set-banner: func(value: banner);
+        }
+        world plugin { import common; import legacy; }
+    "#,
+    )?;
+    let mut rules = Rules::default();
+    rules.type_renames.insert(
+        "fixture:api/legacy/type:color".into(),
+        "fixture:api/common/type:color".into(),
+    );
+    rules.type_renames.insert(
+        "fixture:api/legacy/type:banner".into(),
+        "fixture:api/common/type:banner".into(),
+    );
+    let routes = plan(&[&old, &new], &[rules.clone()])?;
+    assert_eq!(routes.len(), 2);
+
+    // Adding a new enum variant is lossless on input (old -> new) but must still
+    // require an explicit to_legacy adapter on output (new -> old).
+    let widened = contract(
+        2,
+        r#"
+        interface common {
+            enum color { red, blue, green }
+            record banner { color: color, label: string }
+        }
+        interface legacy {
+            use common.{color, banner};
+            get-color: func() -> color;
+            set-banner: func(value: banner);
+        }
+        world plugin { import common; import legacy; }
+    "#,
+    )?;
+    let err = plan(&[&old, &widened], &[rules]).expect_err("widened output enum");
+    assert!(err.contains("to_legacy"), "unexpected error: {err}");
+    Ok(())
+}

@@ -250,15 +250,20 @@ pub(super) fn expand(
     Ok(result)
 }
 
-// A removed record can use its generated historical layout. Its fields must
-// still bind to live types so receiver failure can release owned handles.
+// Full-operation manual adapters can lift removed or updated records/variants
+// with generated historical layouts as long as every nested handle binds to a
+// live resource. Results still reject removed handle-bearing records.
 pub(super) fn adapter_input(
     old: &Resolve,
+    info: &mut wit_bindgen_core::Types,
     ty: Type,
     original: &Schema,
     new: &Schema,
     route: &super::Route,
 ) -> Result<(), String> {
+    if route.receiver.is_none() && route.adapter.is_some() {
+        return retained_handles(old, info, ty, original, new, &route.layout, true);
+    }
     let Type::Id(id) = ty else { return Ok(()) };
     let def = &old.types[canonical(old, id)];
     match &def.kind {
@@ -278,6 +283,72 @@ pub(super) fn adapter_input(
                 .try_for_each(|field| retained(old, field.ty, original, new, &route.layout))
         }
         _ => retained(old, ty, original, new, &route.layout),
+    }
+}
+
+pub(super) fn adapter_result(
+    old: &Resolve,
+    info: &mut wit_bindgen_core::Types,
+    ty: Type,
+    original: &Schema,
+    new: &Schema,
+    route: &super::Route,
+) -> Result<(), String> {
+    if route.receiver.is_none() && route.adapter.is_some() {
+        retained_handles(old, info, ty, original, new, &route.layout, false)
+    } else {
+        retained(old, ty, original, new, &route.layout)
+    }
+}
+
+fn retained_handles(
+    old: &Resolve,
+    info: &mut wit_bindgen_core::Types,
+    ty: Type,
+    original: &Schema,
+    new: &Schema,
+    layout: &super::types::Layout,
+    allow_removed: bool,
+) -> Result<(), String> {
+    let ty_info = info.type_info(old, &ty);
+    if !ty_info.has_own_handle && !ty_info.has_borrow_handle {
+        return Ok(());
+    }
+    let Type::Id(id) = ty else { return Ok(()) };
+    let def = &old.types[canonical(old, id)];
+    if let Some(key) = binding_key(old, def)?
+        && (matches!(def.kind, Kind::Resource)
+            || !layout.contains_key(&key)
+            || (!allow_removed && !new.declarations.contains_key(&key)))
+    {
+        return retained(old, ty, original, new, layout);
+    }
+    match &def.kind {
+        Kind::Record(record) => record.fields.iter().try_for_each(|field| {
+            retained_handles(old, info, field.ty, original, new, layout, allow_removed)
+        }),
+        Kind::Variant(variant) => variant
+            .cases
+            .iter()
+            .filter_map(|case| case.ty)
+            .try_for_each(|payload| {
+                retained_handles(old, info, payload, original, new, layout, allow_removed)
+            }),
+        Kind::Tuple(tuple) => tuple.types.iter().try_for_each(|t| {
+            retained_handles(old, info, *t, original, new, layout, allow_removed)
+        }),
+        Kind::List(t) | Kind::Option(t) => {
+            retained_handles(old, info, *t, original, new, layout, allow_removed)
+        }
+        Kind::Result(result) => {
+            result.ok.into_iter().chain(result.err).try_for_each(|t| {
+                retained_handles(old, info, t, original, new, layout, allow_removed)
+            })
+        }
+        Kind::Handle(Handle::Own(id) | Handle::Borrow(id)) => {
+            retained(old, Type::Id(*id), original, new, layout)
+        }
+        _ => retained(old, ty, original, new, layout),
     }
 }
 

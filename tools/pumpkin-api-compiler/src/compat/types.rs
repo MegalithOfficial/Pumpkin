@@ -105,11 +105,27 @@ pub(super) struct Planner<'a> {
     pub layouts: [&'a Layout; 2],
     pub rules: &'a Rules,
     pub used: BTreeSet<String>,
+    pub used_type_renames: BTreeSet<String>,
     pub defaults: BTreeSet<String>,
     pub adapters: BTreeSet<(String, bool)>,
 }
 
 impl Planner<'_> {
+    fn match_named(&mut self, old_path: &str, new_path: &str) -> bool {
+        if old_path == new_path {
+            true
+        } else if self
+            .rules
+            .type_renames
+            .get(old_path)
+            .is_some_and(|target| target == new_path)
+        {
+            self.used_type_renames.insert(old_path.into());
+            true
+        } else {
+            false
+        }
+    }
     fn custom(&mut self, key: &str, name: &str, input: bool) -> Result<Conversion, String> {
         syn::parse_str::<syn::Ident>(name).map_err(|_| format!("{key}: invalid adapter {name}"))?;
         self.adapters.insert((key.into(), input));
@@ -146,6 +162,11 @@ impl Planner<'_> {
                 issues.insert(format!("unused create declaration {key}"));
             }
         }
+        for path in self.rules.type_renames.keys() {
+            if !self.used_type_renames.contains(path) {
+                issues.insert(format!("unused type rename {path}"));
+            }
+        }
     }
 
     // A type-only converter cannot read host state. Even an explicit Rust
@@ -156,8 +177,21 @@ impl Planner<'_> {
         }
         match self.new.shapes.get(ty)? {
             Shape::Record(path) => {
-                let old = self.old.records.get(path).map_or(&[][..], Vec::as_slice);
-                let fields = self.rules.type_adapters.get(path);
+                let old_path = self
+                    .old
+                    .records
+                    .contains_key(path)
+                    .then_some(path.as_str())
+                    .or_else(|| {
+                        self.rules
+                            .type_renames
+                            .iter()
+                            .find_map(|(k, v)| (v == path).then_some(k.as_str()))
+                    });
+                let old = old_path
+                    .and_then(|p| self.old.records.get(p))
+                    .map_or(&[][..], Vec::as_slice);
+                let fields = old_path.and_then(|p| self.rules.type_adapters.get(p));
                 for (name, child) in &self.new.records[path] {
                     if !old.iter().any(|(n, _)| {
                         let rule = fields.and_then(|r| r.fields.get(n));
@@ -217,7 +251,7 @@ impl Planner<'_> {
             (
                 Some(Shape::Record(x) | Shape::Variant(x, _) | Shape::Enum(x)),
                 Some(Shape::Record(y) | Shape::Variant(y, _) | Shape::Enum(y)),
-            ) if x == y => self
+            ) if self.match_named(x, y) => self
                 .rules
                 .type_adapters
                 .get(x)
@@ -235,11 +269,28 @@ impl Planner<'_> {
             return self.custom(path, name, input);
         }
         match (a, b) {
-            (Some(Shape::Enum(x)), Some(Shape::Enum(y))) if x == y => {
-                Err(format!("{x} requires an explicit {direction} adapter"))
+            (Some(Shape::Enum(x)), Some(Shape::Enum(y))) if self.match_named(x, y) => {
+                let (src_cases, dst_cases, src_path, dst_path) = if input {
+                    (&self.old.enums[old], &self.new.enums[new], x, y)
+                } else {
+                    (&self.new.enums[new], &self.old.enums[old], y, x)
+                };
+                if src_cases.iter().all(|c| dst_cases.contains(c)) {
+                    Ok(Conversion::Variant(
+                        Named::new(src_path, self.layouts[from]),
+                        Named::new(dst_path, self.layouts[to]),
+                        src_cases.iter().map(|c| (c.clone(), None)).collect(),
+                    ))
+                } else {
+                    Err(format!("{x} requires an explicit {direction} adapter"))
+                }
             }
-            (Some(Shape::Record(x)), Some(Shape::Record(y))) if x == y => self.record(x, input, to),
-            (Some(Shape::Variant(x, old_cases)), Some(Shape::Variant(y, new_cases))) if x == y => {
+            (Some(Shape::Record(x)), Some(Shape::Record(y))) if self.match_named(x, y) => {
+                self.record(x, y, input, to)
+            }
+            (Some(Shape::Variant(x, old_cases)), Some(Shape::Variant(y, new_cases)))
+                if self.match_named(x, y) =>
+            {
                 if old_cases.len() != new_cases.len() {
                     return Err(format!(
                         "{x}: explicit {direction} variant adapter required"
@@ -257,9 +308,10 @@ impl Planner<'_> {
                     };
                     cases.push((name.clone(), payload));
                 }
+                let (src_path, dst_path) = if input { (x, y) } else { (y, x) };
                 Ok(Conversion::Variant(
-                    Named::new(x, self.layouts[from]),
-                    Named::new(y, self.layouts[to]),
+                    Named::new(src_path, self.layouts[from]),
+                    Named::new(dst_path, self.layouts[to]),
                     cases,
                 ))
             }
@@ -288,14 +340,20 @@ impl Planner<'_> {
         }
     }
 
-    fn record(&mut self, path: &str, input: bool, to: usize) -> Result<Conversion, String> {
-        let left = &self.old.records[path];
-        let right = &self.new.records[path];
-        let rule = self.rules.type_adapters.get(path);
+    fn record(
+        &mut self,
+        old_path: &str,
+        new_path: &str,
+        input: bool,
+        to: usize,
+    ) -> Result<Conversion, String> {
+        let left = &self.old.records[old_path];
+        let right = &self.new.records[new_path];
+        let rule = self.rules.type_adapters.get(old_path);
         let mut mapped = BTreeSet::new();
         let mut fields = Vec::new();
         for (name, ty) in left {
-            let key = format!("{path}/{name}");
+            let key = format!("{old_path}/{name}");
             let f = rule.and_then(|r| r.fields.get(name));
             if let Some(f) = f {
                 if f.remove
@@ -347,13 +405,14 @@ impl Planner<'_> {
         if input {
             for (name, ty) in right {
                 if !mapped.contains(name) {
-                    let key = format!("{path}/{name}");
+                    let key = format!("{old_path}/{name}");
                     fields.push((name.clone(), None, self.default(&key, ty, to)?));
                 }
             }
         }
+        let target = if input { new_path } else { old_path };
         Ok(Conversion::Record(
-            Named::new(path, self.layouts[to]),
+            Named::new(target, self.layouts[to]),
             fields,
         ))
     }
@@ -384,6 +443,13 @@ impl Conversion {
     pub fn then(self, next: Self) -> Self {
         match (self, next) {
             (Self::Identity, c) | (c, Self::Identity) => c,
+            (Self::Variant(src, _, a), Self::Variant(_, dst, b))
+                if a.iter().all(|(_, p)| p.is_none())
+                    && b.iter().all(|(_, p)| p.is_none())
+                    && a.iter().all(|(name, _)| b.iter().any(|(n, _)| n == name)) =>
+            {
+                Self::Variant(src, dst, a)
+            }
             (Self::List(a), Self::List(b)) => Self::List(Box::new(a.then(*b))),
             (Self::Option(a), Self::Option(b)) => Self::Option(Box::new(a.then(*b))),
             (a, b) => Self::Chain(Box::new(a), Box::new(b)),

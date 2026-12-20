@@ -391,6 +391,8 @@ pub fn collect(root: &Path) -> Result<Vec<Interface>, String> {
     let sources = RefCell::new(Sources::new(root)?);
     let mut interfaces = Vec::new();
     let names = Names::new("pumpkin_plugin_host", &file.items);
+    let mut parsed = Vec::new();
+    let mut module_interfaces = BTreeMap::new();
     for item in file.items {
         reject_unsupported(&item, &names, Some(&sources), true)?;
         let Item::Mod(module) = item else { continue };
@@ -403,15 +405,30 @@ pub fn collect(root: &Path) -> Result<Vec<Interface>, String> {
             return Err(format!("{name}: unsupported module path override"));
         }
         let path = root.join(format!("{name}.rs"));
-        let interface = if let Some((_, items)) = module.content {
-            analyze(&name, &items, Some(&sources), Some(&names))
+        let items = if let Some((_, items)) = module.content {
+            items
         } else {
             let dir = root.join(&name).join("mod.rs");
             let path = if path.is_file() { path } else { dir };
-            let file = syn::parse_file(&read(&path)?).map_err(|e| e.to_string())?;
-            analyze(&name, &file.items, Some(&sources), Some(&names))
-        }
-        .map_err(|e| format!("{}: {e}", name))?;
+            syn::parse_file(&read(&path)?)
+                .map_err(|e| e.to_string())?
+                .items
+        };
+        let iface = parse_api_interface(&items)
+            .map_err(|e| format!("{name}: {e}"))?
+            .unwrap_or_else(|| name.to_kebab_case());
+        module_interfaces.insert(name.clone(), iface);
+        parsed.push((name, items));
+    }
+    for (name, items) in parsed {
+        let interface = analyze(
+            &name,
+            &items,
+            Some(&sources),
+            Some(&names),
+            Some(&module_interfaces),
+        )
+        .map_err(|e| format!("{name}: {e}"))?;
         if !interface.has_local_wit()
             && interface.operations.is_empty()
             && interface.owned_types.is_empty()
@@ -427,10 +444,10 @@ pub fn collect(root: &Path) -> Result<Vec<Interface>, String> {
         .flat_map(|api| api.imports.iter().cloned())
         .collect::<BTreeSet<_>>();
     for (provider, ty) in requested {
-        if let Some(api) = interfaces.iter_mut().find(|api| api.name == provider)
-            && let Some(import) = api.imported_enums.get(&ty)
-        {
-            api.imports.insert((import.owner.clone(), ty));
+        for api in interfaces.iter_mut().filter(|api| api.name == provider) {
+            if let Some(import) = api.imported_enums.get(&ty) {
+                api.imports.insert((import.owner.clone(), ty.clone()));
+            }
         }
     }
     // Validate cross-module collisions when multiple Rust modules share an API_INTERFACE.
@@ -542,7 +559,7 @@ pub fn collect(root: &Path) -> Result<Vec<Interface>, String> {
 
 pub fn discover(name: &str, src: &str) -> Result<Interface, String> {
     let file = syn::parse_file(src).map_err(|e| e.to_string())?;
-    analyze(name, &file.items, None, None)
+    analyze(name, &file.items, None, None, None)
 }
 
 struct Resolver<'a> {
@@ -552,6 +569,8 @@ struct Resolver<'a> {
     visiting: RefCell<BTreeSet<String>>,
     names: Names,
     module: &'a str,
+    interface_name: String,
+    module_interfaces: Option<&'a BTreeMap<String, String>>,
     values: BTreeMap<String, String>,
     handles: BTreeMap<String, String>,
     mapped: BTreeSet<String>,
@@ -886,8 +905,16 @@ impl Resolver<'_> {
                             && let Some(module) = module.strip_prefix("pumpkin_plugin_host::")
                             && !module.contains("::")
                         {
+                            let target = self
+                                .module_interfaces
+                                .and_then(|map| map.get(module))
+                                .cloned()
+                                .unwrap_or_else(|| module.to_kebab_case());
+                            if target == self.interface_name {
+                                return Ok(Value::Named(name.into()));
+                            }
                             return Ok(Value::Imported {
-                                module: module.to_kebab_case(),
+                                module: target,
                                 name: name.into(),
                             });
                         }
@@ -1288,15 +1315,50 @@ fn reject_unsupported(
     Ok(())
 }
 
+fn parse_api_interface(items: &[Item]) -> Result<Option<String>, String> {
+    let mut explicit = None;
+    for item in items {
+        let Item::Const(c) = item else { continue };
+        if c.ident != "API_INTERFACE" {
+            continue;
+        }
+        unconditional(&c.attrs)?;
+        let syn::Expr::Lit(syn::ExprLit {
+            lit: syn::Lit::Str(iface),
+            ..
+        }) = c.expr.as_ref()
+        else {
+            return Err("API_INTERFACE requires a kebab-case string literal".into());
+        };
+        let iface = iface.value();
+        if iface.is_empty()
+            || iface != iface.to_kebab_case()
+            || !valid_identifier(&iface.to_snake_case())
+            || matches!(iface.as_str(), "plugin" | "event")
+        {
+            return Err(format!("invalid API_INTERFACE {iface}"));
+        }
+        if explicit.replace(iface).is_some() {
+            return Err("duplicate API_INTERFACE declaration".into());
+        }
+    }
+    Ok(explicit)
+}
+
 fn analyze(
     name: &str,
     items: &[Item],
     sources: Option<&RefCell<Sources>>,
     parent: Option<&Names>,
+    module_interfaces: Option<&BTreeMap<String, String>>,
 ) -> Result<Interface, String> {
     if !valid_identifier(name) {
         return Err(format!("invalid interface name {name}"));
     }
+    let explicit_interface = parse_api_interface(items)?;
+    let interface_name = explicit_interface
+        .clone()
+        .unwrap_or_else(|| name.to_kebab_case());
     let module = format!("pumpkin_plugin_host::{name}");
     let mut names = Names::new(&module, items);
     if let Some(parent) = parent {
@@ -1316,6 +1378,8 @@ fn analyze(
         visiting: RefCell::default(),
         names,
         module: &module,
+        interface_name,
+        module_interfaces,
         values: BTreeMap::new(),
         handles: BTreeMap::new(),
         mapped: BTreeSet::new(),
@@ -1328,35 +1392,13 @@ fn analyze(
         resources: BTreeMap::new(),
     };
     let mut since = None;
-    let mut explicit_interface = None;
     let mut types = Vec::new();
     let mut operations = Vec::new();
     let mut seen = BTreeSet::new();
     for item in items {
         reject_unsupported(item, &resolver.names, sources, false)?;
         let (attrs, ident, vis, generics) = match item {
-            Item::Const(c) if c.ident == "API_INTERFACE" => {
-                unconditional(&c.attrs)?;
-                let syn::Expr::Lit(syn::ExprLit {
-                    lit: syn::Lit::Str(iface),
-                    ..
-                }) = c.expr.as_ref()
-                else {
-                    return Err("API_INTERFACE requires a kebab-case string literal".into());
-                };
-                let iface = iface.value();
-                if iface.is_empty()
-                    || iface != iface.to_kebab_case()
-                    || !valid_identifier(&iface.to_snake_case())
-                    || matches!(iface.as_str(), "plugin" | "event")
-                {
-                    return Err(format!("invalid API_INTERFACE {iface}"));
-                }
-                if explicit_interface.replace(iface).is_some() {
-                    return Err("duplicate API_INTERFACE declaration".into());
-                }
-                continue;
-            }
+            Item::Const(c) if c.ident == "API_INTERFACE" => continue,
             Item::Const(c) if c.ident == "API_SINCE" => {
                 unconditional(&c.attrs)?;
                 let syn::Expr::Lit(syn::ExprLit {
