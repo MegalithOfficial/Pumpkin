@@ -1,7 +1,7 @@
 @since(version = 0.1.0)
 interface event {
     use common.{block-pos, game-mode, hand, position, click-type};
-    use item-stack.{item-stack};
+    use item-stack.{item-stack, enchantment-value};
     use enchantments.{enchantment};
     use damage-types.{damage-type};
     use screens.{screen};
@@ -99,11 +99,6 @@ interface event {
         cost: s32,
         enchantment-id: s32,
         enchantment-level: s32
-    }
-
-    record enchantment-value {
-        enchantment: enchantment,
-        level: u32
     }
 
     // Generated declarations

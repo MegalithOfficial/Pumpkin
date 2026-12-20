@@ -54,7 +54,7 @@ macro_rules! sdk_exports {
     (types common) => {
         pub use $crate::host::common:: { InexpressibleHostType, RawTextComponent,
         NbtEntry, NbtTag, NbtTree, BlockPos, Position, Hand, GameMode, NamedColor,
-        RgbColor, ArgbColor, ClickType, EntityPose, Locale };
+        DyeColor, RgbColor, ArgbColor, ClickType, EntityPose, Locale };
     };
     (common) => {
         sdk_exports!(types common);
@@ -102,7 +102,7 @@ macro_rules! sdk_exports {
         sdk_exports!(types inventory);
     };
     (types block_entity) => {
-        pub use $crate::host::block_entity:: { DyeColor, SignText, BannerBlockEntity,
+        pub use $crate::host::block_entity:: { SignText, BannerBlockEntity,
         BarrelBlockEntity, BeaconBlockEntity, BedBlockEntity, BeehiveBlockEntity,
         BellBlockEntity, BlastingFurnaceBlockEntity, BlockEntity,
         BrewingStandBlockEntity, BrushableBlockBlockEntity,
@@ -183,7 +183,7 @@ macro_rules! sdk_exports {
     };
     (types world) => {
         pub use $crate::host::world:: { EquipmentSlot, PistonBehavior, PathNodeType,
-        DyeColor, VillagerProfession, ExplosionInteraction, BlockFlags, Flammable,
+        VillagerProfession, ExplosionInteraction, BlockFlags, Flammable,
         NoteblockInstrument, Block, BlockStateId, Entity, LivingEntity, Mob,
         RayTraceEntityResult, WorldDifficulty, HeightmapType, BoundingBox, BlockState,
         WorldSpawnLocation, BlockDirection, RayTraceBlockResult, World, PhaseMode,
@@ -430,9 +430,9 @@ macro_rules! sdk_exports {
     (types command) => {
         pub use $crate::host::command:: { CommandError, SuggestionRequest,
         CommandSuggestion, CommandSuggestions, EntityArgument, CommandSenderType,
-        PermissionLevel, SuggestionType, BossbarColor, BossbarStyle, SoundCategory,
-        EntityAnchor, Number, NotInBounds, Arg, StringType, ArgumentType, Command,
-        CommandNode, CommandSender, ConsumedArgs };
+        SuggestionType, BossbarColor, BossbarStyle, EntityAnchor, Number, NotInBounds,
+        Arg, StringType, ArgumentType, Command, CommandNode, CommandSender, ConsumedArgs
+        };
     };
     (command) => {
         sdk_exports!(types command);
@@ -475,22 +475,22 @@ macro_rules! sdk_exports {
         pub use $crate::host::event:: { ServerboundPacket, ClientboundPacket,
         EventPriority, PlayerFishState, EntityInteractionAction, InteractAction,
         ServerListPingAddress, ServerLoadType, RawPacket, JavaConnectionState,
-        TargetReason, EnchantmentOffer, EnchantmentValue, PlayerJoinEvent,
-        PlayerLeaveEvent, PlayerTransferEvent, PlayerLoginEvent, PlayerChatEvent,
-        PlayerCommandSendEvent, PlayerPermissionCheckEvent, PlayerMoveEvent,
-        PlayerTeleportEvent, PlayerChangeWorldEvent, PlayerRespawnEvent,
-        PlayerExpChangeEvent, PlayerItemHeldEvent, PlayerChangedMainHandEvent,
-        PlayerGamemodeChangeEvent, PlayerCustomPayloadEvent, PlayerFishEvent,
-        PlayerEggThrowEvent, PlayerInteractUnknownEntityEvent, PlayerInteractEntityEvent,
-        PlayerInteractEvent, PlayerToggleSneakEvent, PlayerToggleFlightEvent,
-        PlayerToggleSprintEvent, InventoryClickEvent, InventoryCloseEvent,
-        BlockRedstoneEvent, BlockBreakEvent, BlockBurnEvent, BlockDestroyEvent,
-        BlockCanBuildEvent, BlockGrowEvent, BlockPlaceEvent, BedrockFormResponseEvent,
-        DialogClickActionEvent, DialogShowEvent, DialogClearEvent, ServerCommandEvent,
-        ServerListPingEvent, ServerLoadEvent, SpawnChangeEvent, ServerBroadcastEvent,
-        ServerTickStartEvent, ServerTickEndEvent, TabCompleteEvent, PluginEnableEvent,
-        PluginDisableEvent, ServiceRegisterEvent, ServiceUnregisterEvent,
-        PacketReceivedEvent, PacketSentEvent, JavaConnectionPacketReceivedEvent,
+        TargetReason, EnchantmentOffer, PlayerJoinEvent, PlayerLeaveEvent,
+        PlayerTransferEvent, PlayerLoginEvent, PlayerChatEvent, PlayerCommandSendEvent,
+        PlayerPermissionCheckEvent, PlayerMoveEvent, PlayerTeleportEvent,
+        PlayerChangeWorldEvent, PlayerRespawnEvent, PlayerExpChangeEvent,
+        PlayerItemHeldEvent, PlayerChangedMainHandEvent, PlayerGamemodeChangeEvent,
+        PlayerCustomPayloadEvent, PlayerFishEvent, PlayerEggThrowEvent,
+        PlayerInteractUnknownEntityEvent, PlayerInteractEntityEvent, PlayerInteractEvent,
+        PlayerToggleSneakEvent, PlayerToggleFlightEvent, PlayerToggleSprintEvent,
+        InventoryClickEvent, InventoryCloseEvent, BlockRedstoneEvent, BlockBreakEvent,
+        BlockBurnEvent, BlockDestroyEvent, BlockCanBuildEvent, BlockGrowEvent,
+        BlockPlaceEvent, BedrockFormResponseEvent, DialogClickActionEvent,
+        DialogShowEvent, DialogClearEvent, ServerCommandEvent, ServerListPingEvent,
+        ServerLoadEvent, SpawnChangeEvent, ServerBroadcastEvent, ServerTickStartEvent,
+        ServerTickEndEvent, TabCompleteEvent, PluginEnableEvent, PluginDisableEvent,
+        ServiceRegisterEvent, ServiceUnregisterEvent, PacketReceivedEvent,
+        PacketSentEvent, JavaConnectionPacketReceivedEvent,
         JavaConnectionPacketSentEvent, BedrockConnectionPacketReceivedEvent,
         BedrockConnectionPacketSentEvent, ChunkLoadEvent, ChunkSaveEvent, ChunkSendEvent,
         EntityDamageEvent, EntityDeathEvent, PlayerDeathEvent, EntitySpawnEvent,

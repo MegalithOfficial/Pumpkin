@@ -273,8 +273,8 @@ pub fn look_at_entity(mob: &Mob, target: &Entity) -> HostResult<()> {
     Ok(())
 }
 
-#[api(import = "world")]
-pub type DyeColor = pumpkin_data::dye_color::DyeColor;
+#[api(import = "common", name = "dye-color")]
+pub type DyeColor = crate::block_entity::DyeColor;
 #[api(import = "world")]
 pub type BlockDirection = pumpkin_data::BlockDirection;
 #[api(import = "world")]

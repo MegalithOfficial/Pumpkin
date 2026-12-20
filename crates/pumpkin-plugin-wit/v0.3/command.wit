@@ -6,6 +6,8 @@ interface command {
     use common.{position, block-pos, locale, game-mode};
     use item-stack.{item-stack};
     use server.{difficulty};
+    use permission.{permission-level};
+    use sounds.{sound-category};
     use text.{text-component};
 
     variant command-error {
@@ -44,14 +46,6 @@ interface command {
         player(player),
         command-block(tuple<command-block-entity, %world>),
         dummy,
-    }
-
-    enum permission-level {
-        zero,
-        one,
-        two,
-        three,
-        four,
     }
 
     enum suggestion-type {
@@ -108,19 +102,6 @@ interface command {
         notches10,
         notches12,
         notches20,
-    }
-
-    enum sound-category {
-        master,
-        music,
-        records,
-        weather,
-        blocks,
-        hostile,
-        neutral,
-        players,
-        ambient,
-        voice,
     }
 
     enum entity-anchor {

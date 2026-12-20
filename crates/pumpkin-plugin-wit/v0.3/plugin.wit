@@ -14,13 +14,13 @@ world plugin {
 
     // --- Host-provided imports ---
 
-    /// Provides global server information and player lookup.
+    /// Provides shared server difficulty and dimension types.
     import server;
     /// Provides command registration and argument parsing.
     import command;
-    /// Provides world information and block manipulation.
+    /// Provides world, entity, living-entity, and mob operations.
     import %world;
-    /// Provides entity types and manipulation.
+    /// Re-exports entity handle and state types from world.
     import entity;
     /// Provides Bedrock custom forms.
     import forms;

@@ -113,8 +113,7 @@ pub type World = crate::worlds::World;
 pub type TextComponent = pumpkin_util::text::TextComponent;
 #[api(import = "common", name = "position")]
 pub type Position = pumpkin_util::math::vector3::Vector3<f64>;
-#[api(import = "command", name = "permission-level", structural)]
-pub type PermissionLevel = pumpkin_util::PermissionLvl;
+use crate::permission::PermissionLevel;
 #[api(mapped)]
 pub type CommandSenderType = Sender;
 #[api(mapped)]
@@ -177,12 +176,12 @@ impl CommandSender {
 
     #[must_use]
     pub fn permission_level(&self) -> PermissionLevel {
-        self.0.permission_lvl()
+        self.0.permission_lvl().into()
     }
 
     #[must_use]
     pub fn has_permission_level(&self, level: PermissionLevel) -> bool {
-        self.permission_level() >= level
+        self.0.permission_lvl() >= level.into()
     }
 
     /// Checks a named permission using the server's permission manager.

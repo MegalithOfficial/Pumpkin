@@ -1932,6 +1932,41 @@ pub(super) fn bedrock_set_ability(
 
 use super::v0_2_world as old_mob;
 
+macro_rules! map_dye_color {
+    ($value:expr, $from:ident => $to:ident) => {
+        match $value {
+            $from::White => $to::White,
+            $from::Orange => $to::Orange,
+            $from::Magenta => $to::Magenta,
+            $from::LightBlue => $to::LightBlue,
+            $from::Yellow => $to::Yellow,
+            $from::Lime => $to::Lime,
+            $from::Pink => $to::Pink,
+            $from::Gray => $to::Gray,
+            $from::LightGray => $to::LightGray,
+            $from::Cyan => $to::Cyan,
+            $from::Purple => $to::Purple,
+            $from::Blue => $to::Blue,
+            $from::Brown => $to::Brown,
+            $from::Green => $to::Green,
+            $from::Red => $to::Red,
+            $from::Black => $to::Black,
+        }
+    };
+}
+
+fn common_dye_to_world(value: pumpkin_data::dye_color::DyeColor) -> old_mob::DyeColor {
+    use crate::pumpkin::plugin::common::DyeColor as Current;
+    use old_mob::DyeColor as Old;
+    map_dye_color!(Current::from(value), Current => Old)
+}
+
+fn world_dye_to_common(value: old_mob::DyeColor) -> pumpkin_data::dye_color::DyeColor {
+    use crate::pumpkin::plugin::common::DyeColor as Current;
+    use old_mob::DyeColor as Old;
+    map_dye_color!(value, Old => Current).into()
+}
+
 #[expect(clippy::needless_pass_by_value, reason = "Borrowed WIT receiver")]
 pub(super) fn mob_data(
     state: &PluginHostState,
@@ -1941,16 +1976,24 @@ pub(super) fn mob_data(
     use mob_control::MobData;
     let entity = state.get(&mob)?;
     Ok(match mob_control::data(entity) {
-        MobData::Sheep(value) => old_mob::MobData::Sheep(value.into()),
+        MobData::Sheep(value) => old_mob::MobData::Sheep(old_mob::SheepData {
+            color: common_dye_to_world(value.color),
+            is_sheared: value.is_sheared,
+        }),
         MobData::Wolf(value) => old_mob::MobData::Wolf(old_mob::WolfData {
             is_tamed: value.is_tamed,
             owner: value.owner.map(Into::into),
             is_sitting: value.is_sitting,
-            collar_color: value.collar_color.into(),
+            collar_color: common_dye_to_world(value.collar_color),
             is_angry: false,
             is_begging: false,
         }),
-        MobData::Cat(value) => old_mob::MobData::Cat(value.into()),
+        MobData::Cat(value) => old_mob::MobData::Cat(old_mob::CatData {
+            is_tamed: value.is_tamed,
+            owner: value.owner.map(Into::into),
+            is_sitting: value.is_sitting,
+            collar_color: common_dye_to_world(value.collar_color),
+        }),
         MobData::Villager(value) => old_mob::MobData::Villager(value.into()),
         MobData::Creeper(value) => old_mob::MobData::Creeper(value.into()),
         MobData::Slime(value) => old_mob::MobData::Slime(value.into()),
@@ -1967,7 +2010,11 @@ pub(super) fn mob_data(
             in_love_ticks: 0,
         }),
         MobData::Zombie(value) => old_mob::MobData::Zombie(value.into()),
-        MobData::Shulker(value) => old_mob::MobData::Shulker(value.into()),
+        MobData::Shulker(value) => old_mob::MobData::Shulker(old_mob::ShulkerData {
+            attached_face: value.attached_face.into(),
+            peek_amount: value.peek_amount,
+            color: value.color.map(common_dye_to_world),
+        }),
         MobData::Generic => {
             entity
                 .get_living_entity()
@@ -1993,21 +2040,21 @@ pub(super) fn mob_set_data(
     let entity = state.get(&mob)?;
     let current = match data {
         MobData::Sheep(value) => mob_control::MobData::Sheep(mob_control::SheepData {
-            color: value.color.into(),
+            color: world_dye_to_common(value.color),
             is_sheared: value.is_sheared,
         }),
         MobData::Wolf(value) => mob_control::MobData::Wolf(mob_control::WolfData {
             is_tamed: value.is_tamed,
             owner: value.owner.map(Into::into),
             is_sitting: value.is_sitting,
-            collar_color: value.collar_color.into(),
+            collar_color: world_dye_to_common(value.collar_color),
             is_angry: value.is_angry,
         }),
         MobData::Cat(value) => mob_control::MobData::Cat(mob_control::CatData {
             is_tamed: value.is_tamed,
             owner: value.owner.map(Into::into),
             is_sitting: value.is_sitting,
-            collar_color: value.collar_color.into(),
+            collar_color: world_dye_to_common(value.collar_color),
         }),
         MobData::Villager(value) => {
             // Released writes changed the raw trades metadata without refreshing client state or offers.
@@ -2073,7 +2120,7 @@ pub(super) fn mob_set_data(
         MobData::Shulker(value) => mob_control::MobData::Shulker(mob_control::ShulkerData {
             attached_face: value.attached_face.into(),
             peek_amount: value.peek_amount,
-            color: value.color.map(Into::into),
+            color: value.color.map(world_dye_to_common),
         }),
         MobData::Generic => return Ok(true),
     };
@@ -2103,6 +2150,105 @@ pub(super) fn context_server(
 ) -> wasmtime::Result<Resource<crate::server::Server>> {
     let server = state.get(&context)?.core.server.clone();
     state.add(server)
+}
+
+pub(super) fn command_consumed_arg_value(
+    state: &mut PluginHostState,
+    args: Resource<crate::pumpkin::plugin::command::ConsumedArgs>,
+    key: String,
+) -> wasmtime::Result<super::v0_2_command::Arg> {
+    use super::v0_2_command::{Arg as Old, SoundCategory as OldCat};
+    use crate::pumpkin::plugin::command::{Arg as Current, HostConsumedArgs};
+    use crate::pumpkin::plugin::sounds::SoundCategory as CurrentCat;
+    Ok(match HostConsumedArgs::get_value(state, args, key)? {
+        Current::Simple(v) => Old::Simple(v),
+        Current::Msg(v) => Old::Msg(v),
+        Current::Bool(v) => Old::Bool(v),
+        Current::Item(v) => Old::Item(v),
+        Current::ItemPredicate(v) => Old::ItemPredicate(v),
+        Current::ResourceLocation(v) => Old::ResourceLocation(v),
+        Current::Block(v) => Old::Block(v),
+        Current::BlockPredicate(v) => Old::BlockPredicate(v),
+        Current::Time(v) => Old::Time(v),
+        Current::Num(v) => Old::Num(v),
+        Current::BlockPos(v) => Old::BlockPos(v),
+        Current::Pos3d(v) => Old::Pos3d(v),
+        Current::Pos2d(v) => Old::Pos2d(v),
+        Current::Rotation(v) => Old::Rotation(v),
+        Current::Gamemode(v) => Old::Gamemode(v),
+        Current::Difficulty(v) => Old::Difficulty(v),
+        Current::Players(v) => Old::Players(v),
+        Current::Particle(v) => Old::Particle(v),
+        Current::TextComponent(v) => Old::TextComponent(v),
+        Current::BossbarColor(v) => Old::BossbarColor(v),
+        Current::BossbarStyle(v) => Old::BossbarStyle(v),
+        Current::SoundCategory(cat) => Old::SoundCategory(match cat {
+            CurrentCat::Master | CurrentCat::Ui => OldCat::Master,
+            CurrentCat::Music => OldCat::Music,
+            CurrentCat::Records => OldCat::Records,
+            CurrentCat::Weather => OldCat::Weather,
+            CurrentCat::Blocks => OldCat::Blocks,
+            CurrentCat::Hostile => OldCat::Hostile,
+            CurrentCat::Neutral => OldCat::Neutral,
+            CurrentCat::Players => OldCat::Players,
+            CurrentCat::Ambient => OldCat::Ambient,
+            CurrentCat::Voice => OldCat::Voice,
+        }),
+        Current::DamageType(v) => Old::DamageType(v),
+        Current::Effect(v) => Old::Effect(v),
+        Current::Enchantment(v) => Old::Enchantment(v),
+        Current::Advancement(v) => Old::Advancement(v),
+        Current::EntityAnchor(v) => Old::EntityAnchor(v),
+    })
+}
+
+pub(super) fn event_get_enchant_item(
+    state: &mut PluginHostState,
+    event: Resource<crate::pumpkin::plugin::event::Event>,
+) -> wasmtime::Result<Result<super::v0_2_event::EnchantItemEvent, ()>> {
+    use crate::pumpkin::plugin::event::HostEvent;
+    Ok(
+        HostEvent::get_enchant_item(state, event)?.map(|ev| super::v0_2_event::EnchantItemEvent {
+            player: ev.player,
+            item: ev.item,
+            option: ev.option,
+            cost: ev.cost,
+            enchantments_to_add: ev
+                .enchantments_to_add
+                .into_iter()
+                .map(|e| super::v0_2_event::EnchantmentValue {
+                    enchantment: e.enchantment,
+                    level: e.level,
+                })
+                .collect(),
+            cancelled: ev.cancelled,
+        }),
+    )
+}
+
+pub(super) fn event_set_enchant_item(
+    state: &mut PluginHostState,
+    event: Resource<crate::pumpkin::plugin::event::Event>,
+    data: super::v0_2_event::EnchantItemEvent,
+) -> wasmtime::Result<Result<(), ()>> {
+    use crate::pumpkin::plugin::event::{EnchantItemEvent, HostEvent};
+    use crate::pumpkin::plugin::item_stack::EnchantmentValue;
+    let current = EnchantItemEvent {
+        player: data.player,
+        item: data.item,
+        option: data.option,
+        cost: data.cost,
+        enchantments_to_add: data
+            .enchantments_to_add
+            .into_iter()
+            .map(|e| EnchantmentValue {
+                enchantment: e.enchantment,
+                level: e.level,
+            })
+            .collect(),
+        cancelled: data.cancelled,
+    };
+    HostEvent::set_enchant_item(state, event, current)
 }
 
 #[cfg(test)]

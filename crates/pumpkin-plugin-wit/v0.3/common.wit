@@ -85,6 +85,26 @@ interface common {
         white,
     }
 
+    /// Standard Minecraft dye colors used for mobs, signs, and colored blocks.
+    enum dye-color {
+        white,
+        orange,
+        magenta,
+        light-blue,
+        yellow,
+        lime,
+        pink,
+        gray,
+        light-gray,
+        cyan,
+        purple,
+        blue,
+        brown,
+        green,
+        red,
+        black,
+    }
+
     /// An RGB color represented by its red, green, and blue components.
     record rgb-color {
         r: u8,

@@ -1,27 +1,8 @@
 @since(version = 0.1.0)
 interface block-entity {
-    use common.{block-pos, nbt-tree};
+    use common.{block-pos, nbt-tree, dye-color};
     use item-stack.{item-stack};
     use inventory.{inventory};
-
-    enum dye-color {
-        white,
-        orange,
-        magenta,
-        light-blue,
-        yellow,
-        lime,
-        pink,
-        gray,
-        light-gray,
-        cyan,
-        purple,
-        blue,
-        brown,
-        green,
-        red,
-        black,
-    }
 
     variant block-entity-type {
         command-block-entity(command-block-entity),

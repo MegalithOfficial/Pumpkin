@@ -129,39 +129,7 @@ impl Arg {
                     pumpkin::plugin::command::BossbarStyle::Notches20
                 }
             }),
-            OwnedArg::SoundCategory(s) => Self::SoundCategory(match s {
-                pumpkin_data::sound::SoundCategory::Master
-                | pumpkin_data::sound::SoundCategory::Ui => {
-                    pumpkin::plugin::command::SoundCategory::Master
-                }
-                pumpkin_data::sound::SoundCategory::Music => {
-                    pumpkin::plugin::command::SoundCategory::Music
-                }
-                pumpkin_data::sound::SoundCategory::Records => {
-                    pumpkin::plugin::command::SoundCategory::Records
-                }
-                pumpkin_data::sound::SoundCategory::Weather => {
-                    pumpkin::plugin::command::SoundCategory::Weather
-                }
-                pumpkin_data::sound::SoundCategory::Blocks => {
-                    pumpkin::plugin::command::SoundCategory::Blocks
-                }
-                pumpkin_data::sound::SoundCategory::Hostile => {
-                    pumpkin::plugin::command::SoundCategory::Hostile
-                }
-                pumpkin_data::sound::SoundCategory::Neutral => {
-                    pumpkin::plugin::command::SoundCategory::Neutral
-                }
-                pumpkin_data::sound::SoundCategory::Players => {
-                    pumpkin::plugin::command::SoundCategory::Players
-                }
-                pumpkin_data::sound::SoundCategory::Ambient => {
-                    pumpkin::plugin::command::SoundCategory::Ambient
-                }
-                pumpkin_data::sound::SoundCategory::Voice => {
-                    pumpkin::plugin::command::SoundCategory::Voice
-                }
-            }),
+            OwnedArg::SoundCategory(s) => Self::SoundCategory(s.into()),
             OwnedArg::DamageType(d) => Self::DamageType(d.message_id.to_string()),
             OwnedArg::Effect(e) => Self::Effect(e.minecraft_name.to_string()),
             OwnedArg::Enchantment(e) => Self::Enchantment(e.name.to_string()),

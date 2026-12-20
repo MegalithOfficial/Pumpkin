@@ -1,6 +1,6 @@
 @since(version = 0.1.0)
 interface %world {
-    use common.{position, entity-pose, block-pos, nbt-tree, hand};
+    use common.{position, entity-pose, block-pos, nbt-tree, hand, dye-color};
     use block-entity.{block-entity, command-block-entity};
     use text.{text-component};
     use entity-types.{entity-type};
@@ -73,26 +73,6 @@ interface %world {
         cocoa,
         damage-cautious,
         danger-trapdoor,
-    }
-
-    /// Minecraft 16 dye colors.
-    enum dye-color {
-        white,
-        orange,
-        magenta,
-        light-blue,
-        yellow,
-        lime,
-        pink,
-        gray,
-        light-gray,
-        cyan,
-        purple,
-        blue,
-        brown,
-        green,
-        red,
-        black,
     }
 
     /// Villager profession identifiers.

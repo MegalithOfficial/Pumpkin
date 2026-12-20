@@ -14,7 +14,7 @@ pub type BlockPos = pumpkin_util::math::position::BlockPos;
 pub type NbtInput = crate::item_stack::NbtInput;
 #[api(import = "common", name = "nbt-tree")]
 pub type NbtOutput = crate::item_stack::NbtOutput;
-#[api(import = "block-entity")]
+#[api(import = "common")]
 pub type DyeColor = entities::sign::DyeColor;
 
 #[api]
