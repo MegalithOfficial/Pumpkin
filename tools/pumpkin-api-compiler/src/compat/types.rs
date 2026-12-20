@@ -171,56 +171,82 @@ impl Planner<'_> {
 
     // A type-only converter cannot read host state. Even an explicit Rust
     // field converter cannot safely initialize fields hidden from an updater.
-    fn added_field(&self, ty: &str, seen: &mut BTreeSet<String>) -> Option<String> {
-        if !seen.insert(ty.into()) {
+    fn added_field(
+        &self,
+        old: Option<&str>,
+        new: &str,
+        seen: &mut BTreeSet<(Option<String>, String)>,
+    ) -> Option<String> {
+        if !seen.insert((old.map(str::to_owned), new.to_owned())) {
             return None;
         }
-        match self.new.shapes.get(ty)? {
-            Shape::Record(path) => {
-                let old_path = self
-                    .old
-                    .records
-                    .contains_key(path)
-                    .then_some(path.as_str())
-                    .or_else(|| {
-                        self.rules
-                            .type_renames
-                            .iter()
-                            .find_map(|(k, v)| (v == path).then_some(k.as_str()))
-                    });
-                let old = old_path
+        let old_shape = old.and_then(|o| self.old.shapes.get(o));
+        if let Some(Shape::Alias(_, o)) = old_shape {
+            return self.added_field(Some(o), new, seen);
+        }
+        match (old_shape, self.new.shapes.get(new)?) {
+            (_, Shape::Alias(_, t)) => self.added_field(old, t, seen),
+            (old_shape, Shape::Record(path)) => {
+                let old_path = match old_shape {
+                    Some(Shape::Record(p)) => Some(p.as_str()),
+                    _ => None,
+                };
+                let old_fields = old_path
                     .and_then(|p| self.old.records.get(p))
                     .map_or(&[][..], Vec::as_slice);
                 let fields = old_path.and_then(|p| self.rules.type_adapters.get(p));
                 for (name, child) in &self.new.records[path] {
-                    if !old.iter().any(|(n, _)| {
+                    let matched = old_fields.iter().find(|(n, _)| {
                         let rule = fields.and_then(|r| r.fields.get(n));
                         !rule.is_some_and(|r| r.remove)
                             && rule.and_then(|r| r.rename.as_ref()).unwrap_or(n) == name
-                    }) {
+                    });
+                    let Some((_, old_child)) = matched else {
                         return Some(format!("{path}/{name}"));
-                    }
-                    if let Some(key) = self.added_field(child, seen) {
+                    };
+                    if let Some(key) = self.added_field(Some(old_child), child, seen) {
                         return Some(key);
                     }
                 }
                 None
             }
-            Shape::Variant(_, cases) => cases.iter().find_map(|(_, ty)| self.added_field(ty, seen)),
-            Shape::Alias(_, t) | Shape::List(_, t) | Shape::Option(_, t) => {
-                self.added_field(t, seen)
+            (Some(Shape::Variant(_, old_cases)), Shape::Variant(_, new_cases)) => {
+                new_cases.iter().find_map(|(name, ty)| {
+                    let old_ty = old_cases
+                        .iter()
+                        .find(|(n, _)| n == name)
+                        .map(|(_, t)| t.as_str());
+                    self.added_field(old_ty, ty, seen)
+                })
             }
-            Shape::Result(a, b) => self
-                .added_field(a, seen)
-                .or_else(|| self.added_field(b, seen)),
-            Shape::Tuple(items) => items.iter().find_map(|t| self.added_field(t, seen)),
-            Shape::Enum(_) => None,
+            (_, Shape::Variant(_, cases)) => cases
+                .iter()
+                .find_map(|(_, ty)| self.added_field(None, ty, seen)),
+            (Some(Shape::List(_, o)), Shape::List(_, t))
+            | (Some(Shape::Option(_, o)), Shape::Option(_, t)) => {
+                self.added_field(Some(o), t, seen)
+            }
+            (_, Shape::List(_, t) | Shape::Option(_, t)) => self.added_field(None, t, seen),
+            (Some(Shape::Result(oa, ob)), Shape::Result(a, b)) => self
+                .added_field(Some(oa), a, seen)
+                .or_else(|| self.added_field(Some(ob), b, seen)),
+            (_, Shape::Result(a, b)) => self
+                .added_field(None, a, seen)
+                .or_else(|| self.added_field(None, b, seen)),
+            (Some(Shape::Tuple(oitems)), Shape::Tuple(items)) if oitems.len() == items.len() => {
+                oitems
+                    .iter()
+                    .zip(items)
+                    .find_map(|(o, t)| self.added_field(Some(o), t, seen))
+            }
+            (_, Shape::Tuple(items)) => items.iter().find_map(|t| self.added_field(None, t, seen)),
+            (_, Shape::Enum(_)) => None,
         }
     }
 
     pub fn input(&mut self, old: &str, new: &str, op: &str) -> Result<Conversion, String> {
         let conversion = self.convert(old, new, true);
-        if let Some(field) = self.added_field(new, &mut BTreeSet::new()) {
+        if let Some(field) = self.added_field(Some(old), new, &mut BTreeSet::new()) {
             if !self.rules.creates.contains(op) {
                 let reason = format!(
                     "{field}: declare creates for {op} or supply an update adapter preserving existing fields"

@@ -63,18 +63,38 @@ impl events::Contract {
         let (resolved, wit) = self.compile(&events)?;
         interfaces.insert("event.wit".into(), wit);
         let mut files = self.inputs(&modules)?;
-        for module in &modules {
-            let path = PathBuf::from(format!("{}.wit", module.name));
-            if (module.external_wit
-                || interfaces
-                    .get(&path)
-                    .is_some_and(|c| c.contains(crate::MARKER)))
+        for (name, group) in group_modules(&modules) {
+            let path = PathBuf::from(format!("{name}.wit"));
+            let has_local_wit = group.iter().any(|m| m.has_local_wit());
+            let has_marker = interfaces
+                .get(&path)
+                .is_some_and(|c| c.contains(crate::MARKER));
+            if has_marker && !has_local_wit {
+                return Err(format!(
+                    "{} has generated operations without a matching Rust module",
+                    path.display()
+                )
+                .into());
+            }
+            if (group.iter().any(|m| m.external_wit) || has_marker)
                 && let Some(candidate) = interfaces.remove(&path)
             {
                 files.insert(path, candidate);
             }
         }
-        for (owner, _) in modules.iter().flat_map(|m| &m.structural) {
+        let extra_owners: std::collections::BTreeSet<&str> = modules
+            .iter()
+            .flat_map(|m| {
+                m.structural
+                    .iter()
+                    .map(|(owner, _)| owner.as_str())
+                    .chain(m.owned_types.iter().map(|(owner, _)| owner.as_str()))
+                    .chain(m.operations.iter().filter_map(|o| {
+                        o.resource_method.as_ref().map(|(owner, _)| owner.as_str())
+                    }))
+            })
+            .collect();
+        for owner in extra_owners {
             let path = PathBuf::from(format!("{owner}.wit"));
             if let Some(candidate) = interfaces.remove(&path) {
                 files.insert(path, candidate);

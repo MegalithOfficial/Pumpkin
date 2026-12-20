@@ -17,39 +17,73 @@ fn named_types<'a>(ty: &'a Type, out: &mut BTreeSet<&'a str>) {
     }
 }
 
-/// `use` lines for the registered host types that event fields reference.
-fn registered_uses(events: &[ResolvedEvent<'_>]) -> Result<String, String> {
-    let mut owners = BTreeMap::<&str, &str>::new();
-    for (owner, name) in crate::api::import_targets()?.values() {
-        if owner != "event"
-            && let Some(other) = owners.insert(name, owner)
-            && other != owner
-        {
-            return Err(format!("{name} is registered in both {other} and {owner}"));
-        }
-    }
+/// Merges the prelude's `use` lines with the registered host types that event fields reference.
+fn imports(prelude: &str, events: &[ResolvedEvent<'_>]) -> Result<(String, String), String> {
     let mut referenced = BTreeSet::new();
     for field in events.iter().flat_map(|event| &event.fields) {
         named_types(&field.ty, &mut referenced);
     }
-    let mut uses = BTreeMap::<&str, Vec<&str>>::new();
-    for (name, owner) in owners {
-        if referenced.contains(name) {
-            uses.entry(owner).or_default().push(name);
+    let mut uses = BTreeMap::<String, BTreeSet<String>>::new();
+    // Local name -> owner, so one name can't come from two interfaces.
+    let mut locals = BTreeMap::<String, String>::new();
+    let mut defined = BTreeSet::new();
+    let mut rest = String::new();
+    let mut add = |owner: &str, entry: String, local: &str| -> Result<(), String> {
+        let owner = owner.trim_start_matches('%');
+        let local = local.trim_start_matches('%');
+        if let Some(other) = locals.insert(local.to_owned(), owner.to_owned())
+            && other != owner
+        {
+            return Err(format!(
+                "event imports {local} from both {other} and {owner}"
+            ));
         }
+        uses.entry(owner.to_owned()).or_default().insert(entry);
+        Ok(())
+    };
+    for line in prelude.lines() {
+        let trimmed = line.trim();
+        if let Some(body) = trimmed
+            .strip_prefix("use ")
+            .and_then(|b| b.strip_suffix("};"))
+            && let Some((owner, names)) = body.split_once(".{")
+        {
+            for entry in names.split(',').map(str::trim) {
+                let local = entry.rsplit_once(" as ").map_or(entry, |(_, local)| local);
+                add(owner, entry.to_owned(), local)?;
+            }
+            continue;
+        }
+        let mut words = trimmed.split_whitespace();
+        if let (Some("record" | "variant" | "enum" | "flags" | "resource" | "type"), Some(name)) =
+            (words.next(), words.next())
+        {
+            defined.insert(
+                name.trim_end_matches(['{', ';'])
+                    .trim_start_matches('%')
+                    .to_owned(),
+            );
+        }
+        rest.push_str(line);
+        rest.push('\n');
+    }
+    for (path, (owner, name)) in crate::api::import_targets()? {
+        if owner == "event" || !referenced.contains(name.as_str()) {
+            continue;
+        }
+        if defined.contains(name) {
+            return Err(format!(
+                "{path}: {name} is also declared in the event prelude"
+            ));
+        }
+        add(owner, Ident::new(name.clone()).to_string(), name)?;
     }
     let mut out = String::new();
-    for (owner, names) in uses {
-        let names = names.iter().map(|name| Ident::new(*name).to_string());
-        writeln!(
-            out,
-            "    use {}.{{{}}};",
-            Ident::new(owner),
-            names.collect::<Vec<_>>().join(", ")
-        )
-        .unwrap();
+    for (owner, entries) in uses {
+        let entries = entries.into_iter().collect::<Vec<_>>().join(", ");
+        writeln!(out, "    use {}.{{{entries}}};", Ident::new(owner)).unwrap();
     }
-    Ok(out)
+    Ok((out, rest))
 }
 
 fn record(out: &mut String, event: &ResolvedEvent<'_>) {
@@ -78,9 +112,10 @@ pub(super) fn render(
     let Some(start) = prefix.find(header).map(|index| index + header.len()) else {
         return Err("event prelude has no interface header".into());
     };
+    let (uses, body) = imports(&prefix[start..], events)?;
     let mut out = prefix[..start].to_owned();
-    out.push_str(&registered_uses(events)?);
-    out.push_str(&prefix[start..]);
+    out.push_str(&uses);
+    out.push_str(&body);
     for (i, event) in events.iter().enumerate() {
         if i != 0 {
             out.push('\n');

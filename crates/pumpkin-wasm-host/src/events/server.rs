@@ -53,18 +53,6 @@ impl From<ProtoConnectionState> for JavaConnectionState {
     }
 }
 
-impl From<JavaConnectionState> for ProtoConnectionState {
-    fn from(state: JavaConnectionState) -> Self {
-        match state {
-            JavaConnectionState::Handshake => Self::HandShake,
-            JavaConnectionState::Status => Self::Status,
-            JavaConnectionState::Login => Self::Login,
-            JavaConnectionState::Config => Self::Config,
-            JavaConnectionState::Play => Self::Play,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

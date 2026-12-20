@@ -2305,7 +2305,10 @@ pub(super) fn event_set_sheep_dye_wool(
     data: super::v0_2_event::SheepDyeWoolEvent,
 ) -> wasmtime::Result<Result<(), ()>> {
     use crate::pumpkin::plugin::event::{HostEvent, SheepDyeWoolEvent};
-    let color = pumpkin_data::dye_color::DyeColor::by_id_or_white(data.dye_color.into());
+    let _ = state.get(&event)?;
+    let Some(color) = pumpkin_data::dye_color::DyeColor::by_id(data.dye_color) else {
+        return Ok(Err(()));
+    };
     let current = SheepDyeWoolEvent {
         entity_id: data.entity_id,
         dye_color: color.into(),

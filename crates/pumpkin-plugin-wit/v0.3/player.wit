@@ -10,7 +10,7 @@ interface player {
     // Generated resource imports
     use advancement.{advancement-progress};
     use bans.{ban-options, ban-target};
-    use common.{position};
+    use common.{game-mode, position};
     use entity-statuses.{entity-status};
     use forms.{form};
     use inventory.{inventory, player-inventory};
@@ -19,7 +19,6 @@ interface player {
     use particles.{particle};
     use permission.{permission-level};
     use scoreboard.{bedrock-scoreboard, scoreboard};
-    use server-status.{game-mode};
     use sounds.{sound, sound-category};
     use statistics.{custom-statistic, statistic-category};
     use status-effect.{status-effect-type};

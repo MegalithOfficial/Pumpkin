@@ -1,11 +1,13 @@
 use crate::permission::PermissionLevel;
-use crate::server_status::GameMode;
 use crate::{HostContext, HostResult, uuid::Uuid};
 use pumpkin_core::entity::EntityBase;
 use pumpkin_macros::api;
 use std::sync::{Arc, atomic::Ordering};
 
 pub const API_INTERFACE: &str = "player";
+
+#[api(import = "common", name = "game-mode")]
+pub type GameMode = pumpkin_util::GameMode;
 
 #[api(import = "common", name = "hand")]
 pub type Hand = crate::inventory::Hand;

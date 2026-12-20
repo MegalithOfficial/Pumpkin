@@ -1,4 +1,3 @@
-use pumpkin_core::plugin::world::{portal_create::PortalType, structure_grow::TreeType};
 use pumpkin_world::chunk::ChunkData;
 
 // v0.2 reconstructs a synthetic chunk from the two coordinates on replacement.
@@ -22,31 +21,5 @@ pub(super) fn chunk(x: i32, z: i32) -> ChunkData {
         sky_light_height_cache: std::sync::atomic::AtomicU32::new(0),
         preserved_tags: std::sync::Mutex::new(pumpkin_nbt::compound::NbtCompound::new()),
         structure_spawn_bounds: pumpkin_world::chunk::StructureSpawnCache::empty(),
-    }
-}
-
-pub(super) fn portal_type(name: &str) -> PortalType {
-    match name {
-        "Nether" => PortalType::Nether,
-        "End" => PortalType::End,
-        _ => PortalType::Custom,
-    }
-}
-
-pub(super) fn tree_type(name: &str) -> TreeType {
-    match name {
-        "Oak" => TreeType::Oak,
-        "Spruce" => TreeType::Spruce,
-        "Birch" => TreeType::Birch,
-        "Jungle" => TreeType::Jungle,
-        "Acacia" => TreeType::Acacia,
-        "DarkOak" => TreeType::DarkOak,
-        "Mangrove" => TreeType::Mangrove,
-        "Cherry" => TreeType::Cherry,
-        "Poplar" => TreeType::Poplar,
-        "Azalea" => TreeType::Azalea,
-        "BrownMushroom" => TreeType::BrownMushroom,
-        "RedMushroom" => TreeType::RedMushroom,
-        _ => TreeType::Custom,
     }
 }

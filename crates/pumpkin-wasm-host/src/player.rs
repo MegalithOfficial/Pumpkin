@@ -151,39 +151,12 @@ impl From<pumpkin::plugin::player::BedrockResourcePacksInfo> for CResourcePacksI
 
 impl From<BedrockMinecraftVersion> for pumpkin::plugin::player::BedrockMinecraftVersion {
     fn from(value: BedrockMinecraftVersion) -> Self {
-        to_wasm_bedrock_version(value)
-    }
-}
-
-impl From<pumpkin::plugin::player::BedrockMinecraftVersion> for BedrockMinecraftVersion {
-    fn from(value: pumpkin::plugin::player::BedrockMinecraftVersion) -> Self {
-        use pumpkin::plugin::player::BedrockMinecraftVersion as Wit;
         match value {
-            Wit::V121 => Self::V_1_21,
-            Wit::V12651 => Self::V_1_26_51,
-            Wit::V12660 => Self::V_1_26_60,
-            Wit::V12670 => Self::V_1_26_70,
-            Wit::V12630 | Wit::Unknown => Self::Unknown,
-        }
-    }
-}
-
-pub(crate) const fn to_wasm_bedrock_version(
-    version: BedrockMinecraftVersion,
-) -> pumpkin::plugin::player::BedrockMinecraftVersion {
-    match version {
-        BedrockMinecraftVersion::V_1_21 => pumpkin::plugin::player::BedrockMinecraftVersion::V121,
-        BedrockMinecraftVersion::V_1_26_51 => {
-            pumpkin::plugin::player::BedrockMinecraftVersion::V12651
-        }
-        BedrockMinecraftVersion::V_1_26_60 => {
-            pumpkin::plugin::player::BedrockMinecraftVersion::V12660
-        }
-        BedrockMinecraftVersion::V_1_26_70 => {
-            pumpkin::plugin::player::BedrockMinecraftVersion::V12670
-        }
-        BedrockMinecraftVersion::Unknown => {
-            pumpkin::plugin::player::BedrockMinecraftVersion::Unknown
+            BedrockMinecraftVersion::V_1_21 => Self::V121,
+            BedrockMinecraftVersion::V_1_26_51 => Self::V12651,
+            BedrockMinecraftVersion::V_1_26_60 => Self::V12660,
+            BedrockMinecraftVersion::V_1_26_70 => Self::V12670,
+            BedrockMinecraftVersion::Unknown => Self::Unknown,
         }
     }
 }

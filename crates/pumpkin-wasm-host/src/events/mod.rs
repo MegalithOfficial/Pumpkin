@@ -22,7 +22,6 @@ pub mod cleanup;
 pub mod dialog;
 pub mod enchantment;
 pub mod entity;
-pub mod player;
 pub mod server;
 pub mod world;
 

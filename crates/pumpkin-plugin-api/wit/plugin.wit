@@ -5072,21 +5072,18 @@ interface entity { use %world.{entity, living-entity, mob, path-node-type, dye-c
 // event.wit
 @since(version = 0.1.0)
 interface event {
-    use common.{block-pos, click-type, dye-color, game-mode, hand};
+    use bedrock-packets.{clientbound-packet as bedrock-clientbound-packet, serverbound-packet as bedrock-serverbound-packet};
+    use common.{block-pos, click-type, dye-color, game-mode, hand, position};
     use damage-types.{damage-type};
-    use player.{bedrock-minecraft-version, java-minecraft-version};
-    use screens.{screen};
-    use %world.{block-direction};
-    use common.{position};
-    use item-stack.{item-stack, enchantment-value};
     use enchantments.{enchantment};
-    use player.{player};
-    use text.{text-component};
-    use %world.{%world};
-    use java-packets.{serverbound-packet as java-serverbound-packet, clientbound-packet as java-clientbound-packet};
-    use bedrock-packets.{serverbound-packet as bedrock-serverbound-packet, clientbound-packet as bedrock-clientbound-packet};
-    use uuid.{uuid};
+    use item-stack.{enchantment-value, item-stack};
     use java-dialogs.{dialog};
+    use java-packets.{clientbound-packet as java-clientbound-packet, serverbound-packet as java-serverbound-packet};
+    use player.{bedrock-minecraft-version, java-minecraft-version, player};
+    use screens.{screen};
+    use text.{text-component};
+    use uuid.{uuid};
+    use %world.{%world, block-direction};
 
     variant serverbound-packet {
         java(java-serverbound-packet),
@@ -13307,7 +13304,7 @@ interface player {
     // Generated resource imports
     use advancement.{advancement-progress};
     use bans.{ban-options, ban-target};
-    use common.{position};
+    use common.{game-mode, position};
     use entity-statuses.{entity-status};
     use forms.{form};
     use inventory.{inventory, player-inventory};
@@ -13316,7 +13313,6 @@ interface player {
     use particles.{particle};
     use permission.{permission-level};
     use scoreboard.{bedrock-scoreboard, scoreboard};
-    use server-status.{game-mode};
     use sounds.{sound, sound-category};
     use statistics.{custom-statistic, statistic-category};
     use status-effect.{status-effect-type};
@@ -15085,9 +15081,9 @@ interface screens {
 // Generated from pumpkin-plugin-host by pumpkin-api-compiler.
 @since(version = 0.3.0)
 interface server-control {
+    use common.{game-mode};
     use player.{server-link};
-    use server-status.{difficulty};
-    use server-status.{game-mode};
+    use server.{difficulty};
     use player.{player};
 
     /// Sets the player idle timeout in minutes. Zero disables the timeout.

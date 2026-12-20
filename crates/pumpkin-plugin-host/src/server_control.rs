@@ -1,11 +1,14 @@
-use crate::{
-    HostContext, HostResult,
-    server_status::{Difficulty, GameMode},
-};
+use crate::{HostContext, HostResult};
 use pumpkin_core::{command::CommandSender, plugin::permissions::SERVER_SHUTDOWN};
 use pumpkin_macros::api;
 
 pub const API_SINCE: &str = "0.3.0";
+
+#[api(import = "server", name = "difficulty")]
+pub type Difficulty = pumpkin_util::Difficulty;
+
+#[api(import = "common", name = "game-mode")]
+pub type GameMode = pumpkin_util::GameMode;
 
 /// Sets the player idle timeout in minutes. Zero disables the timeout.
 #[api]

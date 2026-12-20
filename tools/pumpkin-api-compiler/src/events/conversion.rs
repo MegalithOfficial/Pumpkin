@@ -117,18 +117,6 @@ fn value_conversion(
                 })
             },
         ),
-        Conversion::PortalType => (
-            quote!(format!("{:?}", #value)),
-            quote!(world::portal_type(&#input)),
-        ),
-        Conversion::TreeType => (
-            quote!(format!("{:?}", #value)),
-            quote!(world::tree_type(&#input)),
-        ),
-        Conversion::Animation => (
-            quote!(format!("{:?}", #value)),
-            quote!(player::animation_type(&#input)),
-        ),
         Conversion::DebugName | Conversion::EntityId => {
             let out = if field.conversion == Conversion::EntityId {
                 quote!(#value.get_entity().entity_id)
@@ -470,7 +458,10 @@ pub(super) fn generate(event: &ResolvedEvent<'_>) -> Result<String, String> {
     } else {
         quote!(_state)
     };
-    let from = if reconstruct {
+    let from = if matches!(event.core.writeback, Writeback::Replace) {
+        if !reconstruct {
+            return Err(format!("{} cannot reconstruct the event", event.record));
+        }
         quote! {
             fn from_wasm_event(data: Self::Wit, #state: &mut PluginHostState) -> wasmtime::Result<Self> {
                 #(#takes)*
@@ -478,8 +469,6 @@ pub(super) fn generate(event: &ResolvedEvent<'_>) -> Result<String, String> {
                 Ok(Self { #(#decode),* })
             }
         }
-    } else if matches!(event.core.writeback, Writeback::Replace) {
-        return Err(format!("{} cannot reconstruct the event", event.record));
     } else {
         quote!()
     };

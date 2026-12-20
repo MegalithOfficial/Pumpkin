@@ -395,18 +395,6 @@ macro_rules! sdk_exports {
         sdk_exports!(types permission); pub use $crate::host::permission:: {
         get_all_permissions, get_op_permission_level };
     };
-    (types server_status) => {
-        pub use $crate::host::server_status:: { SysInfo, ServerTickInfo, SoundEntry };
-    };
-    (server_status) => {
-        sdk_exports!(types server_status); pub use $crate::host::server_status:: {
-        is_difficulty_locked, get_player_count, get_mspt, get_tps, get_max_players,
-        is_hardcore, is_online_mode, get_motd, is_nether_allowed, is_end_allowed,
-        get_view_distance, get_simulation_distance, get_spawn_protection_radius,
-        get_port, get_minecraft_version, is_pvp_enabled, is_whitelist_enforced,
-        get_idle_timeout, get_sys_info, get_tick_info, list_sounds, get_java_ip,
-        get_bedrock_ip, has_world, get_difficulty, get_default_game_mode };
-    };
     (types statistics) => {
         pub use $crate::host::statistics:: { StatisticCategory, CustomStatistic };
     };
@@ -653,6 +641,18 @@ macro_rules! sdk_exports {
         set_idle_timeout, set_tick_rate, set_tick_frozen, set_difficulty_locked,
         save_all, shutdown, set_difficulty, set_default_game_mode, execute_as_console,
         execute_as_player, broadcast_links };
+    };
+    (types server_status) => {
+        pub use $crate::host::server_status:: { SysInfo, ServerTickInfo, SoundEntry };
+    };
+    (server_status) => {
+        sdk_exports!(types server_status); pub use $crate::host::server_status:: {
+        is_difficulty_locked, get_player_count, get_mspt, get_tps, get_max_players,
+        is_hardcore, is_online_mode, get_motd, is_nether_allowed, is_end_allowed,
+        get_view_distance, get_simulation_distance, get_spawn_protection_radius,
+        get_port, get_minecraft_version, is_pvp_enabled, is_whitelist_enforced,
+        get_idle_timeout, get_sys_info, get_tick_info, list_sounds, get_java_ip,
+        get_bedrock_ip, has_world, get_difficulty, get_default_game_mode };
     };
     (types tags) => {
         pub use $crate::host::tags:: {};

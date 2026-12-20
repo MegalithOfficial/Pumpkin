@@ -1,20 +1,17 @@
 @since(version = 0.1.0)
 interface event {
-    use common.{block-pos, click-type, dye-color, game-mode, hand};
+    use bedrock-packets.{clientbound-packet as bedrock-clientbound-packet, serverbound-packet as bedrock-serverbound-packet};
+    use common.{block-pos, click-type, dye-color, game-mode, hand, position};
     use damage-types.{damage-type};
-    use player.{bedrock-minecraft-version, java-minecraft-version};
-    use screens.{screen};
-    use %world.{block-direction};
-    use common.{position};
-    use item-stack.{item-stack, enchantment-value};
     use enchantments.{enchantment};
-    use player.{player};
-    use text.{text-component};
-    use %world.{%world};
-    use java-packets.{serverbound-packet as java-serverbound-packet, clientbound-packet as java-clientbound-packet};
-    use bedrock-packets.{serverbound-packet as bedrock-serverbound-packet, clientbound-packet as bedrock-clientbound-packet};
-    use uuid.{uuid};
+    use item-stack.{enchantment-value, item-stack};
     use java-dialogs.{dialog};
+    use java-packets.{clientbound-packet as java-clientbound-packet, serverbound-packet as java-serverbound-packet};
+    use player.{bedrock-minecraft-version, java-minecraft-version, player};
+    use screens.{screen};
+    use text.{text-component};
+    use uuid.{uuid};
+    use %world.{%world, block-direction};
 
     variant serverbound-packet {
         java(java-serverbound-packet),

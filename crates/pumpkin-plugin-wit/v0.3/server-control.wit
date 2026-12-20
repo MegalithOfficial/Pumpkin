@@ -1,9 +1,9 @@
 // Generated from pumpkin-plugin-host by pumpkin-api-compiler.
 @since(version = 0.3.0)
 interface server-control {
+    use common.{game-mode};
     use player.{server-link};
-    use server-status.{difficulty};
-    use server-status.{game-mode};
+    use server.{difficulty};
     use player.{player};
 
     /// Sets the player idle timeout in minutes. Zero disables the timeout.

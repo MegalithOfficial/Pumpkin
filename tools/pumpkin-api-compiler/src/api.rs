@@ -352,6 +352,8 @@ pub struct Interface {
     pub name: String,
     pub types: Vec<Definition>,
     pub imports: BTreeSet<(String, String)>,
+    #[serde(skip)]
+    pub sibling_refs: BTreeSet<String>,
     pub resources: BTreeMap<String, String>,
     pub operations: Vec<Operation>,
 }
@@ -433,8 +435,9 @@ pub const SOURCE: &str = concat!(
 /// Only reachable, public modules with explicit exports contribute interfaces.
 pub fn collect(root: &Path) -> Result<Vec<Interface>, String> {
     let interfaces = collect_modules(root)?;
+    let merged = merge_import_targets(&interfaces)?;
     if root == Path::new(SOURCE) {
-        let _ = IMPORT_TARGETS.set(merge_import_targets(&interfaces));
+        let _ = IMPORT_TARGETS.set(Ok(merged));
     }
     Ok(interfaces)
 }
@@ -604,6 +607,26 @@ fn collect_modules(root: &Path) -> Result<Vec<Interface>, String> {
                 ));
             }
         }
+        for ty in &interface.sibling_refs {
+            let exported = interfaces.iter().any(|other| {
+                other.name == interface.name
+                    && other.module != interface.module
+                    && (other.aliases.iter().any(|a| a.name == *ty)
+                        || other.types.iter().any(|d| {
+                            d.name == *ty
+                                && !d
+                                    .fields
+                                    .iter()
+                                    .any(|f| matches!(f.ty, Value::OwnedField { .. }))
+                        }))
+            });
+            if !exported {
+                return Err(format!(
+                    "{}: sibling modules do not export API value {ty}",
+                    interface.name
+                ));
+            }
+        }
     }
     if std::env::var_os("OUT_DIR").is_some() {
         for path in sources.into_inner().files {
@@ -627,6 +650,7 @@ struct Resolver<'a> {
     module: &'a str,
     interface_name: String,
     module_interfaces: Option<&'a BTreeMap<String, String>>,
+    sibling_refs: RefCell<BTreeSet<String>>,
     values: BTreeMap<String, String>,
     handles: BTreeMap<String, String>,
     mapped: BTreeSet<String>,
@@ -967,6 +991,7 @@ impl Resolver<'_> {
                                 .cloned()
                                 .unwrap_or_else(|| module.to_kebab_case());
                             if target == self.interface_name {
+                                self.sibling_refs.borrow_mut().insert(name.into());
                                 return Ok(Value::Named(name.into()));
                             }
                             return Ok(Value::Imported {
@@ -1436,6 +1461,7 @@ fn analyze(
         module: &module,
         interface_name,
         module_interfaces,
+        sibling_refs: RefCell::default(),
         values: BTreeMap::new(),
         handles: BTreeMap::new(),
         mapped: BTreeSet::new(),
@@ -1473,7 +1499,9 @@ fn analyze(
                 {
                     return Err("API_SINCE requires MAJOR.MINOR.PATCH".into());
                 }
-                since = Some(version);
+                if since.replace(version).is_some() {
+                    return Err("duplicate API_SINCE declaration".into());
+                }
                 continue;
             }
             Item::Type(alias) => {
@@ -1525,7 +1553,10 @@ fn analyze(
                     ));
                 }
                 if let (Some(source), Some(wire)) = (&opts.import, &opts.name) {
-                    if let Some(path) = external_target(&resolver.names.lower(&alias.ty)?) {
+                    // Mapped aliases convert through adapters, not `From`.
+                    if !opts.mapped
+                        && let Some(path) = external_target(&resolver.names.lower(&alias.ty)?)
+                    {
                         import_targets.insert(path, (source.clone(), wire.to_kebab_case()));
                     }
                     if !opts.structural && !opts.mapped {
@@ -2018,6 +2049,7 @@ fn analyze(
         handle_owners,
         handle_imports: handles,
         imports,
+        sibling_refs: resolver.sibling_refs.into_inner(),
         since,
         module: module.clone(),
         name: interface,

@@ -1749,3 +1749,50 @@ fn type_renames_auto_convert_identical_enums_and_records() -> Result<(), String>
     assert!(err.contains("to_legacy"), "unexpected error: {err}");
     Ok(())
 }
+
+#[test]
+fn type_renames_added_field_checks_actual_old_record() -> Result<(), String> {
+    // Even when the destination record already existed in v1 with both fields,
+    // renaming a narrower legacy record onto it must still require `creates`.
+    let old = contract(
+        1,
+        r#"
+        interface common {
+            record item { id: u32, count: u32 }
+        }
+        interface legacy {
+            record item { id: u32 }
+            update: func(value: item);
+        }
+        world plugin { import common; import legacy; }
+    "#,
+    )?;
+    let new = contract(
+        2,
+        r#"
+        interface common {
+            record item { id: u32, count: u32 }
+        }
+        interface legacy {
+            use common.{item};
+            update: func(value: item);
+        }
+        world plugin { import common; import legacy; }
+    "#,
+    )?;
+    let mut rules = Rules::default();
+    rules.type_renames.insert(
+        "fixture:api/legacy/type:item".into(),
+        "fixture:api/common/type:item".into(),
+    );
+    rules
+        .defaults
+        .insert("fixture:api/legacy/type:item/count".into(), json!(1));
+    let err = plan(&[&old, &new], &[rules.clone()]).expect_err("must require creates");
+    assert!(err.contains("declare creates"), "unexpected error: {err}");
+
+    rules.creates.insert("fixture:api/legacy/update".into());
+    let routes = plan(&[&old, &new], &[rules])?;
+    assert_eq!(routes.len(), 1);
+    Ok(())
+}

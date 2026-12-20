@@ -127,14 +127,10 @@ fn scalar(path: &str) -> Result<(Wit, Conversion), String> {
         | "pumpkin_core::plugin::api::events::block::cauldron_level_change::CauldronChangeReason" => {
             (Wit::String, C::DebugName)
         }
-        "pumpkin_core::plugin::api::events::player::player_animation::PlayerAnimationType" => {
-            (Wit::String, C::Animation)
-        }
-        "pumpkin_core::plugin::api::events::world::portal_create::PortalType" => {
-            (Wit::String, C::PortalType)
-        }
-        "pumpkin_core::plugin::api::events::world::structure_grow::TreeType" => {
-            (Wit::String, C::TreeType)
+        "pumpkin_core::plugin::api::events::player::player_animation::PlayerAnimationType"
+        | "pumpkin_core::plugin::api::events::world::portal_create::PortalType"
+        | "pumpkin_core::plugin::api::events::world::structure_grow::TreeType" => {
+            (Wit::String, C::DebugName)
         }
         _ => match crate::api::import_targets()?.get(path) {
             Some((_, wit)) => (Wit::named(wit), C::Registered),
