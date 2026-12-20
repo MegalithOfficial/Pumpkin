@@ -44,7 +44,7 @@ fn tracker(player: &Player) -> MutexGuard<'_, PlayerAdvancement> {
 }
 
 /// Returns none for an unknown advancement. An unstarted one lists all criteria as remaining.
-#[api(method = "advancement_progress")]
+#[api(resource_method, name = "advancement-progress")]
 #[must_use]
 pub fn progress(player: &Player, advancement_id: &str) -> Option<AdvancementProgress> {
     let advancement = get(advancement_id)?;
@@ -80,7 +80,7 @@ pub fn progress(player: &Player, advancement_id: &str) -> Option<AdvancementProg
 }
 
 /// Returns false for unknown or incomplete advancements.
-#[api(method = "is_advancement_complete")]
+#[api(resource_method, name = "is-advancement-complete")]
 #[must_use]
 pub fn is_complete(player: &Player, advancement_id: &str) -> bool {
     get(advancement_id).is_some_and(|a| {
@@ -93,7 +93,7 @@ pub fn is_complete(player: &Player, advancement_id: &str) -> bool {
 }
 
 /// Lists the identifiers of completed advancements in no particular order.
-#[api(method = "completed_advancement_ids")]
+#[api(resource_method, name = "completed-advancement-ids")]
 #[must_use]
 pub fn completed_ids(player: &Player) -> Vec<String> {
     tracker(player)
@@ -106,21 +106,21 @@ pub fn completed_ids(player: &Player) -> Vec<String> {
 }
 
 /// Returns the selected root advancement, if any.
-#[api(method = "selected_advancement_tab")]
+#[api(resource_method, name = "selected-advancement-tab")]
 #[must_use]
 pub fn selected_tab(player: &Player) -> Option<String> {
     tracker(player).last_selected_tab.map(|a| a.id.to_string())
 }
 
 /// Selects a root advancement with display data. Missing or invalid identifiers clear the selection.
-#[api(method = "set_selected_advancement_tab")]
+#[api(resource_method, name = "set-selected-advancement-tab")]
 pub fn set_selected_tab(player: &Player, tab_id: Option<String>) {
     let target = tab_id.and_then(|id| get(&id));
     tracker(player).set_selected_tab(target);
 }
 
 /// Grants a criterion and returns whether the player's progress changed.
-#[api(blocking, method = "award_advancement_criterion")]
+#[api(blocking, resource_method, name = "award-advancement-criterion")]
 #[must_use]
 pub fn award_criterion(player: &Player, advancement_id: &str, criterion: &str) -> bool {
     let Some(advancement) = get(advancement_id) else {
@@ -131,7 +131,7 @@ pub fn award_criterion(player: &Player, advancement_id: &str, criterion: &str) -
 }
 
 /// Grants the remaining criteria of an incomplete advancement and applies its rewards once.
-#[api(blocking, method = "award_advancement")]
+#[api(blocking, resource_method, name = "award-advancement")]
 #[must_use]
 pub fn award(player: &Player, advancement_id: &str) -> bool {
     let Some(advancement) = get(advancement_id) else {
@@ -163,7 +163,7 @@ fn finish_award(player: &Player, advancement: AdvancementInfo, result: Advanceme
 }
 
 /// Revokes a criterion and returns whether the player's progress changed.
-#[api(method = "revoke_advancement_criterion")]
+#[api(resource_method, name = "revoke-advancement-criterion")]
 #[must_use]
 pub fn revoke_criterion(player: &Player, advancement_id: &str, criterion: &str) -> bool {
     let Some(advancement) = get(advancement_id) else {
@@ -178,7 +178,7 @@ pub fn revoke_criterion(player: &Player, advancement_id: &str, criterion: &str) 
 }
 
 /// Removes all awarded criteria, including partial progress, without reclaiming rewards.
-#[api(method = "revoke_advancement")]
+#[api(resource_method, name = "revoke-advancement")]
 #[must_use]
 pub fn revoke(player: &Player, advancement_id: &str) -> bool {
     let Some(advancement) = get(advancement_id) else {

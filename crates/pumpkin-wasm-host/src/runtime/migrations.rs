@@ -1321,7 +1321,7 @@ pub(super) async fn player_set_experience_points(
     .await
 }
 
-use crate::pumpkin::plugin::player_effects::Host as EffectsHost;
+use crate::pumpkin::plugin::player::HostPlayer as EffectsHost;
 use pumpkin_plugin_host::player_effects;
 
 #[expect(clippy::needless_pass_by_value, reason = "Released WIT receiver")]
@@ -1681,7 +1681,7 @@ pub(super) fn player_get_target_entity(
     max_distance: f64,
 ) -> wasmtime::Result<Option<Resource<Entity>>> {
     Ok(
-        crate::pumpkin::plugin::players::Host::trace_entity(state, player, max_distance)?
+        crate::pumpkin::plugin::player::HostPlayer::trace_entity(state, player, max_distance)?
             .map(|hit| hit.entity),
     )
 }
@@ -1846,7 +1846,10 @@ pub(super) async fn player_perform_command(
     player: Resource<Player>,
     command: String,
 ) -> wasmtime::Result<bool> {
-    <HasSelf<PluginHostState> as crate::pumpkin::plugin::players::HostWithStore<PluginHostState>>::execute_command(accessor, player, command).await?;
+    <HasSelf<PluginHostState> as crate::pumpkin::plugin::player::HostPlayerWithStore<
+        PluginHostState,
+    >>::execute_command(accessor, player, command)
+    .await?;
     Ok(true)
 }
 
@@ -2089,7 +2092,7 @@ pub(super) async fn java_send_packet(
     packet: crate::pumpkin::plugin::java_packets::ClientboundPacket,
 ) -> wasmtime::Result<()> {
     accessor.with(|mut host| {
-        crate::pumpkin::plugin::java_clients::Host::send_packet(host.get(), player, packet)
+        crate::pumpkin::plugin::player::HostJavaPlayer::send_packet(host.get(), player, packet)
             .map(drop)
     })
 }

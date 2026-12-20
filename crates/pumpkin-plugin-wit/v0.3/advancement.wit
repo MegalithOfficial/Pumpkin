@@ -3,7 +3,6 @@ package pumpkin:plugin@0.3.0;
 @since(version = 0.1.0)
 interface advancement {
     use text.{text-component};
-    use player.{player};
 
     /// Frame type for an advancement.
     enum frame-type {
@@ -48,31 +47,4 @@ interface advancement {
 
     /// Lists the identifiers of the built-in advancements.
     list-ids: func() -> list<string>;
-
-    /// Returns none for an unknown advancement. An unstarted one lists all criteria as remaining.
-    progress: func(player: borrow<player>, advancement-id: string) -> option<advancement-progress>;
-
-    /// Returns false for unknown or incomplete advancements.
-    is-complete: func(player: borrow<player>, advancement-id: string) -> bool;
-
-    /// Lists the identifiers of completed advancements in no particular order.
-    completed-ids: func(player: borrow<player>) -> list<string>;
-
-    /// Returns the selected root advancement, if any.
-    selected-tab: func(player: borrow<player>) -> option<string>;
-
-    /// Selects a root advancement with display data. Missing or invalid identifiers clear the selection.
-    set-selected-tab: func(player: borrow<player>, tab-id: option<string>);
-
-    /// Grants a criterion and returns whether the player's progress changed.
-    award-criterion: async func(player: borrow<player>, advancement-id: string, criterion: string) -> bool;
-
-    /// Grants the remaining criteria of an incomplete advancement and applies its rewards once.
-    award: async func(player: borrow<player>, advancement-id: string) -> bool;
-
-    /// Revokes a criterion and returns whether the player's progress changed.
-    revoke-criterion: func(player: borrow<player>, advancement-id: string, criterion: string) -> bool;
-
-    /// Removes all awarded criteria, including partial progress, without reclaiming rewards.
-    revoke: func(player: borrow<player>, advancement-id: string) -> bool;
 }

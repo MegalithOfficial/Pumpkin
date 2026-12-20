@@ -515,13 +515,10 @@ fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
             },
         )
         .expect("broadcast");
-    interface!("player", "player" => PlayerResource);
-    let mut players = linker
-        .instance(&plugin_instance("players"))
-        .expect("players");
-    players
+    let mut player = interface!("player", "player" => PlayerResource);
+    player
         .func_wrap_concurrent(
-            "has-permission",
+            "[method]player.has-permission",
             |_, (player, permission): (Resource<PlayerResource>, String)| {
                 Box::pin(async move {
                     assert!(!player.owned());
@@ -531,18 +528,18 @@ fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
             },
         )
         .expect("player permission");
-    players
+    player
         .func_wrap(
-            "cooldown-ticks",
+            "[method]player.cooldown-ticks",
             |_, (_player, item): (Resource<PlayerResource>, String)| {
                 assert_eq!(item, "minecraft:diamond");
                 Ok((Some(12i32),))
             },
         )
         .expect("get item cooldown");
-    players
+    player
         .func_wrap(
-            "ender-chest",
+            "[method]player.ender-chest",
             |_, (_player,): (Resource<PlayerResource>,)| {
                 Ok((Resource::<InventoryResource>::new_own(0),))
             },

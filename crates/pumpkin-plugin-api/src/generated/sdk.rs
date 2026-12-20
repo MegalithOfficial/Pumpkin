@@ -1,1242 +1,4 @@
 #[allow(clippy::too_many_arguments, reason = "Forward the complete interface signature")]
-impl crate::host::player::BedrockPlayer {
-    ///Returns settings reported at login. Client-supplied device identifiers are not proof of identity.
-    #[inline]
-    pub fn settings(&self) -> crate::host::bedrock_clients::BedrockPlayerSettings {
-        crate::host::bedrock_clients::settings(self)
-    }
-    ///Returns the Minecraft version negotiated for this Bedrock connection.
-    #[inline]
-    pub fn version(&self) -> crate::host::bedrock_clients::BedrockMinecraftVersion {
-        crate::host::bedrock_clients::version(self)
-    }
-    ///Returns the Bedrock wire protocol number.
-    #[inline]
-    pub fn protocol_version(&self) -> u32 {
-        crate::host::bedrock_clients::protocol_version(self)
-    }
-    ///Identifies this connection until the player disconnects.
-    #[inline]
-    pub fn connection_id(&self) -> u64 {
-        crate::host::bedrock_clients::connection_id(self)
-    }
-    ///Opens the player's private Bedrock scoreboard view.
-    #[inline]
-    pub fn private_scoreboard(&self) -> crate::host::bedrock_clients::BedrockScoreboard {
-        crate::host::bedrock_clients::private_scoreboard(self)
-    }
-    ///Restores the world scoreboard for this player.
-    #[inline]
-    pub fn reset_scoreboard(&self) {
-        crate::host::bedrock_clients::reset_scoreboard(self);
-    }
-    ///Reads a Bedrock actor metadata flag without changing the underlying gameplay state.
-    #[inline]
-    pub fn status_flag(
-        &self,
-        flag: crate::host::bedrock_clients::BedrockStatusFlag,
-    ) -> bool {
-        crate::host::bedrock_clients::status_flag(self, flag)
-    }
-    ///Updates the actor flag and sends the two flag words only to this player.
-    #[inline]
-    pub async fn set_status_flag(
-        &self,
-        flag: crate::host::bedrock_clients::BedrockStatusFlag,
-        value: bool,
-    ) {
-        crate::host::bedrock_clients::set_status_flag(self, flag, value).await;
-    }
-    /**Advertises the available packs and world template to this connection.
-Completion does not imply that the client accepted or downloaded the packs.*/
-    #[inline]
-    pub async fn send_resource_packs_info(
-        &self,
-        info: crate::host::bedrock_clients::BedrockResourcePacksInfo,
-    ) {
-        crate::host::bedrock_clients::send_resource_packs_info(self, info).await;
-    }
-    /**Requests a disconnect through the cancellable player kick event.
-Listeners receive the original message even if the client message is suppressed.*/
-    #[inline]
-    pub async fn kick(&self, options: crate::host::bedrock_clients::BedrockKickOptions) {
-        crate::host::bedrock_clients::kick(self, options).await;
-    }
-    /**Sends a form localized for the receiving player and returns its response ID.
-All text handles in the form transfer to the host.*/
-    #[inline]
-    pub async fn open_form(&self, form: crate::host::bedrock_clients::Form) -> u32 {
-        crate::host::bedrock_clients::open_form(self, form).await
-    }
-    /**Sends a typed game packet through the normal translation and event path.
-Reports encoding errors. Event handlers can still cancel delivery.*/
-    #[inline]
-    pub async fn send_packet(
-        &self,
-        packet: crate::host::bedrock_clients::ClientboundPacket,
-    ) -> ::core::result::Result<(), String> {
-        crate::host::bedrock_clients::send_packet(self, packet).await
-    }
-    /**Queues a client-version game packet directly, bypassing observation and translation.
-The payload excludes the packet ID and length. Returns whether it was queued.*/
-    #[inline]
-    pub fn send_raw_packet(&self, packet_id: u16, payload: &[u8]) -> bool {
-        crate::host::bedrock_clients::send_raw_packet(self, packet_id, payload)
-    }
-}
-#[allow(clippy::too_many_arguments, reason = "Forward the complete interface signature")]
-impl crate::host::player::JavaPlayer {
-    ///Returns a consistent snapshot of the latest client preferences.
-    #[inline]
-    pub fn settings(&self) -> crate::host::java_clients::JavaPlayerSettings {
-        crate::host::java_clients::settings(self)
-    }
-    ///Returns the Minecraft version negotiated for this Java connection.
-    #[inline]
-    pub fn version(&self) -> crate::host::java_clients::JavaMinecraftVersion {
-        crate::host::java_clients::version(self)
-    }
-    ///Identifies this connection until the player disconnects.
-    #[inline]
-    pub fn connection_id(&self) -> u64 {
-        crate::host::java_clients::connection_id(self)
-    }
-    ///Returns the client-reported brand or an empty string before it arrives.
-    #[inline]
-    pub fn brand(&self) -> String {
-        crate::host::java_clients::brand(self)
-    }
-    ///Returns the server address supplied by the client during the handshake.
-    #[inline]
-    pub fn server_address(&self) -> String {
-        crate::host::java_clients::server_address(self)
-    }
-    ///Opens the player's scoreboard view. Reading it does not replace the world scoreboard.
-    #[inline]
-    pub fn private_scoreboard(&self) -> crate::host::java_clients::Scoreboard {
-        crate::host::java_clients::private_scoreboard(self)
-    }
-    ///Restores the world scoreboard for this player.
-    #[inline]
-    pub fn reset_scoreboard(&self) {
-        crate::host::java_clients::reset_scoreboard(self);
-    }
-    ///Requests deletion for this connection using a full 256-byte message signature.
-    #[inline]
-    pub fn delete_message(
-        &self,
-        signature: &[u8],
-    ) -> ::core::result::Result<(), String> {
-        crate::host::java_clients::delete_message(self, signature)
-    }
-    ///Requests deletion by a zero-based index in this client's signature cache.
-    #[inline]
-    pub fn delete_cached_message(
-        &self,
-        index: i32,
-    ) -> ::core::result::Result<(), String> {
-        crate::host::java_clients::delete_cached_message(self, index)
-    }
-    ///Sends a game event to this client only. The event determines how the client interprets the value.
-    #[inline]
-    pub fn send_game_event(
-        &self,
-        event: crate::host::java_clients::ClientGameEvent,
-        value: f32,
-    ) {
-        crate::host::java_clients::send_game_event(self, event, value);
-    }
-    ///Triggers a status or animation for an entity known to this client, without changing server state.
-    #[inline]
-    pub fn send_entity_status(
-        &self,
-        entity_id: i32,
-        status: crate::host::java_clients::EntityStatus,
-    ) {
-        crate::host::java_clients::send_entity_status(self, entity_id, status);
-    }
-    ///Sends a plugin message on a namespaced channel. Supply the payload without packet framing.
-    #[inline]
-    pub async fn send_custom_payload(&self, channel: String, data: ::std::vec::Vec<u8>) {
-        crate::host::java_clients::send_custom_payload(self, channel, data).await;
-    }
-    /**Requests a resource pack and consumes the optional prompt text.
-Returning from this call does not mean the client accepted or loaded the pack.*/
-    #[inline]
-    pub async fn send_resource_pack(
-        &self,
-        pack: crate::host::java_clients::JavaResourcePack,
-    ) {
-        crate::host::java_clients::send_resource_pack(self, pack).await;
-    }
-    ///Requests removal of the server pack with the given UUID, leaving other packs active.
-    #[inline]
-    pub async fn remove_resource_pack(&self, id: crate::host::java_clients::Uuid) {
-        crate::host::java_clients::remove_resource_pack(self, id).await;
-    }
-    ///Requests removal of all server resource packs for this connection.
-    #[inline]
-    pub async fn clear_resource_packs(&self) {
-        crate::host::java_clients::clear_resource_packs(self).await;
-    }
-    /**Requests a disconnect through the cancellable player kick event.
-The reason text is consumed even when a listener cancels the kick.*/
-    #[inline]
-    pub async fn kick(&self, options: crate::host::java_clients::JavaKickOptions) {
-        crate::host::java_clients::kick(self, options).await;
-    }
-    /**Consumes the dialog and its nested resources, even when a show event cancels delivery.
-The client must be in the configuration or play phase to receive it.*/
-    #[inline]
-    pub async fn show_dialog(&self, dialog: crate::host::java_clients::Dialog) {
-        crate::host::java_clients::show_dialog(self, dialog).await;
-    }
-    ///Requests dismissal of the current dialog unless the clear event is cancelled.
-    #[inline]
-    pub async fn clear_dialog(&self) {
-        crate::host::java_clients::clear_dialog(self).await;
-    }
-    /**Queues a typed packet for normal observation and version translation.
-Returns false if encoding or queueing failed. A later event can still cancel delivery.*/
-    #[inline]
-    pub fn send_packet(
-        &self,
-        packet: &crate::host::java_clients::ClientboundPacket,
-    ) -> bool {
-        crate::host::java_clients::send_packet(self, packet)
-    }
-    /**Queues a client-version packet directly, bypassing observation and translation.
-The payload excludes the packet ID and length. Returns whether it was queued.*/
-    #[inline]
-    pub fn send_raw_packet(&self, packet_id: i32, payload: &[u8]) -> bool {
-        crate::host::java_clients::send_raw_packet(self, packet_id, payload)
-    }
-    /**Queues a server-version `VarInt` packet ID and payload without a length prefix.
-Skips ordinary packet observation but still translates for older clients.
-Returns whether the packet was queued.*/
-    #[inline]
-    pub fn send_unobserved(&self, data: &[u8]) -> bool {
-        crate::host::java_clients::send_unobserved(self, data)
-    }
-}
-#[allow(clippy::too_many_arguments, reason = "Forward the complete interface signature")]
-impl crate::host::player::Player {
-    ///Returns none for an unknown advancement. An unstarted one lists all criteria as remaining.
-    #[inline]
-    pub fn advancement_progress(
-        &self,
-        advancement_id: &str,
-    ) -> ::core::option::Option<crate::host::advancement::AdvancementProgress> {
-        crate::host::advancement::progress(self, advancement_id)
-    }
-    ///Returns false for unknown or incomplete advancements.
-    #[inline]
-    pub fn is_advancement_complete(&self, advancement_id: &str) -> bool {
-        crate::host::advancement::is_complete(self, advancement_id)
-    }
-    ///Lists the identifiers of completed advancements in no particular order.
-    #[inline]
-    pub fn completed_advancement_ids(&self) -> ::std::vec::Vec<String> {
-        crate::host::advancement::completed_ids(self)
-    }
-    ///Returns the selected root advancement, if any.
-    #[inline]
-    pub fn selected_advancement_tab(&self) -> ::core::option::Option<String> {
-        crate::host::advancement::selected_tab(self)
-    }
-    ///Selects a root advancement with display data. Missing or invalid identifiers clear the selection.
-    #[inline]
-    pub fn set_selected_advancement_tab(&self, tab_id: ::core::option::Option<&str>) {
-        crate::host::advancement::set_selected_tab(self, tab_id);
-    }
-    ///Grants a criterion and returns whether the player's progress changed.
-    #[inline]
-    pub async fn award_advancement_criterion(
-        &self,
-        advancement_id: String,
-        criterion: String,
-    ) -> bool {
-        crate::host::advancement::award_criterion(self, advancement_id, criterion).await
-    }
-    ///Grants the remaining criteria of an incomplete advancement and applies its rewards once.
-    #[inline]
-    pub async fn award_advancement(&self, advancement_id: String) -> bool {
-        crate::host::advancement::award(self, advancement_id).await
-    }
-    ///Revokes a criterion and returns whether the player's progress changed.
-    #[inline]
-    pub fn revoke_advancement_criterion(
-        &self,
-        advancement_id: &str,
-        criterion: &str,
-    ) -> bool {
-        crate::host::advancement::revoke_criterion(self, advancement_id, criterion)
-    }
-    ///Removes all awarded criteria, including partial progress, without reclaiming rewards.
-    #[inline]
-    pub fn revoke_advancement(&self, advancement_id: &str) -> bool {
-        crate::host::advancement::revoke(self, advancement_id)
-    }
-    /**Bans a player's profile or current IP without requiring the guest to look up either.
-An IP ban can disconnect all players sharing the address. Simulated players have no IP.*/
-    #[inline]
-    pub async fn ban(
-        &self,
-        target: crate::host::bans::BanTarget,
-        options: crate::host::bans::BanOptions,
-    ) {
-        crate::host::bans::ban_connected(self, target, options).await;
-    }
-    /**Overrides one equipment slot for this viewer without changing the entity's inventory.
-A missing stack clears the displayed slot. The caller keeps the supplied stack.*/
-    #[inline]
-    pub async fn show_equipment(
-        &self,
-        entity_id: i32,
-        slot: crate::host::player_effects::EquipmentSlot,
-        item: ::core::option::Option<&crate::host::player_effects::ItemStack>,
-    ) {
-        crate::host::player_effects::show_equipment(self, entity_id, slot, item).await;
-    }
-    ///Updates both ends of the player list. The same text handle may be used twice.
-    #[inline]
-    pub fn set_tab_list_header_footer(
-        &self,
-        header: &crate::host::player_effects::TextComponent,
-        footer: &crate::host::player_effects::TextComponent,
-    ) {
-        crate::host::player_effects::set_tab_list_header_footer(self, header, footer);
-    }
-    ///Displays the main title using the current animation timings.
-    #[inline]
-    pub fn show_title(&self, text: &crate::host::player_effects::TextComponent) {
-        crate::host::player_effects::show_title(self, text);
-    }
-    ///Sets the subtitle displayed with the main title.
-    #[inline]
-    pub fn show_subtitle(&self, text: &crate::host::player_effects::TextComponent) {
-        crate::host::player_effects::show_subtitle(self, text);
-    }
-    ///Shows a short message above the hotbar.
-    #[inline]
-    pub fn show_action_bar(&self, text: &crate::host::player_effects::TextComponent) {
-        crate::host::player_effects::show_action_bar(self, text);
-    }
-    ///Sets title fade-in, display and fade-out durations in ticks.
-    #[inline]
-    pub fn set_title_times(&self, fade_in: i32, stay: i32, fade_out: i32) {
-        crate::host::player_effects::set_title_times(self, fade_in, stay, fade_out);
-    }
-    ///Clears the current title and restores the default timings.
-    #[inline]
-    pub fn reset_title(&self) {
-        crate::host::player_effects::reset_title(self);
-    }
-    ///Attaches the camera to an entity. Omit the target to return to the player's perspective.
-    #[inline]
-    pub fn set_camera(
-        &self,
-        target: ::core::option::Option<&crate::host::player_effects::Entity>,
-    ) {
-        crate::host::player_effects::set_camera(self, target);
-    }
-    ///Returns the camera target's network ID, or the player's own ID when detached.
-    #[inline]
-    pub fn camera_entity_id(&self) -> i32 {
-        crate::host::player_effects::camera_entity_id(self)
-    }
-    ///Rotates the Java client's view toward a world position from the player's eyes.
-    #[inline]
-    pub fn look_at(&self, target: crate::host::player_effects::Position) {
-        crate::host::player_effects::look_at(self, target);
-    }
-    ///Updates the Java client's chat suggestions. Replace with an empty list to clear them.
-    #[inline]
-    pub fn update_chat_completions(
-        &self,
-        action: crate::host::player_effects::CompletionAction,
-        completions: &[String],
-    ) {
-        crate::host::player_effects::update_chat_completions(self, action, completions);
-    }
-    ///Plays a built-in sound at a position or at the player's feet. Omit the seed for a random variant.
-    #[inline]
-    pub fn play_sound(
-        &self,
-        sound: crate::host::player_effects::Sound,
-        category: crate::host::player_effects::SoundCategory,
-        pos: ::core::option::Option<crate::host::player_effects::Position>,
-        volume: f32,
-        pitch: f32,
-        seed: ::core::option::Option<i64>,
-    ) {
-        crate::host::player_effects::play_sound(
-            self,
-            sound,
-            category,
-            pos,
-            volume,
-            pitch,
-            seed,
-        );
-    }
-    ///Plays a named resource pack sound. Omit the position to use the player's feet.
-    #[inline]
-    pub fn play_custom_sound(
-        &self,
-        sound_name: &str,
-        category: crate::host::player_effects::SoundCategory,
-        pos: ::core::option::Option<crate::host::player_effects::Position>,
-        volume: f32,
-        pitch: f32,
-    ) {
-        crate::host::player_effects::play_custom_sound(
-            self,
-            sound_name,
-            category,
-            pos,
-            volume,
-            pitch,
-        );
-    }
-    ///Plays a Java sound that follows the entity with the specified network ID.
-    #[inline]
-    pub fn play_entity_sound(
-        &self,
-        entity_id: i32,
-        sound: crate::host::player_effects::Sound,
-        category: crate::host::player_effects::SoundCategory,
-        volume: f32,
-        pitch: f32,
-        seed: i64,
-    ) {
-        crate::host::player_effects::play_entity_sound(
-            self,
-            entity_id,
-            sound,
-            category,
-            volume,
-            pitch,
-            seed,
-        );
-    }
-    ///Stops matching built-in sounds. Omit both filters to stop all sounds.
-    #[inline]
-    pub fn stop_sound(
-        &self,
-        sound: ::core::option::Option<crate::host::player_effects::Sound>,
-        category: ::core::option::Option<crate::host::player_effects::SoundCategory>,
-    ) {
-        crate::host::player_effects::stop_sound(self, sound, category);
-    }
-    ///Stops a named sound in one category or in all categories when omitted.
-    #[inline]
-    pub fn stop_custom_sound(
-        &self,
-        sound_name: &str,
-        category: ::core::option::Option<crate::host::player_effects::SoundCategory>,
-    ) {
-        crate::host::player_effects::stop_custom_sound(self, sound_name, category);
-    }
-    ///Sends a Java particle with no additional data to this player only.
-    #[inline]
-    pub fn spawn_particle(
-        &self,
-        particle: crate::host::player_effects::Particle,
-        pos: crate::host::player_effects::Position,
-        offset: crate::host::player_effects::Position,
-        max_speed: f32,
-        count: i32,
-    ) {
-        crate::host::player_effects::spawn_particle(
-            self,
-            particle,
-            pos,
-            offset,
-            max_speed,
-            count,
-        );
-    }
-    ///Sends a Java particle with type-specific payload bytes to this player only.
-    #[inline]
-    pub fn spawn_particle_raw(
-        &self,
-        particle: crate::host::player_effects::Particle,
-        force: bool,
-        pos: crate::host::player_effects::Position,
-        offset: crate::host::player_effects::Position,
-        max_speed: f32,
-        count: i32,
-        data: &[u8],
-    ) {
-        crate::host::player_effects::spawn_particle_raw(
-            self,
-            particle,
-            force,
-            pos,
-            offset,
-            max_speed,
-            count,
-            data,
-        );
-    }
-    ///Opens an independent entity handle for this player.
-    #[inline]
-    pub fn as_entity(&self) -> crate::host::players::Entity {
-        crate::host::players::as_entity(self)
-    }
-    ///Returns the profile UUID, which persists across sessions.
-    #[inline]
-    pub fn profile_uuid(&self) -> crate::host::players::Uuid {
-        crate::host::players::profile_uuid(self)
-    }
-    ///Returns the profile name without display formatting.
-    #[inline]
-    pub fn name(&self) -> String {
-        crate::host::players::name(self)
-    }
-    ///Returns the player's feet position in the current world.
-    #[inline]
-    pub fn feet_position(&self) -> crate::host::players::Position {
-        crate::host::players::feet_position(self)
-    }
-    ///Returns the horizontal rotation in degrees.
-    #[inline]
-    pub fn yaw(&self) -> f32 {
-        crate::host::players::yaw(self)
-    }
-    ///Returns the vertical rotation in degrees.
-    #[inline]
-    pub fn pitch(&self) -> f32 {
-        crate::host::players::pitch(self)
-    }
-    ///Opens a handle to the world the player currently occupies.
-    #[inline]
-    pub fn current_world(&self) -> crate::host::players::World {
-        crate::host::players::current_world(self)
-    }
-    ///Returns the player's current game mode.
-    #[inline]
-    pub fn current_game_mode(&self) -> crate::host::players::GameMode {
-        crate::host::players::current_game_mode(self)
-    }
-    ///Requests a game mode change. Returns false if unchanged or cancelled.
-    #[inline]
-    pub async fn set_game_mode(&self, mode: crate::host::players::GameMode) -> bool {
-        crate::host::players::set_game_mode(self, mode).await
-    }
-    ///Returns the language code reported by the client.
-    #[inline]
-    pub fn locale(&self) -> String {
-        crate::host::players::locale(self)
-    }
-    ///Returns the latest measured round trip time in milliseconds.
-    #[inline]
-    pub fn ping_ms(&self) -> u32 {
-        crate::host::players::ping_ms(self)
-    }
-    ///Returns the player's current command permission level.
-    #[inline]
-    pub fn command_level(&self) -> crate::host::players::PermissionLevel {
-        crate::host::players::command_level(self)
-    }
-    ///Changes the player's permission level and refreshes available commands.
-    #[inline]
-    pub async fn set_permission_level(
-        &self,
-        level: crate::host::players::PermissionLevel,
-    ) {
-        crate::host::players::set_permission_level(self, level).await;
-    }
-    ///Grants or denies a permission node explicitly for this player.
-    #[inline]
-    pub fn set_permission(&self, node: &str, value: bool) {
-        crate::host::players::set_permission(self, node, value);
-    }
-    ///Removes an explicit grant or denial so normal permission resolution applies.
-    #[inline]
-    pub fn unset_permission(&self, node: &str) {
-        crate::host::players::unset_permission(self, node);
-    }
-    ///Returns the explicit grant or denial, or none if the node has no override.
-    #[inline]
-    pub fn permission_override(&self, node: &str) -> ::core::option::Option<bool> {
-        crate::host::players::permission_override(self, node)
-    }
-    ///Evaluates the effective permission, including defaults.
-    #[inline]
-    pub async fn has_permission(&self, node: String) -> bool {
-        crate::host::players::has_permission(self, node).await
-    }
-    ///Returns the formatted display name, including the fallback when unset.
-    #[inline]
-    pub fn display_name(&self) -> crate::host::players::TextComponent {
-        crate::host::players::display_name(self)
-    }
-    ///Sets the display name or clears the override. The caller retains the text handle.
-    #[inline]
-    pub fn set_display_name(
-        &self,
-        name: ::core::option::Option<&crate::host::players::TextComponent>,
-    ) {
-        crate::host::players::set_display_name(self, name);
-    }
-    ///Returns the custom player list name, if present.
-    #[inline]
-    pub fn tab_list_name(
-        &self,
-    ) -> ::core::option::Option<crate::host::players::TextComponent> {
-        crate::host::players::tab_list_name(self)
-    }
-    ///Sets or clears the player list name. The caller retains the text handle.
-    #[inline]
-    pub fn set_tab_list_name(
-        &self,
-        name: ::core::option::Option<&crate::host::players::TextComponent>,
-    ) {
-        crate::host::players::set_tab_list_name(self, name);
-    }
-    ///Returns the name of the player's current scoreboard team, if any.
-    #[inline]
-    pub fn team_name(&self) -> ::core::option::Option<String> {
-        crate::host::players::team_name(self)
-    }
-    ///Starts or replaces a cooldown for a group and updates the client overlay.
-    #[inline]
-    pub fn start_cooldown(&self, group: &str, duration_ticks: i32) {
-        crate::host::players::start_cooldown(self, group, duration_ticks);
-    }
-    ///Returns the fraction remaining, from one at the start to zero when inactive.
-    #[inline]
-    pub fn cooldown_fraction(&self, group: &str) -> f32 {
-        crate::host::players::cooldown_fraction(self, group)
-    }
-    ///Returns the remaining ticks, or none if the group is inactive.
-    #[inline]
-    pub fn cooldown_ticks(&self, item_id: &str) -> ::core::option::Option<i32> {
-        crate::host::players::cooldown_ticks(self, item_id)
-    }
-    ///Checks whether a cooldown is active for the group.
-    #[inline]
-    pub fn is_on_cooldown(&self, group: &str) -> bool {
-        crate::host::players::is_on_cooldown(self, group)
-    }
-    ///Allows or disallows flight without changing the player's game mode.
-    #[inline]
-    pub fn set_flight_allowed(&self, allowed: bool) {
-        crate::host::players::set_flight_allowed(self, allowed);
-    }
-    ///Changes the flying speed sent in the player's abilities.
-    #[inline]
-    pub fn set_fly_speed(&self, speed: f32) {
-        crate::host::players::set_fly_speed(self, speed);
-    }
-    ///Changes the walking speed sent in the player's abilities.
-    #[inline]
-    pub fn set_walk_speed(&self, speed: f32) {
-        crate::host::players::set_walk_speed(self, speed);
-    }
-    ///Changes the player's invulnerability ability.
-    #[inline]
-    pub fn set_invulnerable(&self, invulnerable: bool) {
-        crate::host::players::set_invulnerable(self, invulnerable);
-    }
-    ///Overrides this player's clock with a fixed time or an offset from world time.
-    #[inline]
-    pub fn set_time(&self, time: u64, relative: bool) {
-        crate::host::players::set_time(self, time, relative);
-    }
-    ///Resumes displaying the world's time.
-    #[inline]
-    pub fn reset_time(&self) {
-        crate::host::players::reset_time(self);
-    }
-    ///Returns the configured fixed time or offset in ticks, if set.
-    #[inline]
-    pub fn time_override(&self) -> ::core::option::Option<u64> {
-        crate::host::players::time_override(self)
-    }
-    ///Returns true for relative offsets and when no clock override exists.
-    #[inline]
-    pub fn is_time_relative(&self) -> bool {
-        crate::host::players::is_time_relative(self)
-    }
-    ///Returns the view distance requested by the client in chunks.
-    #[inline]
-    pub fn client_view_distance(&self) -> u8 {
-        crate::host::players::client_view_distance(self)
-    }
-    ///Adds the other profile to this viewer's hidden player set.
-    #[inline]
-    pub fn hide(&self, other: &Self) {
-        crate::host::players::hide(self, other);
-    }
-    ///Removes the other profile from this viewer's hidden player set.
-    #[inline]
-    pub fn show(&self, other: &Self) {
-        crate::host::players::show(self, other);
-    }
-    ///Checks the viewer's hidden player set. This does not test line of sight.
-    #[inline]
-    pub fn can_see(&self, other: &Self) -> bool {
-        crate::host::players::can_see(self, other)
-    }
-    ///Changes the player's sort order in the player list.
-    #[inline]
-    pub fn set_tab_list_order(&self, order: i32) {
-        crate::host::players::set_tab_list_order(self, order);
-    }
-    ///Changes the latency shown in the player list without changing measured ping.
-    #[inline]
-    pub fn set_tab_list_latency(&self, latency_ms: i32) {
-        crate::host::players::set_tab_list_latency(self, latency_ms);
-    }
-    ///Controls whether the player appears in the player list.
-    #[inline]
-    pub fn set_listed(&self, listed: bool) {
-        crate::host::players::set_listed(self, listed);
-    }
-    ///Returns whether the player is sleeping.
-    #[inline]
-    pub fn is_sleeping(&self) -> bool {
-        crate::host::players::is_sleeping(self)
-    }
-    ///Returns whether this player is excluded from the sleep requirement.
-    #[inline]
-    pub fn is_sleeping_ignored(&self) -> bool {
-        crate::host::players::is_sleeping_ignored(self)
-    }
-    ///Controls whether to count this player toward the sleep requirement.
-    #[inline]
-    pub fn set_sleeping_ignored(&self, ignored: bool) {
-        crate::host::players::set_sleeping_ignored(self, ignored);
-    }
-    ///Returns whether the player's movement is locked.
-    #[inline]
-    pub fn is_movement_locked(&self) -> bool {
-        crate::host::players::is_movement_locked(self)
-    }
-    ///Locks or unlocks player movement.
-    #[inline]
-    pub fn set_movement_locked(&self, locked: bool) {
-        crate::host::players::set_movement_locked(self, locked);
-    }
-    ///Returns the current food level in hunger points.
-    #[inline]
-    pub fn food_level(&self) -> u8 {
-        crate::host::players::food_level(self)
-    }
-    ///Requests a food level change. Event handlers can cancel or adjust the request.
-    #[inline]
-    pub async fn set_food_level(&self, food_level: u8) {
-        crate::host::players::set_food_level(self, food_level).await;
-    }
-    ///Returns the saturation available before food starts decreasing.
-    #[inline]
-    pub fn saturation(&self) -> f32 {
-        crate::host::players::saturation(self)
-    }
-    ///Sets saturation and synchronizes the hunger display.
-    #[inline]
-    pub fn set_saturation(&self, saturation: f32) {
-        crate::host::players::set_saturation(self, saturation);
-    }
-    ///Returns the exhaustion accumulated since the last hunger adjustment.
-    #[inline]
-    pub fn exhaustion(&self) -> f32 {
-        crate::host::players::exhaustion(self)
-    }
-    ///Sets accumulated exhaustion.
-    #[inline]
-    pub fn set_exhaustion(&self, exhaustion: f32) {
-        crate::host::players::set_exhaustion(self, exhaustion);
-    }
-    ///Resends health, food level and saturation to the client.
-    #[inline]
-    pub fn sync_health(&self) {
-        crate::host::players::sync_health(self);
-    }
-    ///Plays a damage animation without applying damage.
-    #[inline]
-    pub fn send_hurt_animation(&self, yaw: f32) {
-        crate::host::players::send_hurt_animation(self, yaw);
-    }
-    ///Returns the player's experience level.
-    #[inline]
-    pub fn experience_level(&self) -> i32 {
-        crate::host::players::experience_level(self)
-    }
-    ///Returns the filled fraction of the current level's experience bar.
-    #[inline]
-    pub fn experience_progress(&self) -> f32 {
-        crate::host::players::experience_progress(self)
-    }
-    ///Returns points earned within the current level.
-    #[inline]
-    pub fn experience_points(&self) -> i32 {
-        crate::host::players::experience_points(self)
-    }
-    ///Returns the full cost of the current level, including points already earned.
-    #[inline]
-    pub fn points_per_level(&self) -> i32 {
-        crate::host::players::points_per_level(self)
-    }
-    ///Changes the level while retaining fractional progress.
-    #[inline]
-    pub async fn set_experience_level(&self, level: i32) {
-        crate::host::players::set_experience_level(self, level).await;
-    }
-    /**Changes points within the current level and updates the bar.
-An unchanged point count succeeds without adjusting the bar. Other out-of-range values fail.*/
-    #[inline]
-    pub async fn set_experience_points(&self, points: i32) -> bool {
-        crate::host::players::set_experience_points(self, points).await
-    }
-    ///Adds or subtracts levels, resetting progress if the result would be negative.
-    #[inline]
-    pub async fn add_experience_levels(&self, levels: i32) {
-        crate::host::players::add_experience_levels(self, levels).await;
-    }
-    ///Adds or subtracts points across level boundaries and fires the experience change event.
-    #[inline]
-    pub async fn add_experience_points(&self, points: i32) {
-        crate::host::players::add_experience_points(self, points).await;
-    }
-    ///Returns whether the player is currently flying.
-    #[inline]
-    pub fn is_flying(&self) -> bool {
-        crate::host::players::is_flying(self)
-    }
-    ///Changes flight state and clears accumulated fall distance when starting flight.
-    #[inline]
-    pub fn set_flying(&self, flying: bool) {
-        crate::host::players::set_flying(self, flying);
-    }
-    ///Returns the client's socket address, including its port.
-    #[inline]
-    pub fn socket_address(&self) -> String {
-        crate::host::players::socket_address(self)
-    }
-    ///Returns the client port of the connection.
-    #[inline]
-    pub fn port(&self) -> u16 {
-        crate::host::players::port(self)
-    }
-    ///Wakes the player and ends the current sleep session.
-    #[inline]
-    pub async fn wake_up(&self) {
-        crate::host::players::wake_up(self).await;
-    }
-    ///Respawns the player using the server's normal respawn path.
-    #[inline]
-    pub async fn respawn(&self) {
-        crate::host::players::respawn(self).await;
-    }
-    ///Returns the stored respawn point with its orientation and force flag.
-    #[inline]
-    pub fn respawn_point(
-        &self,
-    ) -> ::core::option::Option<crate::host::players::SpawnPoint> {
-        crate::host::players::respawn_point(self)
-    }
-    ///Requests a new respawn point. Returns false for cancellation or an unchanged non-forced location.
-    #[inline]
-    pub async fn set_respawn_point(
-        &self,
-        world: &crate::host::players::World,
-        pos: crate::host::players::BlockPos,
-        yaw: f32,
-        pitch: f32,
-        forced: bool,
-    ) -> bool {
-        crate::host::players::set_respawn_point(self, world, pos, yaw, pitch, forced)
-            .await
-    }
-    ///Removes this player's stored respawn point.
-    #[inline]
-    pub fn clear_respawn_point(&self) {
-        crate::host::players::clear_respawn_point(self);
-    }
-    ///Returns the dimension and block position of the player's last death, if recorded.
-    #[inline]
-    pub fn last_death_location(
-        &self,
-    ) -> ::core::option::Option<(String, crate::host::players::BlockPos)> {
-        crate::host::players::last_death_location(self)
-    }
-    ///Puts the player to sleep at the head of a bed without checking normal sleep conditions.
-    #[inline]
-    pub fn sleep(&self, pos: crate::host::players::BlockPos) {
-        crate::host::players::sleep(self, pos);
-    }
-    ///Sets this player's weather override without changing the world.
-    #[inline]
-    pub fn set_weather(&self, weather: crate::host::players::PlayerWeather) {
-        crate::host::players::set_weather(self, weather);
-    }
-    ///Clears this player's weather override.
-    #[inline]
-    pub fn reset_weather(&self) {
-        crate::host::players::reset_weather(self);
-    }
-    ///Returns none when this player follows world weather.
-    #[inline]
-    pub fn weather_override(
-        &self,
-    ) -> ::core::option::Option<crate::host::players::PlayerWeather> {
-        crate::host::players::weather_override(self)
-    }
-    ///Sets the compass target without changing where the player respawns.
-    #[inline]
-    pub fn set_compass_target(&self, pos: crate::host::players::BlockPos) {
-        crate::host::players::set_compass_target(self, pos);
-    }
-    ///Returns none for an unset target. The origin is a valid target.
-    #[inline]
-    pub fn compass_target(
-        &self,
-    ) -> ::core::option::Option<crate::host::players::BlockPos> {
-        crate::host::players::compass_target(self)
-    }
-    ///Shows this player a block state without changing the world. Rejects unknown registry IDs.
-    #[inline]
-    pub fn send_block_change(
-        &self,
-        pos: crate::host::players::BlockPos,
-        state_id: u16,
-    ) -> ::core::result::Result<(), String> {
-        crate::host::players::send_block_change(self, pos, state_id)
-    }
-    ///Restores the world block for this player. Unloaded positions appear as air.
-    #[inline]
-    pub fn reset_block_change(&self, pos: crate::host::players::BlockPos) {
-        crate::host::players::reset_block_change(self, pos);
-    }
-    ///Shows block breaking progress to the Java client. Values outside zero to one clear the cracks.
-    #[inline]
-    pub fn send_block_damage(&self, pos: crate::host::players::BlockPos, progress: f32) {
-        crate::host::players::send_block_damage(self, pos, progress);
-    }
-    ///Opens the book held in the selected hand.
-    #[inline]
-    pub fn open_book(&self, hand: crate::host::players::Hand) {
-        crate::host::players::open_book(self, hand);
-    }
-    ///Requests the editor for one side of a sign. The open event can cancel the request.
-    #[inline]
-    pub async fn open_sign_editor(
-        &self,
-        pos: crate::host::players::BlockPos,
-        is_front_text: bool,
-    ) {
-        crate::host::players::open_sign_editor(self, pos, is_front_text).await;
-    }
-    ///Broadcasts a swing of the specified hand.
-    #[inline]
-    pub async fn swing_hand(&self, hand: crate::host::players::Hand) {
-        crate::host::players::swing_hand(self, hand).await;
-    }
-    ///Returns the zero-based index of the selected hotbar slot.
-    #[inline]
-    pub fn selected_slot(&self) -> u8 {
-        crate::host::players::selected_slot(self)
-    }
-    ///Returns whether a screen other than the player's own inventory is open.
-    #[inline]
-    pub fn has_open_inventory(&self) -> bool {
-        crate::host::players::has_open_inventory(self)
-    }
-    ///Requests a velocity change through the cancellable player event and updates the client.
-    #[inline]
-    pub async fn set_velocity(&self, velocity: crate::host::players::Position) {
-        crate::host::players::set_velocity(self, velocity).await;
-    }
-    ///Applies horizontal knockback through the entity events and marks velocity for synchronization.
-    #[inline]
-    pub async fn apply_knockback(&self, strength: f64, x: f64, z: f64) {
-        crate::host::players::apply_knockback(self, strength, x, z).await;
-    }
-    ///Updates sprinting and its movement speed modifier together.
-    #[inline]
-    pub fn set_sprinting(&self, sprinting: bool) {
-        crate::host::players::set_sprinting(self, sprinting);
-    }
-    /**Runs the world change event and waits for the transfer. Omitted angles use the destination spawn.
-For a normal teleport within the same world use entity-movement.teleport instead.*/
-    #[inline]
-    pub async fn change_world(
-        &self,
-        world: &crate::host::players::World,
-        position: crate::host::players::Position,
-        yaw: ::core::option::Option<f32>,
-        pitch: ::core::option::Option<f32>,
-    ) {
-        crate::host::players::change_world(self, world, position, yaw, pitch).await;
-    }
-    ///Reads a statistic by its category and registry ID. Missing entries return zero.
-    #[inline]
-    pub fn statistic(
-        &self,
-        category: crate::host::players::StatisticCategory,
-        stat_id: i32,
-    ) -> i32 {
-        crate::host::players::statistic(self, category, stat_id)
-    }
-    ///Replaces the counter directly without firing an increment event.
-    #[inline]
-    pub fn set_statistic(
-        &self,
-        category: crate::host::players::StatisticCategory,
-        stat_id: i32,
-        value: i32,
-    ) {
-        crate::host::players::set_statistic(self, category, stat_id, value);
-    }
-    ///Adds a signed amount. A statistic increment event can adjust or cancel the change.
-    #[inline]
-    pub async fn increment_statistic(
-        &self,
-        category: crate::host::players::StatisticCategory,
-        stat_id: i32,
-        amount: i32,
-    ) {
-        crate::host::players::increment_statistic(self, category, stat_id, amount).await;
-    }
-    ///Reads a named statistic such as deaths or play time.
-    #[inline]
-    pub fn custom_statistic_value(
-        &self,
-        stat: crate::host::players::CustomStatistic,
-    ) -> i32 {
-        crate::host::players::custom_statistic_value(self, stat)
-    }
-    ///Replaces a named counter without firing an increment event.
-    #[inline]
-    pub fn set_custom_statistic(
-        &self,
-        stat: crate::host::players::CustomStatistic,
-        value: i32,
-    ) {
-        crate::host::players::set_custom_statistic(self, stat, value);
-    }
-    ///Adds to a named counter through the same increment event as a registry statistic.
-    #[inline]
-    pub async fn increment_custom_statistic(
-        &self,
-        stat: crate::host::players::CustomStatistic,
-        amount: i32,
-    ) {
-        crate::host::players::increment_custom_statistic(self, stat, amount).await;
-    }
-    ///Sends the current statistics to the Java client.
-    #[inline]
-    pub fn send_stats(&self) {
-        crate::host::players::send_stats(self);
-    }
-    ///Lists the player's active post-processing shaders in application order.
-    #[inline]
-    pub fn post_effects(&self) -> ::std::vec::Vec<String> {
-        crate::host::players::post_effects(self)
-    }
-    ///Checks for an exact shader identifier.
-    #[inline]
-    pub fn has_post_effect(&self, effect: &str) -> bool {
-        crate::host::players::has_post_effect(self, effect)
-    }
-    ///Appends a shader and synchronizes the list. Returns false for duplicates.
-    #[inline]
-    pub async fn add_post_effect(&self, effect: String) -> bool {
-        crate::host::players::add_post_effect(self, effect).await
-    }
-    ///Removes a shader and synchronizes the list if it was present.
-    #[inline]
-    pub async fn remove_post_effect(&self, effect: String) -> bool {
-        crate::host::players::remove_post_effect(self, effect).await
-    }
-    ///Clears the shader list and returns the number removed.
-    #[inline]
-    pub async fn clear_post_effects(&self) -> u32 {
-        crate::host::players::clear_post_effects(self).await
-    }
-    ///Resends the current shaders without changing them.
-    #[inline]
-    pub async fn send_post_effects(&self) {
-        crate::host::players::send_post_effects(self).await;
-    }
-    ///Attempts an immediate block break with events. Reach and mining progress are not checked.
-    #[inline]
-    pub async fn break_block(&self, pos: crate::host::players::BlockPos) -> bool {
-        crate::host::players::break_block(self, pos).await
-    }
-    ///Checks whether the current tool can harvest the block at this position.
-    #[inline]
-    pub fn can_harvest_block(&self, pos: crate::host::players::BlockPos) -> bool {
-        crate::host::players::can_harvest_block(self, pos)
-    }
-    ///Computes the player's mining speed for the block at this position.
-    #[inline]
-    pub fn mining_speed(&self, pos: crate::host::players::BlockPos) -> f32 {
-        crate::host::players::mining_speed(self, pos)
-    }
-    ///Traces from eye level up to the given distance in blocks, optionally including fluids.
-    #[inline]
-    pub fn trace_block(
-        &self,
-        max_distance: f64,
-        include_fluids: bool,
-    ) -> ::core::option::Option<crate::host::players::RayTraceBlockResult> {
-        crate::host::players::trace_block(self, max_distance, include_fluids)
-    }
-    /**Returns the nearest other entity along the sight line, ignoring block occlusion.
-The caller owns the entity handle in the result.*/
-    #[inline]
-    pub fn trace_entity(
-        &self,
-        max_distance: f64,
-    ) -> ::core::option::Option<crate::host::players::RayTraceEntityResult> {
-        crate::host::players::trace_entity(self, max_distance)
-    }
-    /**Opens a live inventory handle covering the hotbar, storage, equipment and cursor.
-Dropping the handle leaves the player's items intact.*/
-    #[inline]
-    pub fn storage(&self) -> crate::host::players::PlayerInventory {
-        crate::host::players::storage(self)
-    }
-    ///Returns the player's persistent ender chest without opening a screen.
-    #[inline]
-    pub fn ender_chest(&self) -> crate::host::players::Inventory {
-        crate::host::players::ender_chest(self)
-    }
-    ///Opens the player's own ender chest screen.
-    #[inline]
-    pub async fn open_ender_chest(&self) {
-        crate::host::players::open_ender_chest(self).await;
-    }
-    ///Closes the active container or plugin screen.
-    #[inline]
-    pub async fn close_inventory(&self) {
-        crate::host::players::close_inventory(self).await;
-    }
-    ///Drops one item from the selected slot, or the entire stack when requested.
-    #[inline]
-    pub async fn drop_held_item(&self, drop_all: bool) {
-        crate::host::players::drop_held_item(self, drop_all).await;
-    }
-    ///Drops a copy of the borrowed stack just below the player's eyes.
-    #[inline]
-    pub async fn drop_item(&self, item: &crate::host::players::ItemStack) {
-        crate::host::players::drop_item(self, item).await;
-    }
-    ///Applies durability damage through player events and returns whether the slot became empty.
-    #[inline]
-    pub async fn damage_equipment(
-        &self,
-        slot: crate::host::players::EquipmentSlot,
-        amount: i32,
-    ) -> bool {
-        crate::host::players::damage_equipment(self, slot, amount).await
-    }
-    /**Applies player durability rules to a borrowed stack. Returns true if it broke.
-
-Changes are visible through the same handle and do not modify an inventory slot.
-Returns an error if the stack changed while damage events ran.*/
-    #[inline]
-    pub async fn damage_stack(
-        &self,
-        item: &crate::host::players::ItemStack,
-        amount: i32,
-    ) -> ::core::result::Result<bool, String> {
-        crate::host::players::damage_stack(self, item, amount).await
-    }
-    /**Returns an independent handle for health, damage, healing and status effects.
-Dropping either handle leaves the other valid.*/
-    #[inline]
-    pub fn as_living(&self) -> crate::host::players::LivingEntity {
-        crate::host::players::as_living(self)
-    }
-    ///Resets mining progress and applies out-of-world damage through the normal damage pipeline.
-    #[inline]
-    pub async fn kill(&self) {
-        crate::host::players::kill(self).await;
-    }
-    ///Sends a removal to the player even if the effect is only visible on the client.
-    #[inline]
-    pub fn remove_effect(&self, effect: crate::host::players::StatusEffectType) {
-        crate::host::players::remove_effect(self, effect);
-    }
-    ///Notifies the player of each active effect before removing them.
-    #[inline]
-    pub fn clear_effects(&self) {
-        crate::host::players::clear_effects(self);
-    }
-    ///Reads a consistent snapshot of flight, damage immunity and building abilities.
-    #[inline]
-    pub fn abilities(&self) -> crate::host::players::PlayerAbilities {
-        crate::host::players::abilities(self)
-    }
-    ///Replaces all abilities and sends the update without changing the game mode.
-    #[inline]
-    pub fn set_abilities(&self, abilities: crate::host::players::PlayerAbilities) {
-        crate::host::players::set_abilities(self, abilities);
-    }
-    ///Returns the profile's encoded textures and optional signature, if present.
-    #[inline]
-    pub fn skin(&self) -> ::core::option::Option<crate::host::players::PlayerSkin> {
-        crate::host::players::skin(self)
-    }
-    ///Replaces the profile's texture property. Connected clients do not reload it automatically.
-    #[inline]
-    pub fn set_skin(&self, skin: &crate::host::players::PlayerSkin) {
-        crate::host::players::set_skin(self, skin);
-    }
-    ///Reads the visible outer skin layers selected in client settings.
-    #[inline]
-    pub fn visible_skin_parts(&self) -> crate::host::players::SkinParts {
-        crate::host::players::visible_skin_parts(self)
-    }
-    ///Synchronizes outer skin layers until the client next updates its settings.
-    #[inline]
-    pub fn set_skin_parts(&self, parts: crate::host::players::SkinParts) {
-        crate::host::players::set_skin_parts(self, parts);
-    }
-    ///Opens an independent Java client handle. Other editions and simulated players return none.
-    #[inline]
-    pub fn as_java(&self) -> ::core::option::Option<crate::host::players::JavaPlayer> {
-        crate::host::players::as_java(self)
-    }
-    ///Opens an independent Bedrock client handle. Other editions and simulated players return none.
-    #[inline]
-    pub fn as_bedrock(
-        &self,
-    ) -> ::core::option::Option<crate::host::players::BedrockPlayer> {
-        crate::host::players::as_bedrock(self)
-    }
-    ///Replaces this player's pause menu links. Custom labels transfer ownership of their text.
-    #[inline]
-    pub fn set_server_links(
-        &self,
-        links: ::std::vec::Vec<crate::host::players::ServerLink>,
-    ) {
-        crate::host::players::set_server_links(self, links);
-    }
-    ///Queues a server transfer. Success does not imply that the destination accepted the player.
-    #[inline]
-    pub async fn transfer(&self, host: String, port: u16) -> bool {
-        crate::host::players::transfer(self, host, port).await
-    }
-    /**Dispatches a command using the player's permissions. A leading slash is optional.
-Parse errors and command feedback go to the player.*/
-    #[inline]
-    pub async fn execute_command(&self, command: String) {
-        crate::host::players::execute_command(self, command).await;
-    }
-    ///Broadcasts decorated chat as the player. A leading slash dispatches a command instead.
-    #[inline]
-    pub async fn chat(&self, message: String) {
-        crate::host::players::chat(self, message).await;
-    }
-}
-#[allow(clippy::too_many_arguments, reason = "Forward the complete interface signature")]
 impl crate::host::world::Entity {
     ///Borrows an entity and returns a new handle only for block, item or text displays.
     #[inline]
@@ -1433,172 +195,6 @@ macro_rules! sdk_exports {
     (world) => {
         sdk_exports!(types world);
     };
-    (types player) => {
-        pub use $crate::host::player:: { PlayerWeather, ClientGameEvent, KnownServerLink,
-        ServerLinkLabel, ServerLink, PlayerAbilities, PlayerSkin, SkinParts,
-        BedrockStatusFlag, JavaMinecraftVersion, BedrockMinecraftVersion, ChatMode,
-        JavaPlayerSettings, BedrockDeviceOs, BedrockInputMode, BedrockUiProfile,
-        BedrockGraphicsMode, BedrockPlayerSettings, BedrockDisconnectReason,
-        SocketTeardownPolicy, JavaKickOptions, BedrockKickOptions, Player,
-        JavaResourcePack, BedrockResourcePackEntry, BedrockResourcePacksInfo, JavaPlayer,
-        BedrockPlayer };
-    };
-    (player) => {
-        sdk_exports!(types player);
-    };
-    (types command) => {
-        pub use $crate::host::command:: { CommandError, SuggestionRequest,
-        CommandSuggestion, CommandSuggestions, EntityArgument, CommandSenderType,
-        PermissionLevel, SuggestionType, BossbarColor, BossbarStyle, SoundCategory,
-        EntityAnchor, Number, NotInBounds, Arg, StringType, ArgumentType, Command,
-        CommandNode, CommandSender, ConsumedArgs };
-    };
-    (command) => {
-        sdk_exports!(types command);
-    };
-    (types entity) => {
-        pub use $crate::host::entity:: {};
-    };
-    (entity) => {
-        sdk_exports!(types entity);
-    };
-    (types forms) => {
-        pub use $crate::host::forms:: { ImageType, FormImage, SimpleFormButton,
-        SimpleForm, ModalForm, CustomFormElement, CustomForm, Form };
-    };
-    (forms) => {
-        sdk_exports!(types forms);
-    };
-    (types java_dialogs) => {
-        pub use $crate::host::java_dialogs:: { DialogType, DialogBody, DialogInputBool,
-        DialogInputText, DialogInputNumberRange, DialogInputSingleOption, DialogInput,
-        AfterAction, CustomClickAction, Action, ActionButton, LinkType, LinkLabel, Link,
-        Dialog };
-    };
-    (java_dialogs) => {
-        sdk_exports!(types java_dialogs);
-    };
-    (types advancement) => {
-        pub use $crate::host::advancement:: { FrameType, AdvancementDisplay,
-        AdvancementInfo, AdvancementProgress };
-    };
-    (advancement) => {
-        sdk_exports!(types advancement); pub use $crate::host::advancement:: { get,
-        list_ids, progress, is_complete, completed_ids, selected_tab, set_selected_tab,
-        award_criterion, award, revoke_criterion, revoke };
-    };
-    (types bans) => {
-        pub use $crate::host::bans:: { BanTarget, BanOptions, BannedPlayerEntry,
-        BannedIpEntry };
-    };
-    (bans) => {
-        sdk_exports!(types bans); pub use $crate::host::bans:: { is_player_banned,
-        get_player_ban, list_player_bans, unban_player, is_ip_banned, get_ip_ban,
-        list_ip_bans, unban_ip, ban_connected, ban_player, ban_ip };
-    };
-    (types bedrock_packets) => {
-        pub use $crate::host::bedrock_packets:: { ActorEventId, SActorEvent,
-        AnimateAction, ActorSwingSource, SAnimate, SBlockActorData, SBlockPickRequest,
-        SClientCacheBlobStatus, SClientCacheStatus, CommandOriginData, SCommandRequest,
-        SContainerClose, SCursorItemDrag, SDisconnect, SEmote, SEmoteList, Action,
-        SInteract, InventoryActionSource, LegacySetItemSlot, HandSlot, StackRequestItem,
-        ItemStackRequestActionCreate, ItemStackRequestActionBeaconPayment,
-        ItemStackRequestActionMineBlock, ItemStackRequestActionCraftRecipe,
-        ItemStackRequestActionCraftRecipeAuto, ItemStackRequestActionCraftCreative,
-        ItemStackRequestActionOptional, ItemStackRequestActionGrindstone,
-        ItemStackRequestActionLoom, ItemStackRequestActionCraftDiscPress,
-        ItemStackRequestActionCraftResultsDeprecated, LoadingScreenPacketType,
-        SLoadingScreen, SLogin, LoginSkinAnimation, LoginPersonaPiece,
-        LoginPersonaPieceTintColour, ClientData, SModalFormResponse,
-        SPacketViolationWarning, PlayerActionType, SPlayerAction, PlayerBlockAction,
-        InputMode, PlayMode, InteractionModel, InputData, SPlayerHotbar,
-        AudioContentRegistrationEntry, SRegisterAudioContent, AbilityValue,
-        SRequestAbility, SRequestChunkRadius, SRequestNetworkSettings,
-        SResourcePackChunkRequest, SResourcePackClientResponse, RespawnState, SRespawn,
-        SSetLocalPlayerAsInitialized, SSetPlayerInventoryOptions, SStonecutterSetRecipe,
-        SSubClientLogin, TextPacketType, SText, SyncedAttribute, EnumData,
-        ChainedSubcommandRelationship, ChainedSubcommandData, ParamData, OverloadData,
-        SoftEnumData, ConstrainedValueData, CBlockActorData, CBlockEvent, CBossEvent,
-        CChangeDimension, CChunkRadiusUpdated, MissingBlobData, CClientCacheMissResponse,
-        BuildPlatform, GameType, PlayerPermissionLevel, CommandPermissionLevel,
-        CommandData, CAvailableCommands, SerializedAbilitiesDataSerializedLayer,
-        SerializedAbilitiesData, ActorLink, CContainerOpen, CContainerSetData,
-        CCorrectPlayerMovePrediction, RecipeItemDescriptorItem, RecipeItemDescriptor,
-        ItemDescriptorCount, RecipeUnlockRequirement, CreativeCategory, CDisconnect,
-        RuleValue, GameRule, CGamerulesChanged, ItemData, CItemRegistry,
-        ItemStackResponseSlotInfo, CLevelEvent, LevelEvent, CLevelSoundEvent,
-        MatchmakingState, MatchmakingStateOptions, CMatchmakingState, CMobEffect,
-        CModalFormRequest, CMoveActorAbsolute, CMoveActorDelta, CMovePlayer,
-        CNetworkChunkPublisherUpdate, CNetworkSettings, COpenSign, SoundAttachOptions,
-        AudioContentSound, CPlayAudioContent, CPlayStatus, CPlayerHotbar, SkinAnimation,
-        PersonaPiece, PieceTintColor, Skin, PlayerListEntry, CPlayerList, CRemoveActor,
-        CRemoveObjective, CResourcePackChunkData, CResourcePackDataInfo, PackInstanceId,
-        PackIdVersion, PackInfoData, CResourcePacksInfo, MetadataValue, PropertySyncData,
-        CSetActorData, CSetActorLink, CSetActorMotion, CSetDifficulty,
-        CSetDisplayObjective, CSetHealth, PassengerOfBlockEmote, PassengerOfBlockData,
-        CAddActor, CSetPassengerOfBlock, CSetPlayerGameType, ScoreEntry, CSetScore,
-        SpawnPositionType, CSetSpawnPosition, CSetTime, TitleType, CSetTitle,
-        CShowCredits, ManagedChatJoinInfo, GatheringJoinInfo, StoreEntryPointInfo,
-        PresenceInfo, ServerJoinInformation, ServerTelemetryData, ExperimentToggle,
-        Experiments, CResourcePackStackPacket, GamePublishSetting, LevelSettings,
-        BlockProperty, CStartGame, CStonecutterSetRecipe, CTakeItemActor, CTransfer,
-        CUpdateAbilities, Ability, AttributeModifier, AttributeData, CUpdateAttributes,
-        CUpdateBlock, CUpdateEquip, CUpdateTrade, NetworkItemDescriptor, InventoryAction,
-        UseItemTransactionData, UseItemOnEntityTransactionData,
-        ReleaseItemTransactionData, TransactionData, SInventoryTransaction,
-        PlayerUseItemTransactionData, PlayerInventoryAction, BedrockShapelessRecipe,
-        BedrockShapedRecipe, BedrockRecipe, CCraftingData, CreativeGroupInfoPayload,
-        CreativeItemEntryPayload, CCreativeContent, ItemStackWrapper, CAddItemActor,
-        NetworkItemStackDescriptor, SMobEquipment, CAddPlayer, CMobArmorEquipment,
-        CMobEquipment, ContainerName, FullContainerName, ItemStackRequestSlotInfo,
-        ItemStackRequestActionTake, ItemStackRequestActionPlace,
-        ItemStackRequestActionSwap, ItemStackRequestActionDrop,
-        ItemStackRequestActionDestroy, ItemStackRequestActionConsume,
-        ItemStackRequestAction, ItemStackRequest, SItemStackRequest, SPlayerAuthInput,
-        CInventoryContent, CInventorySlot, ItemStackResponseContainerInfo,
-        ItemStackResponseInfo, CItemStackResponse, NetworkItemStack, ServerboundPacket,
-        ClientboundPacket };
-    };
-    (bedrock_packets) => {
-        sdk_exports!(types bedrock_packets);
-    };
-    (types bedrock_clients) => {
-        pub use $crate::host::bedrock_clients:: {};
-    };
-    (bedrock_clients) => {
-        sdk_exports!(types bedrock_clients); pub use $crate::host::bedrock_clients:: {
-        settings, version, protocol_version, connection_id, private_scoreboard,
-        reset_scoreboard, status_flag, set_status_flag, send_resource_packs_info, kick,
-        open_form, send_packet, send_raw_packet };
-    };
-    (types biome_registry) => {
-        pub use $crate::host::biome_registry:: { BiomeConfig };
-    };
-    (biome_registry) => {
-        sdk_exports!(types biome_registry); pub use $crate::host::biome_registry:: {
-        register, get_raw_id };
-    };
-    (types blocks) => {
-        pub use $crate::host::blocks:: {};
-    };
-    (blocks) => {
-        sdk_exports!(types blocks); pub use $crate::host::blocks:: { resolve_state,
-        state_info, by_id, by_name, all, names, count, state_count, states, state_ids,
-        properties, from_state_id, default_state, state_by_id };
-    };
-    (types boss_bar) => {
-        pub use $crate::host::boss_bar:: { BossBarColor, BossBarDivision,
-        BossBarMetadata, BossBar };
-    };
-    (boss_bar) => {
-        sdk_exports!(types boss_bar);
-    };
-    (types screens) => {
-        pub use $crate::host::screens:: { Screen };
-    };
-    (screens) => {
-        sdk_exports!(types screens);
-    };
     (types java_packets) => {
         pub use $crate::host::java_packets:: { ConfigSClientInformationConfig,
         ConfigSConfigCookieResponse, ConfigSCustomClickAction, ConfigSKeepAlive,
@@ -1684,6 +280,194 @@ macro_rules! sdk_exports {
     };
     (java_packets) => {
         sdk_exports!(types java_packets);
+    };
+    (types bedrock_packets) => {
+        pub use $crate::host::bedrock_packets:: { ActorEventId, SActorEvent,
+        AnimateAction, ActorSwingSource, SAnimate, SBlockActorData, SBlockPickRequest,
+        SClientCacheBlobStatus, SClientCacheStatus, CommandOriginData, SCommandRequest,
+        SContainerClose, SCursorItemDrag, SDisconnect, SEmote, SEmoteList, Action,
+        SInteract, InventoryActionSource, LegacySetItemSlot, HandSlot, StackRequestItem,
+        ItemStackRequestActionCreate, ItemStackRequestActionBeaconPayment,
+        ItemStackRequestActionMineBlock, ItemStackRequestActionCraftRecipe,
+        ItemStackRequestActionCraftRecipeAuto, ItemStackRequestActionCraftCreative,
+        ItemStackRequestActionOptional, ItemStackRequestActionGrindstone,
+        ItemStackRequestActionLoom, ItemStackRequestActionCraftDiscPress,
+        ItemStackRequestActionCraftResultsDeprecated, LoadingScreenPacketType,
+        SLoadingScreen, SLogin, LoginSkinAnimation, LoginPersonaPiece,
+        LoginPersonaPieceTintColour, ClientData, SModalFormResponse,
+        SPacketViolationWarning, PlayerActionType, SPlayerAction, PlayerBlockAction,
+        InputMode, PlayMode, InteractionModel, InputData, SPlayerHotbar,
+        AudioContentRegistrationEntry, SRegisterAudioContent, AbilityValue,
+        SRequestAbility, SRequestChunkRadius, SRequestNetworkSettings,
+        SResourcePackChunkRequest, SResourcePackClientResponse, RespawnState, SRespawn,
+        SSetLocalPlayerAsInitialized, SSetPlayerInventoryOptions, SStonecutterSetRecipe,
+        SSubClientLogin, TextPacketType, SText, SyncedAttribute, EnumData,
+        ChainedSubcommandRelationship, ChainedSubcommandData, ParamData, OverloadData,
+        SoftEnumData, ConstrainedValueData, CBlockActorData, CBlockEvent, CBossEvent,
+        CChangeDimension, CChunkRadiusUpdated, MissingBlobData, CClientCacheMissResponse,
+        BuildPlatform, GameType, PlayerPermissionLevel, CommandPermissionLevel,
+        CommandData, CAvailableCommands, SerializedAbilitiesDataSerializedLayer,
+        SerializedAbilitiesData, ActorLink, CContainerOpen, CContainerSetData,
+        CCorrectPlayerMovePrediction, RecipeItemDescriptorItem, RecipeItemDescriptor,
+        ItemDescriptorCount, RecipeUnlockRequirement, CreativeCategory, CDisconnect,
+        RuleValue, GameRule, CGamerulesChanged, ItemData, CItemRegistry,
+        ItemStackResponseSlotInfo, CLevelEvent, LevelEvent, CLevelSoundEvent,
+        MatchmakingState, MatchmakingStateOptions, CMatchmakingState, CMobEffect,
+        CModalFormRequest, CMoveActorAbsolute, CMoveActorDelta, CMovePlayer,
+        CNetworkChunkPublisherUpdate, CNetworkSettings, COpenSign, SoundAttachOptions,
+        AudioContentSound, CPlayAudioContent, CPlayStatus, CPlayerHotbar, SkinAnimation,
+        PersonaPiece, PieceTintColor, Skin, PlayerListEntry, CPlayerList, CRemoveActor,
+        CRemoveObjective, CResourcePackChunkData, CResourcePackDataInfo, PackInstanceId,
+        PackIdVersion, PackInfoData, CResourcePacksInfo, MetadataValue, PropertySyncData,
+        CSetActorData, CSetActorLink, CSetActorMotion, CSetDifficulty,
+        CSetDisplayObjective, CSetHealth, PassengerOfBlockEmote, PassengerOfBlockData,
+        CAddActor, CSetPassengerOfBlock, CSetPlayerGameType, ScoreEntry, CSetScore,
+        SpawnPositionType, CSetSpawnPosition, CSetTime, TitleType, CSetTitle,
+        CShowCredits, ManagedChatJoinInfo, GatheringJoinInfo, StoreEntryPointInfo,
+        PresenceInfo, ServerJoinInformation, ServerTelemetryData, ExperimentToggle,
+        Experiments, CResourcePackStackPacket, GamePublishSetting, LevelSettings,
+        BlockProperty, CStartGame, CStonecutterSetRecipe, CTakeItemActor, CTransfer,
+        CUpdateAbilities, Ability, AttributeModifier, AttributeData, CUpdateAttributes,
+        CUpdateBlock, CUpdateEquip, CUpdateTrade, NetworkItemDescriptor, InventoryAction,
+        UseItemTransactionData, UseItemOnEntityTransactionData,
+        ReleaseItemTransactionData, TransactionData, SInventoryTransaction,
+        PlayerUseItemTransactionData, PlayerInventoryAction, BedrockShapelessRecipe,
+        BedrockShapedRecipe, BedrockRecipe, CCraftingData, CreativeGroupInfoPayload,
+        CreativeItemEntryPayload, CCreativeContent, ItemStackWrapper, CAddItemActor,
+        NetworkItemStackDescriptor, SMobEquipment, CAddPlayer, CMobArmorEquipment,
+        CMobEquipment, ContainerName, FullContainerName, ItemStackRequestSlotInfo,
+        ItemStackRequestActionTake, ItemStackRequestActionPlace,
+        ItemStackRequestActionSwap, ItemStackRequestActionDrop,
+        ItemStackRequestActionDestroy, ItemStackRequestActionConsume,
+        ItemStackRequestAction, ItemStackRequest, SItemStackRequest, SPlayerAuthInput,
+        CInventoryContent, CInventorySlot, ItemStackResponseContainerInfo,
+        ItemStackResponseInfo, CItemStackResponse, NetworkItemStack, ServerboundPacket,
+        ClientboundPacket };
+    };
+    (bedrock_packets) => {
+        sdk_exports!(types bedrock_packets);
+    };
+    (types advancement) => {
+        pub use $crate::host::advancement:: { FrameType, AdvancementDisplay,
+        AdvancementInfo, AdvancementProgress };
+    };
+    (advancement) => {
+        sdk_exports!(types advancement); pub use $crate::host::advancement:: { get,
+        list_ids };
+    };
+    (types bans) => {
+        pub use $crate::host::bans:: { BanTarget, BanOptions, BannedPlayerEntry,
+        BannedIpEntry };
+    };
+    (bans) => {
+        sdk_exports!(types bans); pub use $crate::host::bans:: { is_player_banned,
+        get_player_ban, list_player_bans, unban_player, is_ip_banned, get_ip_ban,
+        list_ip_bans, unban_ip, ban_player, ban_ip };
+    };
+    (types entity_statuses) => {
+        pub use $crate::host::entity_statuses:: { EntityStatus };
+    };
+    (entity_statuses) => {
+        sdk_exports!(types entity_statuses);
+    };
+    (types forms) => {
+        pub use $crate::host::forms:: { ImageType, FormImage, SimpleFormButton,
+        SimpleForm, ModalForm, CustomFormElement, CustomForm, Form };
+    };
+    (forms) => {
+        sdk_exports!(types forms);
+    };
+    (types java_dialogs) => {
+        pub use $crate::host::java_dialogs:: { DialogType, DialogBody, DialogInputBool,
+        DialogInputText, DialogInputNumberRange, DialogInputSingleOption, DialogInput,
+        AfterAction, CustomClickAction, Action, ActionButton, LinkType, LinkLabel, Link,
+        Dialog };
+    };
+    (java_dialogs) => {
+        sdk_exports!(types java_dialogs);
+    };
+    (types permission) => {
+        pub use $crate::host::permission:: { PermissionLevel, PermissionDefault,
+        PermissionChild, Permission };
+    };
+    (permission) => {
+        sdk_exports!(types permission); pub use $crate::host::permission:: {
+        get_all_permissions, get_op_permission_level };
+    };
+    (types server_status) => {
+        pub use $crate::host::server_status:: { SysInfo, ServerTickInfo, SoundEntry };
+    };
+    (server_status) => {
+        sdk_exports!(types server_status); pub use $crate::host::server_status:: {
+        is_difficulty_locked, get_player_count, get_mspt, get_tps, get_max_players,
+        is_hardcore, is_online_mode, get_motd, is_nether_allowed, is_end_allowed,
+        get_view_distance, get_simulation_distance, get_spawn_protection_radius,
+        get_port, get_minecraft_version, is_pvp_enabled, is_whitelist_enforced,
+        get_idle_timeout, get_sys_info, get_tick_info, list_sounds, get_java_ip,
+        get_bedrock_ip, has_world, get_difficulty, get_default_game_mode };
+    };
+    (types statistics) => {
+        pub use $crate::host::statistics:: { StatisticCategory, CustomStatistic };
+    };
+    (statistics) => {
+        sdk_exports!(types statistics);
+    };
+    (types player) => {
+        pub use $crate::host::player:: { PlayerWeather, ClientGameEvent, KnownServerLink,
+        ServerLinkLabel, ServerLink, PlayerAbilities, PlayerSkin, SkinParts,
+        BedrockStatusFlag, JavaMinecraftVersion, BedrockMinecraftVersion, ChatMode,
+        JavaPlayerSettings, BedrockDeviceOs, BedrockInputMode, BedrockUiProfile,
+        BedrockGraphicsMode, BedrockPlayerSettings, BedrockDisconnectReason,
+        SocketTeardownPolicy, JavaKickOptions, BedrockKickOptions, Player,
+        JavaResourcePack, BedrockResourcePackEntry, BedrockResourcePacksInfo, JavaPlayer,
+        BedrockPlayer, CompletionAction, SpawnPoint };
+    };
+    (player) => {
+        sdk_exports!(types player);
+    };
+    (types command) => {
+        pub use $crate::host::command:: { CommandError, SuggestionRequest,
+        CommandSuggestion, CommandSuggestions, EntityArgument, CommandSenderType,
+        PermissionLevel, SuggestionType, BossbarColor, BossbarStyle, SoundCategory,
+        EntityAnchor, Number, NotInBounds, Arg, StringType, ArgumentType, Command,
+        CommandNode, CommandSender, ConsumedArgs };
+    };
+    (command) => {
+        sdk_exports!(types command);
+    };
+    (types entity) => {
+        pub use $crate::host::entity:: {};
+    };
+    (entity) => {
+        sdk_exports!(types entity);
+    };
+    (types biome_registry) => {
+        pub use $crate::host::biome_registry:: { BiomeConfig };
+    };
+    (biome_registry) => {
+        sdk_exports!(types biome_registry); pub use $crate::host::biome_registry:: {
+        register, get_raw_id };
+    };
+    (types blocks) => {
+        pub use $crate::host::blocks:: {};
+    };
+    (blocks) => {
+        sdk_exports!(types blocks); pub use $crate::host::blocks:: { resolve_state,
+        state_info, by_id, by_name, all, names, count, state_count, states, state_ids,
+        properties, from_state_id, default_state, state_by_id };
+    };
+    (types boss_bar) => {
+        pub use $crate::host::boss_bar:: { BossBarColor, BossBarDivision,
+        BossBarMetadata, BossBar };
+    };
+    (boss_bar) => {
+        sdk_exports!(types boss_bar);
+    };
+    (types screens) => {
+        pub use $crate::host::screens:: { Screen };
+    };
+    (screens) => {
+        sdk_exports!(types screens);
     };
     (types event) => {
         pub use $crate::host::event:: { ServerboundPacket, ClientboundPacket,
@@ -1782,14 +566,6 @@ macro_rules! sdk_exports {
     (event) => {
         sdk_exports!(types event);
     };
-    (types permission) => {
-        pub use $crate::host::permission:: { PermissionLevel, PermissionDefault,
-        PermissionChild, Permission };
-    };
-    (permission) => {
-        sdk_exports!(types permission); pub use $crate::host::permission:: {
-        get_all_permissions, get_op_permission_level };
-    };
     (types context) => {
         pub use $crate::host::context:: { MarketplaceMetadata, Context };
     };
@@ -1838,23 +614,6 @@ macro_rules! sdk_exports {
     (ipc) => {
         sdk_exports!(types ipc); pub use $crate::host::ipc:: { send };
     };
-    (types entity_statuses) => {
-        pub use $crate::host::entity_statuses:: { EntityStatus };
-    };
-    (entity_statuses) => {
-        sdk_exports!(types entity_statuses);
-    };
-    (types java_clients) => {
-        pub use $crate::host::java_clients:: {};
-    };
-    (java_clients) => {
-        sdk_exports!(types java_clients); pub use $crate::host::java_clients:: {
-        settings, version, connection_id, brand, server_address, private_scoreboard,
-        reset_scoreboard, delete_message, delete_cached_message, send_game_event,
-        send_entity_status, send_custom_payload, send_resource_pack,
-        remove_resource_pack, clear_resource_packs, kick, show_dialog, clear_dialog,
-        send_packet, send_raw_packet, send_unobserved };
-    };
     (types logging) => {
         pub use $crate::host::logging:: { Level };
     };
@@ -1876,67 +635,12 @@ macro_rules! sdk_exports {
         sdk_exports!(types operators); pub use $crate::host::operators:: { is_op, get_op,
         get_permission_level, list_ops, op_player, deop_player };
     };
-    (types player_effects) => {
-        pub use $crate::host::player_effects:: { CompletionAction };
-    };
-    (player_effects) => {
-        sdk_exports!(types player_effects); pub use $crate::host::player_effects:: {
-        show_equipment, set_tab_list_header_footer, show_title, show_subtitle,
-        show_action_bar, set_title_times, reset_title, set_camera, camera_entity_id,
-        look_at, update_chat_completions, play_sound, play_custom_sound,
-        play_entity_sound, stop_sound, stop_custom_sound, spawn_particle,
-        spawn_particle_raw };
-    };
-    (types server_status) => {
-        pub use $crate::host::server_status:: { SysInfo, ServerTickInfo, SoundEntry };
-    };
-    (server_status) => {
-        sdk_exports!(types server_status); pub use $crate::host::server_status:: {
-        is_difficulty_locked, get_player_count, get_mspt, get_tps, get_max_players,
-        is_hardcore, is_online_mode, get_motd, is_nether_allowed, is_end_allowed,
-        get_view_distance, get_simulation_distance, get_spawn_protection_radius,
-        get_port, get_minecraft_version, is_pvp_enabled, is_whitelist_enforced,
-        get_idle_timeout, get_sys_info, get_tick_info, list_sounds, get_java_ip,
-        get_bedrock_ip, has_world, get_difficulty, get_default_game_mode };
-    };
-    (types statistics) => {
-        pub use $crate::host::statistics:: { StatisticCategory, CustomStatistic };
-    };
-    (statistics) => {
-        sdk_exports!(types statistics);
-    };
     (types players) => {
-        pub use $crate::host::players:: { SpawnPoint };
+        pub use $crate::host::players:: {};
     };
     (players) => {
         sdk_exports!(types players); pub use $crate::host::players:: { online, by_name,
-        by_uuid, as_entity, profile_uuid, name, feet_position, yaw, pitch, current_world,
-        current_game_mode, set_game_mode, locale, ping_ms, command_level,
-        set_permission_level, set_permission, unset_permission, permission_override,
-        has_permission, display_name, set_display_name, tab_list_name, set_tab_list_name,
-        team_name, start_cooldown, cooldown_fraction, cooldown_ticks, is_on_cooldown,
-        set_flight_allowed, set_fly_speed, set_walk_speed, set_invulnerable, set_time,
-        reset_time, time_override, is_time_relative, client_view_distance, hide, show,
-        can_see, set_tab_list_order, set_tab_list_latency, set_listed, is_sleeping,
-        is_sleeping_ignored, set_sleeping_ignored, is_movement_locked,
-        set_movement_locked, food_level, set_food_level, saturation, set_saturation,
-        exhaustion, set_exhaustion, sync_health, send_hurt_animation, experience_level,
-        experience_progress, experience_points, points_per_level, set_experience_level,
-        set_experience_points, add_experience_levels, add_experience_points, is_flying,
-        set_flying, socket_address, port, wake_up, respawn, respawn_point,
-        set_respawn_point, clear_respawn_point, last_death_location, sleep, set_weather,
-        reset_weather, weather_override, set_compass_target, compass_target,
-        send_block_change, reset_block_change, send_block_damage, open_book,
-        open_sign_editor, swing_hand, selected_slot, has_open_inventory, set_velocity,
-        apply_knockback, set_sprinting, change_world, statistic, set_statistic,
-        increment_statistic, custom_statistic_value, set_custom_statistic,
-        increment_custom_statistic, send_stats, post_effects, has_post_effect,
-        add_post_effect, remove_post_effect, clear_post_effects, send_post_effects,
-        break_block, can_harvest_block, mining_speed, trace_block, trace_entity, storage,
-        ender_chest, open_ender_chest, close_inventory, drop_held_item, drop_item,
-        damage_equipment, damage_stack, as_living, kill, remove_effect, clear_effects,
-        abilities, set_abilities, skin, set_skin, visible_skin_parts, set_skin_parts,
-        as_java, as_bedrock, set_server_links, transfer, execute_command, chat };
+        by_uuid };
     };
     (types recipe) => {
         pub use $crate::host::recipe:: { RecipeCategory, Ingredient, ShapedRecipe,

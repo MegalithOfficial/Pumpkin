@@ -10,7 +10,7 @@
 //! use pumpkin_plugin_api::{ItemStack, Player, players};
 //!
 //! async fn equip_player(player: &Player) {
-//!     let inv = players::storage(player);
+//!     let inv = player.storage();
 //!     inv.set_helmet(Some(ItemStack::new("minecraft:diamond_helmet", 1))).await;
 //!     inv.set_boots(Some(ItemStack::new("minecraft:diamond_boots", 1))).await;
 //!

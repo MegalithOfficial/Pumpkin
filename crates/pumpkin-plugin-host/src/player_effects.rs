@@ -31,7 +31,7 @@ pub type EquipmentSlot = crate::living::EquipmentSlot;
 
 /// Overrides one equipment slot for this viewer without changing the entity's inventory.
 /// A missing stack clears the displayed slot. The caller keeps the supplied stack.
-#[api(method)]
+#[api(resource_method)]
 pub async fn show_equipment(
     player: &Player,
     entity_id: i32,
@@ -53,37 +53,37 @@ pub fn send_system_message(player: &Player, text: &TextComponent, overlay: bool)
 }
 
 /// Updates both ends of the player list. The same text handle may be used twice.
-#[api(method)]
+#[api(resource_method)]
 pub fn set_tab_list_header_footer(player: &Player, header: &TextComponent, footer: &TextComponent) {
     player.set_tab_list_header_footer(header, footer);
 }
 
 /// Displays the main title using the current animation timings.
-#[api(method)]
+#[api(resource_method)]
 pub fn show_title(player: &Player, text: &TextComponent) {
     player.show_title(text, &TitleMode::Title);
 }
 
 /// Sets the subtitle displayed with the main title.
-#[api(method)]
+#[api(resource_method)]
 pub fn show_subtitle(player: &Player, text: &TextComponent) {
     player.show_title(text, &TitleMode::SubTitle);
 }
 
 /// Shows a short message above the hotbar.
-#[api(method)]
+#[api(resource_method)]
 pub fn show_action_bar(player: &Player, text: &TextComponent) {
     player.show_title(text, &TitleMode::ActionBar);
 }
 
 /// Sets title fade-in, display and fade-out durations in ticks.
-#[api(method)]
+#[api(resource_method)]
 pub fn set_title_times(player: &Player, fade_in: i32, stay: i32, fade_out: i32) {
     player.send_title_animation(fade_in, stay, fade_out);
 }
 
 /// Clears the current title and restores the default timings.
-#[api(method)]
+#[api(resource_method)]
 pub fn reset_title(player: &Player) {
     player.try_enqueue_packet_editioned(
         &CClearTitle::new(true),
@@ -98,7 +98,7 @@ pub fn reset_title(player: &Player) {
 }
 
 /// Attaches the camera to an entity. Omit the target to return to the player's perspective.
-#[api(method)]
+#[api(resource_method)]
 pub fn set_camera(player: &Player, target: Option<&Entity>) {
     if let Some(entity) = target {
         player.set_camera_entity_id(crate::entity_state::id(entity));
@@ -108,14 +108,14 @@ pub fn set_camera(player: &Player, target: Option<&Entity>) {
 }
 
 /// Returns the camera target's network ID, or the player's own ID when detached.
-#[api(method)]
+#[api(resource_method)]
 #[must_use]
 pub fn camera_entity_id(player: &Player) -> i32 {
     player.get_camera_entity_id()
 }
 
 /// Rotates the Java client's view toward a world position from the player's eyes.
-#[api(method)]
+#[api(resource_method)]
 pub fn look_at(player: &Player, target: Position) {
     player.try_send_client_packet(&CPlayerLookAt::at_position(
         VarInt(1),
@@ -126,7 +126,7 @@ pub fn look_at(player: &Player, target: Position) {
 }
 
 /// How the Java client should update its list of chat suggestions.
-#[api]
+#[api(owner = "player")]
 #[derive(Clone, Copy)]
 pub enum CompletionAction {
     Add,
@@ -135,7 +135,7 @@ pub enum CompletionAction {
 }
 
 /// Updates the Java client's chat suggestions. Replace with an empty list to clear them.
-#[api(method)]
+#[api(resource_method)]
 pub fn update_chat_completions(player: &Player, action: CompletionAction, completions: &[String]) {
     let action = match action {
         CompletionAction::Add => 0,
@@ -147,7 +147,7 @@ pub fn update_chat_completions(player: &Player, action: CompletionAction, comple
 }
 
 /// Plays a built-in sound at a position or at the player's feet. Omit the seed for a random variant.
-#[api(method)]
+#[api(resource_method)]
 pub fn play_sound(
     player: &Player,
     sound: Sound,
@@ -169,7 +169,7 @@ pub fn play_sound(
 }
 
 /// Plays a named resource pack sound. Omit the position to use the player's feet.
-#[api(method)]
+#[api(resource_method)]
 pub fn play_custom_sound(
     player: &Player,
     sound_name: &str,
@@ -188,7 +188,7 @@ pub fn play_custom_sound(
 }
 
 /// Plays a Java sound that follows the entity with the specified network ID.
-#[api(method)]
+#[api(resource_method)]
 pub fn play_entity_sound(
     player: &Player,
     entity_id: i32,
@@ -213,7 +213,7 @@ pub fn play_entity_sound(
 }
 
 /// Stops matching built-in sounds. Omit both filters to stop all sounds.
-#[api(method)]
+#[api(resource_method)]
 pub fn stop_sound(
     player: &Player,
     sound: Option<Sound>,
@@ -224,13 +224,13 @@ pub fn stop_sound(
 }
 
 /// Stops a named sound in one category or in all categories when omitted.
-#[api(method)]
+#[api(resource_method)]
 pub fn stop_custom_sound(player: &Player, sound_name: &str, category: Option<SoundCategory>) {
     player.stop_sound(Some(ResourceLocation::from(sound_name)), category);
 }
 
 /// Sends a Java particle with no additional data to this player only.
-#[api(method)]
+#[api(resource_method)]
 pub fn spawn_particle(
     player: &Player,
     particle: Particle,
@@ -243,7 +243,7 @@ pub fn spawn_particle(
 }
 
 /// Sends a Java particle with type-specific payload bytes to this player only.
-#[api(method)]
+#[api(resource_method)]
 #[expect(
     clippy::too_many_arguments,
     reason = "Particle parameters mirror the world operation"

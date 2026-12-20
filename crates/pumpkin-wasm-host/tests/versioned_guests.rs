@@ -637,7 +637,7 @@ async fn player_storage_excludes_equipment_and_cursor() -> wasmtime::Result<()> 
     use pumpkin_data::{dimension::Dimension, item::Item, item_stack::ItemStack};
     use pumpkin_plugin_host::inventory::PlayerInventory;
     use pumpkin_util::{GameMode, math::vector3::Vector3};
-    use pumpkin_wasm_host::pumpkin::plugin::{player::Player, players::Host as _};
+    use pumpkin_wasm_host::pumpkin::plugin::player::{HostPlayer as _, Player};
 
     let (_dir, server) = test_server().await?;
     let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
@@ -1093,7 +1093,10 @@ async fn ray_hits_release_earlier_entities_when_the_table_fills() -> wasmtime::R
 async fn player_overrides_preserve_borrowed_handles() -> wasmtime::Result<()> {
     use pumpkin_data::dimension::Dimension;
     use pumpkin_util::{GameMode, math::vector3::Vector3, text::TextComponent};
-    use pumpkin_wasm_host::pumpkin::plugin::{player::Player, players::Host, text};
+    use pumpkin_wasm_host::pumpkin::plugin::{
+        player::{HostPlayer as _, Player},
+        text,
+    };
 
     let (_dir, server) = test_server().await?;
     let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
@@ -1143,7 +1146,7 @@ async fn player_overrides_preserve_borrowed_handles() -> wasmtime::Result<()> {
 async fn player_visibility_and_clock_are_per_viewer() -> wasmtime::Result<()> {
     use pumpkin_data::dimension::Dimension;
     use pumpkin_util::{GameMode, math::vector3::Vector3};
-    use pumpkin_wasm_host::pumpkin::plugin::{player::Player, players::Host};
+    use pumpkin_wasm_host::pumpkin::plugin::player::{HostPlayer as _, Player};
 
     let (_dir, server) = test_server().await?;
     let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
@@ -1180,9 +1183,7 @@ async fn player_progress_survives_across_generated_views() -> wasmtime::Result<(
     use pumpkin_data::dimension::Dimension;
     use pumpkin_plugin_host::{advancement, players};
     use pumpkin_util::{GameMode, math::vector3::Vector3};
-    use pumpkin_wasm_host::pumpkin::plugin::{
-        advancement::Host as _, player::Player, players::Host as _,
-    };
+    use pumpkin_wasm_host::pumpkin::plugin::player::{HostPlayer as _, Player};
 
     let (_dir, server) = test_server().await?;
     let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
@@ -1210,17 +1211,17 @@ async fn player_progress_survives_across_generated_views() -> wasmtime::Result<(
     let id = "story/mine_stone";
     assert!(
         state
-            .progress(borrow(), "unknown:missing".into())?
+            .advancement_progress(borrow(), "unknown:missing".into())?
             .is_none()
     );
     assert!(advancement::award(player, id));
     assert!(!advancement::award(player, id));
     let info = state
-        .progress(borrow(), id.into())?
+        .advancement_progress(borrow(), id.into())?
         .ok_or_else(|| wasmtime::Error::msg("missing advancement"))?;
     assert!(info.done && !info.awarded_criteria.is_empty());
-    assert!(state.revoke(borrow(), id.into())?);
-    assert!(!state.is_complete(borrow(), id.into())?);
+    assert!(state.revoke_advancement(borrow(), id.into())?);
+    assert!(!state.is_advancement_complete(borrow(), id.into())?);
     let living = state.as_living(borrow())?;
     pumpkin_wasm_host::pumpkin::plugin::world::HostLivingEntity::set_absorption(
         &mut state,
@@ -1244,8 +1245,6 @@ async fn player_effects_borrow_text_and_camera_targets() -> wasmtime::Result<()>
     use pumpkin_util::{GameMode, math::vector3::Vector3, text::TextComponent};
     use pumpkin_wasm_host::pumpkin::plugin::{
         player::{HostPlayer as _, Player},
-        player_effects::Host as _,
-        players::Host as _,
         text,
     };
 
@@ -1300,7 +1299,8 @@ async fn compass_and_respawn_keep_separate_positions() -> wasmtime::Result<()> {
     use pumpkin_plugin_host::players;
     use pumpkin_util::{GameMode, math::vector3::Vector3};
     use pumpkin_wasm_host::pumpkin::plugin::{
-        common::BlockPos, player::Player, players::Host as _,
+        common::BlockPos,
+        player::{HostPlayer as _, Player},
     };
     let (_dir, server) = test_server().await?;
     let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
@@ -1356,8 +1356,7 @@ async fn player_statistics_share_named_and_registry_counters() -> wasmtime::Resu
     use pumpkin_plugin_host::players;
     use pumpkin_util::{GameMode, math::vector3::Vector3};
     use pumpkin_wasm_host::pumpkin::plugin::{
-        player::Player,
-        players::Host as _,
+        player::{HostPlayer as _, Player},
         statistics::{CustomStatistic, StatisticCategory},
     };
     let (_dir, server) = test_server().await?;
@@ -1395,9 +1394,8 @@ async fn player_profile_preserves_other_properties_and_filters_client_views() ->
 {
     use pumpkin_data::dimension::Dimension;
     use pumpkin_util::{GameMode, math::vector3::Vector3};
-    use pumpkin_wasm_host::pumpkin::plugin::{
-        player::{Player, PlayerSkin, SkinParts},
-        players::Host as _,
+    use pumpkin_wasm_host::pumpkin::plugin::player::{
+        HostPlayer as _, Player, PlayerSkin, SkinParts,
     };
     let (_dir, server) = test_server().await?;
     let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
@@ -1564,9 +1562,8 @@ async fn bedrock_packet_binding_encodes_radius_and_rejects_non_bedrock_players()
     use pumpkin_protocol::{Packet, bedrock::client::CChunkRadiusUpdated};
     use pumpkin_util::{GameMode, math::vector3::Vector3};
     use pumpkin_wasm_host::pumpkin::plugin::{
-        bedrock_clients::Host as _,
         bedrock_packets::{self, ClientboundPacket},
-        player::BedrockPlayer,
+        player::{BedrockPlayer, HostBedrockPlayer as _},
     };
 
     let packet = ClientboundPacket::CChunkRadiusUpdated(bedrock_packets::CChunkRadiusUpdated {
@@ -1617,7 +1614,6 @@ async fn java_packet_bindings_preserve_wire_framing_and_order() -> wasmtime::Res
     use pumpkin_protocol::{ConnectionState, java::packet_decoder::TCPNetworkDecoder};
     use pumpkin_util::GameMode;
     use pumpkin_wasm_host::pumpkin::plugin::{
-        java_clients::Host,
         java_packets::{CPlayPing, ClientboundPacket},
         player::{HostJavaPlayer, JavaPlayer},
     };
@@ -1656,15 +1652,15 @@ async fn java_packet_bindings_preserve_wire_framing_and_order() -> wasmtime::Res
     let borrow = || Resource::new_borrow(handle.rep());
     let id: i32 = -123_456;
     let ping = ClientboundPacket::CPlayPing(CPlayPing { id });
-    assert!(Host::send_packet(&mut state, borrow(), ping)?);
-    assert!(Host::send_raw_packet(
+    assert!(HostJavaPlayer::send_packet(&mut state, borrow(), ping)?);
+    assert!(HostJavaPlayer::send_raw_packet(
         &mut state,
         borrow(),
         300,
         vec![1, 2]
     )?);
     // The unobserved form already includes the VarInt packet ID (301).
-    assert!(Host::send_unobserved(
+    assert!(HostJavaPlayer::send_unobserved(
         &mut state,
         borrow(),
         vec![0xad, 0x02, 3]
@@ -1688,7 +1684,12 @@ async fn java_packet_bindings_preserve_wire_framing_and_order() -> wasmtime::Res
         .ok_or_else(|| wasmtime::Error::msg("expected a Java client"))?;
     client.close();
     client.await_tasks().await;
-    assert!(!Host::send_raw_packet(&mut state, borrow(), 300, vec![])?);
+    assert!(!HostJavaPlayer::send_raw_packet(
+        &mut state,
+        borrow(),
+        300,
+        vec![]
+    )?);
     HostJavaPlayer::drop(&mut state, handle)?;
     assert!(state.resource_table.is_empty());
     Ok(())

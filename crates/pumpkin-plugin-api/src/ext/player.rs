@@ -18,11 +18,11 @@ pub trait PlayerEnderChestExt {
 
 impl PlayerEnderChestExt for Player {
     fn get_all_ender_chest_items(&self) -> Vec<Option<ItemStack>> {
-        crate::players::ender_chest(self).get_storage_contents()
+        self.ender_chest().get_storage_contents()
     }
 
     async fn set_all_ender_chest_items(&self, items: impl IntoIterator<Item = Option<ItemStack>>) {
-        let chest = crate::players::ender_chest(self);
+        let chest = self.ender_chest();
         let padded = items.into_iter().chain(std::iter::repeat_with(|| None));
         chest
             .set_storage_contents(padded.take(chest.get_size() as usize).collect())
@@ -115,15 +115,15 @@ pub trait PlayerCooldownExt {
 
 impl PlayerCooldownExt for Player {
     fn set_cooldown(&self, item: impl crate::item::IntoItemKey, ticks: i32) {
-        crate::players::start_cooldown(self, &item.into_item_key(), ticks);
+        self.start_cooldown(&item.into_item_key(), ticks);
     }
 
     fn get_cooldown_ticks(&self, item: impl crate::item::IntoItemKey) -> Option<i32> {
-        crate::players::cooldown_ticks(self, &item.into_item_key())
+        self.cooldown_ticks(&item.into_item_key())
     }
 
     fn has_cooldown(&self, item: impl crate::item::IntoItemKey) -> bool {
-        crate::players::is_on_cooldown(self, &item.into_item_key())
+        self.is_on_cooldown(&item.into_item_key())
     }
 }
 

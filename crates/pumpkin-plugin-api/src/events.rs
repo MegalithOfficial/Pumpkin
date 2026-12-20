@@ -152,7 +152,7 @@ impl<'a, E: EventKind> EventRef<'a, E> {
 /// impl EventHandler<PlayerChatEvent> for ChatGuard {
 ///     async fn handle(&self, event: EventRef<'_, PlayerChatEvent>) {
 ///         let Ok(mut chat) = event.get() else { return };
-///         if !pumpkin_plugin_api::players::has_permission(&chat.player, "chat.send".to_string()).await {
+///         if !chat.player.has_permission("chat.send").await {
 ///             chat.cancelled = true;
 ///             let _ = event.set(chat);
 ///         }

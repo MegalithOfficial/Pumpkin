@@ -4,6 +4,26 @@ interface player {
     use common.{hand};
     use text.{text-component};
     use uuid.{uuid};
+    use java-packets.{clientbound-packet as java-packet};
+    use bedrock-packets.{clientbound-packet as bedrock-packet};
+    // Generated resource imports
+    use advancement.{advancement-progress};
+    use bans.{ban-options, ban-target};
+    use common.{block-pos, position};
+    use entity-statuses.{entity-status};
+    use forms.{form};
+    use inventory.{inventory, player-inventory};
+    use item-stack.{item-stack};
+    use java-dialogs.{dialog};
+    use particles.{particle};
+    use permission.{permission-level};
+    use scoreboard.{bedrock-scoreboard, scoreboard};
+    use server-status.{game-mode};
+    use sounds.{sound, sound-category};
+    use statistics.{custom-statistic, statistic-category};
+    use status-effect.{status-effect-type};
+    use %world.{entity, equipment-slot, living-entity, ray-trace-block-result, ray-trace-entity-result, %world};
+    // End generated resource imports
 
     /// Represents per-player weather condition overrides.
     enum player-weather {
@@ -735,8 +755,339 @@ interface player {
     /// A handle to a player on the server.
     resource player {
         // Generated resource methods
+        /// Returns none for an unknown advancement. An unstarted one lists all criteria as remaining.
+        advancement-progress: func(advancement-id: string) -> option<advancement-progress>;
+        /// Returns false for unknown or incomplete advancements.
+        is-advancement-complete: func(advancement-id: string) -> bool;
+        /// Lists the identifiers of completed advancements in no particular order.
+        completed-advancement-ids: func() -> list<string>;
+        /// Returns the selected root advancement, if any.
+        selected-advancement-tab: func() -> option<string>;
+        /// Selects a root advancement with display data. Missing or invalid identifiers clear the selection.
+        set-selected-advancement-tab: func(tab-id: option<string>);
+        /// Grants a criterion and returns whether the player's progress changed.
+        award-advancement-criterion: async func(advancement-id: string, criterion: string) -> bool;
+        /// Grants the remaining criteria of an incomplete advancement and applies its rewards once.
+        award-advancement: async func(advancement-id: string) -> bool;
+        /// Revokes a criterion and returns whether the player's progress changed.
+        revoke-advancement-criterion: func(advancement-id: string, criterion: string) -> bool;
+        /// Removes all awarded criteria, including partial progress, without reclaiming rewards.
+        revoke-advancement: func(advancement-id: string) -> bool;
+        /// Bans a player's profile or current IP without requiring the guest to look up either.
+        /// An IP ban can disconnect all players sharing the address. Simulated players have no IP.
+        ban: async func(target: ban-target, options: ban-options);
+        /// Overrides one equipment slot for this viewer without changing the entity's inventory.
+        /// A missing stack clears the displayed slot. The caller keeps the supplied stack.
+        show-equipment: async func(entity-id: s32, slot: equipment-slot, item: option<borrow<item-stack>>);
         /// Sends a system message to chat, or to the action bar when overlay is true.
         send-system-message: func(text: borrow<text-component>, overlay: bool);
+        /// Updates both ends of the player list. The same text handle may be used twice.
+        set-tab-list-header-footer: func(header: borrow<text-component>, footer: borrow<text-component>);
+        /// Displays the main title using the current animation timings.
+        show-title: func(text: borrow<text-component>);
+        /// Sets the subtitle displayed with the main title.
+        show-subtitle: func(text: borrow<text-component>);
+        /// Shows a short message above the hotbar.
+        show-action-bar: func(text: borrow<text-component>);
+        /// Sets title fade-in, display and fade-out durations in ticks.
+        set-title-times: func(fade-in: s32, stay: s32, fade-out: s32);
+        /// Clears the current title and restores the default timings.
+        reset-title: func();
+        /// Attaches the camera to an entity. Omit the target to return to the player's perspective.
+        set-camera: func(target: option<borrow<entity>>);
+        /// Returns the camera target's network ID, or the player's own ID when detached.
+        camera-entity-id: func() -> s32;
+        /// Rotates the Java client's view toward a world position from the player's eyes.
+        look-at: func(target: position);
+        /// Updates the Java client's chat suggestions. Replace with an empty list to clear them.
+        update-chat-completions: func(action: completion-action, completions: list<string>);
+        /// Plays a built-in sound at a position or at the player's feet. Omit the seed for a random variant.
+        play-sound: func(sound: sound, category: sound-category, pos: option<position>, volume: f32, pitch: f32, seed: option<s64>);
+        /// Plays a named resource pack sound. Omit the position to use the player's feet.
+        play-custom-sound: func(sound-name: string, category: sound-category, pos: option<position>, volume: f32, pitch: f32);
+        /// Plays a Java sound that follows the entity with the specified network ID.
+        play-entity-sound: func(entity-id: s32, sound: sound, category: sound-category, volume: f32, pitch: f32, seed: s64);
+        /// Stops matching built-in sounds. Omit both filters to stop all sounds.
+        stop-sound: func(sound: option<sound>, category: option<sound-category>);
+        /// Stops a named sound in one category or in all categories when omitted.
+        stop-custom-sound: func(sound-name: string, category: option<sound-category>);
+        /// Sends a Java particle with no additional data to this player only.
+        spawn-particle: func(particle: particle, pos: position, offset: position, max-speed: f32, count: s32);
+        /// Sends a Java particle with type-specific payload bytes to this player only.
+        spawn-particle-raw: func(particle: particle, force: bool, pos: position, offset: position, max-speed: f32, count: s32, data: list<u8>);
+        /// Opens an independent entity handle for this player.
+        as-entity: func() -> entity;
+        /// Returns the profile UUID, which persists across sessions.
+        profile-uuid: func() -> uuid;
+        /// Returns the profile name without display formatting.
+        name: func() -> string;
+        /// Returns the player's feet position in the current world.
+        feet-position: func() -> position;
+        /// Returns the horizontal rotation in degrees.
+        yaw: func() -> f32;
+        /// Returns the vertical rotation in degrees.
+        pitch: func() -> f32;
+        /// Opens a handle to the world the player currently occupies.
+        current-world: func() -> %world;
+        /// Returns the player's current game mode.
+        current-game-mode: func() -> game-mode;
+        /// Requests a game mode change. Returns false if unchanged or cancelled.
+        set-game-mode: async func(mode: game-mode) -> bool;
+        /// Returns the language code reported by the client.
+        locale: func() -> string;
+        /// Returns the latest measured round trip time in milliseconds.
+        ping-ms: func() -> u32;
+        /// Returns the player's current command permission level.
+        command-level: func() -> permission-level;
+        /// Changes the player's permission level and refreshes available commands.
+        set-permission-level: async func(level: permission-level);
+        /// Grants or denies a permission node explicitly for this player.
+        set-permission: func(node: string, value: bool);
+        /// Removes an explicit grant or denial so normal permission resolution applies.
+        unset-permission: func(node: string);
+        /// Returns the explicit grant or denial, or none if the node has no override.
+        permission-override: func(node: string) -> option<bool>;
+        /// Evaluates the effective permission, including defaults.
+        has-permission: async func(node: string) -> bool;
+        /// Returns the formatted display name, including the fallback when unset.
+        display-name: func() -> text-component;
+        /// Sets the display name or clears the override. The caller retains the text handle.
+        set-display-name: func(name: option<borrow<text-component>>);
+        /// Returns the custom player list name, if present.
+        tab-list-name: func() -> option<text-component>;
+        /// Sets or clears the player list name. The caller retains the text handle.
+        set-tab-list-name: func(name: option<borrow<text-component>>);
+        /// Returns the name of the player's current scoreboard team, if any.
+        team-name: func() -> option<string>;
+        /// Starts or replaces a cooldown for a group and updates the client overlay.
+        start-cooldown: func(group: string, duration-ticks: s32);
+        /// Returns the fraction remaining, from one at the start to zero when inactive.
+        cooldown-fraction: func(group: string) -> f32;
+        /// Returns the remaining ticks, or none if the group is inactive.
+        cooldown-ticks: func(item-id: string) -> option<s32>;
+        /// Checks whether a cooldown is active for the group.
+        is-on-cooldown: func(group: string) -> bool;
+        /// Allows or disallows flight without changing the player's game mode.
+        set-flight-allowed: func(allowed: bool);
+        /// Changes the flying speed sent in the player's abilities.
+        set-fly-speed: func(speed: f32);
+        /// Changes the walking speed sent in the player's abilities.
+        set-walk-speed: func(speed: f32);
+        /// Changes the player's invulnerability ability.
+        set-invulnerable: func(invulnerable: bool);
+        /// Overrides this player's clock with a fixed time or an offset from world time.
+        set-time: func(time: u64, relative: bool);
+        /// Resumes displaying the world's time.
+        reset-time: func();
+        /// Returns the configured fixed time or offset in ticks, if set.
+        time-override: func() -> option<u64>;
+        /// Returns true for relative offsets and when no clock override exists.
+        is-time-relative: func() -> bool;
+        /// Returns the view distance requested by the client in chunks.
+        client-view-distance: func() -> u8;
+        /// Adds the other profile to this viewer's hidden player set.
+        hide: func(other: borrow<player>);
+        /// Removes the other profile from this viewer's hidden player set.
+        show: func(other: borrow<player>);
+        /// Checks the viewer's hidden player set. This does not test line of sight.
+        can-see: func(other: borrow<player>) -> bool;
+        /// Changes the player's sort order in the player list.
+        set-tab-list-order: func(order: s32);
+        /// Changes the latency shown in the player list without changing measured ping.
+        set-tab-list-latency: func(latency-ms: s32);
+        /// Controls whether the player appears in the player list.
+        set-listed: func(listed: bool);
+        /// Returns whether the player is sleeping.
+        is-sleeping: func() -> bool;
+        /// Returns whether this player is excluded from the sleep requirement.
+        is-sleeping-ignored: func() -> bool;
+        /// Controls whether to count this player toward the sleep requirement.
+        set-sleeping-ignored: func(ignored: bool);
+        /// Returns whether the player's movement is locked.
+        is-movement-locked: func() -> bool;
+        /// Locks or unlocks player movement.
+        set-movement-locked: func(locked: bool);
+        /// Returns the current food level in hunger points.
+        food-level: func() -> u8;
+        /// Requests a food level change. Event handlers can cancel or adjust the request.
+        set-food-level: async func(food-level: u8);
+        /// Returns the saturation available before food starts decreasing.
+        saturation: func() -> f32;
+        /// Sets saturation and synchronizes the hunger display.
+        set-saturation: func(saturation: f32);
+        /// Returns the exhaustion accumulated since the last hunger adjustment.
+        exhaustion: func() -> f32;
+        /// Sets accumulated exhaustion.
+        set-exhaustion: func(exhaustion: f32);
+        /// Resends health, food level and saturation to the client.
+        sync-health: func();
+        /// Plays a damage animation without applying damage.
+        send-hurt-animation: func(yaw: f32);
+        /// Returns the player's experience level.
+        experience-level: func() -> s32;
+        /// Returns the filled fraction of the current level's experience bar.
+        experience-progress: func() -> f32;
+        /// Returns points earned within the current level.
+        experience-points: func() -> s32;
+        /// Returns the full cost of the current level, including points already earned.
+        points-per-level: func() -> s32;
+        /// Changes the level while retaining fractional progress.
+        set-experience-level: async func(level: s32);
+        /// Changes points within the current level and updates the bar.
+        /// An unchanged point count succeeds without adjusting the bar. Other out-of-range values fail.
+        set-experience-points: async func(points: s32) -> bool;
+        /// Adds or subtracts levels, resetting progress if the result would be negative.
+        add-experience-levels: async func(levels: s32);
+        /// Adds or subtracts points across level boundaries and fires the experience change event.
+        add-experience-points: async func(points: s32);
+        /// Returns whether the player is currently flying.
+        is-flying: func() -> bool;
+        /// Changes flight state and clears accumulated fall distance when starting flight.
+        set-flying: func(flying: bool);
+        /// Returns the client's socket address, including its port.
+        socket-address: func() -> string;
+        /// Returns the client port of the connection.
+        port: func() -> u16;
+        /// Wakes the player and ends the current sleep session.
+        wake-up: async func();
+        /// Respawns the player using the server's normal respawn path.
+        respawn: async func();
+        /// Returns the stored respawn point with its orientation and force flag.
+        respawn-point: func() -> option<spawn-point>;
+        /// Requests a new respawn point. Returns false for cancellation or an unchanged non-forced location.
+        set-respawn-point: async func(%world: borrow<%world>, pos: block-pos, yaw: f32, pitch: f32, forced: bool) -> bool;
+        /// Removes this player's stored respawn point.
+        clear-respawn-point: func();
+        /// Returns the dimension and block position of the player's last death, if recorded.
+        last-death-location: func() -> option<tuple<string, block-pos>>;
+        /// Puts the player to sleep at the head of a bed without checking normal sleep conditions.
+        sleep: func(pos: block-pos);
+        /// Sets this player's weather override without changing the world.
+        set-weather: func(weather: player-weather);
+        /// Clears this player's weather override.
+        reset-weather: func();
+        /// Returns none when this player follows world weather.
+        weather-override: func() -> option<player-weather>;
+        /// Sets the compass target without changing where the player respawns.
+        set-compass-target: func(pos: block-pos);
+        /// Returns none for an unset target. The origin is a valid target.
+        compass-target: func() -> option<block-pos>;
+        /// Shows this player a block state without changing the world. Rejects unknown registry IDs.
+        send-block-change: func(pos: block-pos, state-id: u16) -> result<_, string>;
+        /// Restores the world block for this player. Unloaded positions appear as air.
+        reset-block-change: func(pos: block-pos);
+        /// Shows block breaking progress to the Java client. Values outside zero to one clear the cracks.
+        send-block-damage: func(pos: block-pos, progress: f32);
+        /// Opens the book held in the selected hand.
+        open-book: func(hand: hand);
+        /// Requests the editor for one side of a sign. The open event can cancel the request.
+        open-sign-editor: async func(pos: block-pos, is-front-text: bool);
+        /// Broadcasts a swing of the specified hand.
+        swing-hand: async func(hand: hand);
+        /// Returns the zero-based index of the selected hotbar slot.
+        selected-slot: func() -> u8;
+        /// Returns whether a screen other than the player's own inventory is open.
+        has-open-inventory: func() -> bool;
+        /// Requests a velocity change through the cancellable player event and updates the client.
+        set-velocity: async func(velocity: position);
+        /// Applies horizontal knockback through the entity events and marks velocity for synchronization.
+        apply-knockback: async func(strength: f64, x: f64, z: f64);
+        /// Updates sprinting and its movement speed modifier together.
+        set-sprinting: func(sprinting: bool);
+        /// Runs the world change event and waits for the transfer. Omitted angles use the destination spawn.
+        /// For a normal teleport within the same world use entity-movement.teleport instead.
+        change-world: async func(%world: borrow<%world>, position: position, yaw: option<f32>, pitch: option<f32>);
+        /// Reads a statistic by its category and registry ID. Missing entries return zero.
+        statistic: func(category: statistic-category, stat-id: s32) -> s32;
+        /// Replaces the counter directly without firing an increment event.
+        set-statistic: func(category: statistic-category, stat-id: s32, value: s32);
+        /// Adds a signed amount. A statistic increment event can adjust or cancel the change.
+        increment-statistic: async func(category: statistic-category, stat-id: s32, amount: s32);
+        /// Reads a named statistic such as deaths or play time.
+        custom-statistic-value: func(stat: custom-statistic) -> s32;
+        /// Replaces a named counter without firing an increment event.
+        set-custom-statistic: func(stat: custom-statistic, value: s32);
+        /// Adds to a named counter through the same increment event as a registry statistic.
+        increment-custom-statistic: async func(stat: custom-statistic, amount: s32);
+        /// Sends the current statistics to the Java client.
+        send-stats: func();
+        /// Lists the player's active post-processing shaders in application order.
+        post-effects: func() -> list<string>;
+        /// Checks for an exact shader identifier.
+        has-post-effect: func(effect: string) -> bool;
+        /// Appends a shader and synchronizes the list. Returns false for duplicates.
+        add-post-effect: async func(effect: string) -> bool;
+        /// Removes a shader and synchronizes the list if it was present.
+        remove-post-effect: async func(effect: string) -> bool;
+        /// Clears the shader list and returns the number removed.
+        clear-post-effects: async func() -> u32;
+        /// Resends the current shaders without changing them.
+        send-post-effects: async func();
+        /// Attempts an immediate block break with events. Reach and mining progress are not checked.
+        break-block: async func(pos: block-pos) -> bool;
+        /// Checks whether the current tool can harvest the block at this position.
+        can-harvest-block: func(pos: block-pos) -> bool;
+        /// Computes the player's mining speed for the block at this position.
+        mining-speed: func(pos: block-pos) -> f32;
+        /// Traces from eye level up to the given distance in blocks, optionally including fluids.
+        trace-block: func(max-distance: f64, include-fluids: bool) -> option<ray-trace-block-result>;
+        /// Returns the nearest other entity along the sight line, ignoring block occlusion.
+        /// The caller owns the entity handle in the result.
+        trace-entity: func(max-distance: f64) -> option<ray-trace-entity-result>;
+        /// Opens a live inventory handle covering the hotbar, storage, equipment and cursor.
+        /// Dropping the handle leaves the player's items intact.
+        storage: func() -> player-inventory;
+        /// Returns the player's persistent ender chest without opening a screen.
+        ender-chest: func() -> inventory;
+        /// Opens the player's own ender chest screen.
+        open-ender-chest: async func();
+        /// Closes the active container or plugin screen.
+        close-inventory: async func();
+        /// Drops one item from the selected slot, or the entire stack when requested.
+        drop-held-item: async func(drop-all: bool);
+        /// Drops a copy of the borrowed stack just below the player's eyes.
+        drop-item: async func(item: borrow<item-stack>);
+        /// Applies durability damage through player events and returns whether the slot became empty.
+        damage-equipment: async func(slot: equipment-slot, amount: s32) -> bool;
+        /// Applies player durability rules to a borrowed stack. Returns true if it broke.
+        ///
+        /// Changes are visible through the same handle and do not modify an inventory slot.
+        /// Returns an error if the stack changed while damage events ran.
+        damage-stack: async func(item: borrow<item-stack>, amount: s32) -> result<bool, string>;
+        /// Returns an independent handle for health, damage, healing and status effects.
+        /// Dropping either handle leaves the other valid.
+        as-living: func() -> living-entity;
+        /// Resets mining progress and applies out-of-world damage through the normal damage pipeline.
+        kill: async func();
+        /// Sends a removal to the player even if the effect is only visible on the client.
+        remove-effect: func(effect: status-effect-type);
+        /// Notifies the player of each active effect before removing them.
+        clear-effects: func();
+        /// Reads a consistent snapshot of flight, damage immunity and building abilities.
+        abilities: func() -> player-abilities;
+        /// Replaces all abilities and sends the update without changing the game mode.
+        set-abilities: func(abilities: player-abilities);
+        /// Returns the profile's encoded textures and optional signature, if present.
+        skin: func() -> option<player-skin>;
+        /// Replaces the profile's texture property. Connected clients do not reload it automatically.
+        set-skin: func(skin: player-skin);
+        /// Reads the visible outer skin layers selected in client settings.
+        visible-skin-parts: func() -> skin-parts;
+        /// Synchronizes outer skin layers until the client next updates its settings.
+        set-skin-parts: func(parts: skin-parts);
+        /// Opens an independent Java client handle. Other editions and simulated players return none.
+        as-java: func() -> option<java-player>;
+        /// Opens an independent Bedrock client handle. Other editions and simulated players return none.
+        as-bedrock: func() -> option<bedrock-player>;
+        /// Replaces this player's pause menu links. Custom labels transfer ownership of their text.
+        set-server-links: func(links: list<server-link>);
+        /// Queues a server transfer. Success does not imply that the destination accepted the player.
+        transfer: async func(host: string, port: u16) -> bool;
+        /// Dispatches a command using the player's permissions. A leading slash is optional.
+        /// Parse errors and command feedback go to the player.
+        execute-command: async func(command: string);
+        /// Broadcasts decorated chat as the player. A leading slash dispatches a command instead.
+        chat: async func(message: string);
     }
 
     /// Represents a resource pack sent to a Java Edition player.
@@ -796,8 +1147,111 @@ interface player {
     }
 
     /// A handle to a player connected via the Java Edition.
-    resource java-player;
+    resource java-player {
+        // Generated resource methods
+        /// Returns a consistent snapshot of the latest client preferences.
+        settings: func() -> java-player-settings;
+        /// Returns the Minecraft version negotiated for this Java connection.
+        version: func() -> java-minecraft-version;
+        /// Identifies this connection until the player disconnects.
+        connection-id: func() -> u64;
+        /// Returns the client-reported brand or an empty string before it arrives.
+        brand: func() -> string;
+        /// Returns the server address supplied by the client during the handshake.
+        server-address: func() -> string;
+        /// Opens the player's scoreboard view. Reading it does not replace the world scoreboard.
+        private-scoreboard: func() -> scoreboard;
+        /// Restores the world scoreboard for this player.
+        reset-scoreboard: func();
+        /// Requests deletion for this connection using a full 256-byte message signature.
+        delete-message: func(signature: list<u8>) -> result<_, string>;
+        /// Requests deletion by a zero-based index in this client's signature cache.
+        delete-cached-message: func(index: s32) -> result<_, string>;
+        /// Sends a game event to this client only. The event determines how the client interprets the value.
+        send-game-event: func(event: client-game-event, value: f32);
+        /// Triggers a status or animation for an entity known to this client, without changing server state.
+        send-entity-status: func(entity-id: s32, status: entity-status);
+        /// Sends a plugin message on a namespaced channel. Supply the payload without packet framing.
+        send-custom-payload: async func(channel: string, data: list<u8>);
+        /// Requests a resource pack and consumes the optional prompt text.
+        /// Returning from this call does not mean the client accepted or loaded the pack.
+        send-resource-pack: async func(pack: java-resource-pack);
+        /// Requests removal of the server pack with the given UUID, leaving other packs active.
+        remove-resource-pack: async func(id: uuid);
+        /// Requests removal of all server resource packs for this connection.
+        clear-resource-packs: async func();
+        /// Requests a disconnect through the cancellable player kick event.
+        /// The reason text is consumed even when a listener cancels the kick.
+        kick: async func(options: java-kick-options);
+        /// Consumes the dialog and its nested resources, even when a show event cancels delivery.
+        /// The client must be in the configuration or play phase to receive it.
+        show-dialog: async func(dialog: dialog);
+        /// Requests dismissal of the current dialog unless the clear event is cancelled.
+        clear-dialog: async func();
+        /// Queues a typed packet for normal observation and version translation.
+        /// Returns false if encoding or queueing failed. A later event can still cancel delivery.
+        send-packet: func(packet: java-packet) -> bool;
+        /// Queues a client-version packet directly, bypassing observation and translation.
+        /// The payload excludes the packet ID and length. Returns whether it was queued.
+        send-raw-packet: func(packet-id: s32, payload: list<u8>) -> bool;
+        /// Queues a server-version `VarInt` packet ID and payload without a length prefix.
+        /// Skips ordinary packet observation but still translates for older clients.
+        /// Returns whether the packet was queued.
+        send-unobserved: func(data: list<u8>) -> bool;
+    }
 
     /// A handle to a player connected via the Bedrock Edition.
-    resource bedrock-player;
+    resource bedrock-player {
+        // Generated resource methods
+        /// Returns settings reported at login. Client-supplied device identifiers are not proof of identity.
+        settings: func() -> bedrock-player-settings;
+        /// Returns the Minecraft version negotiated for this Bedrock connection.
+        version: func() -> bedrock-minecraft-version;
+        /// Returns the Bedrock wire protocol number.
+        protocol-version: func() -> u32;
+        /// Identifies this connection until the player disconnects.
+        connection-id: func() -> u64;
+        /// Opens the player's private Bedrock scoreboard view.
+        private-scoreboard: func() -> bedrock-scoreboard;
+        /// Restores the world scoreboard for this player.
+        reset-scoreboard: func();
+        /// Reads a Bedrock actor metadata flag without changing the underlying gameplay state.
+        status-flag: func(flag: bedrock-status-flag) -> bool;
+        /// Updates the actor flag and sends the two flag words only to this player.
+        set-status-flag: async func(flag: bedrock-status-flag, value: bool);
+        /// Advertises the available packs and world template to this connection.
+        /// Completion does not imply that the client accepted or downloaded the packs.
+        send-resource-packs-info: async func(info: bedrock-resource-packs-info);
+        /// Requests a disconnect through the cancellable player kick event.
+        /// Listeners receive the original message even if the client message is suppressed.
+        kick: async func(options: bedrock-kick-options);
+        /// Sends a form localized for the receiving player and returns its response ID.
+        /// All text handles in the form transfer to the host.
+        open-form: async func(form: form) -> u32;
+        /// Sends a typed game packet through the normal translation and event path.
+        /// Reports encoding errors. Event handlers can still cancel delivery.
+        send-packet: async func(packet: bedrock-packet) -> result<_, string>;
+        /// Queues a client-version game packet directly, bypassing observation and translation.
+        /// The payload excludes the packet ID and length. Returns whether it was queued.
+        send-raw-packet: func(packet-id: u16, payload: list<u8>) -> bool;
+    }
+
+    // Generated resource types
+    /// How the Java client should update its list of chat suggestions.
+    enum completion-action {
+        add,
+        remove,
+        replace,
+    }
+
+    /// A stored respawn point. The server checks the destination again on respawn.
+    record spawn-point {
+        dimension: string,
+        position: block-pos,
+        yaw: f32,
+        pitch: f32,
+        /// Allows respawning without a bed or respawn anchor.
+        forced: bool,
+    }
+    // End generated resource types
 }
