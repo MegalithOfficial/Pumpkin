@@ -145,6 +145,8 @@ jobs:
           for package in crates/pumpkin-plugin-wit/v*/; do
             version=$(basename "$package")
             wit-bindgen rust "crates/pumpkin-plugin-wit/$version" --out-dir "$RUNNER_TEMP/bindings-$version"
+            wit-bindgen c "crates/pumpkin-plugin-wit/$version" --out-dir "$RUNNER_TEMP/c-bindings-$version"
+            wit-bindgen go "crates/pumpkin-plugin-wit/$version" --out-dir "$RUNNER_TEMP/go-bindings-$version"
             wasm-tools component wit "crates/pumpkin-plugin-wit/$version" --wasm -o "$RUNNER_TEMP/pumpkin-$version.wasm"
             wasm-tools validate "$RUNNER_TEMP/pumpkin-$version.wasm"
           done
