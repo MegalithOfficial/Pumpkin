@@ -18,6 +18,7 @@ pub mod enchantments;
 pub mod entity_movement;
 pub mod entity_queries;
 pub mod entity_state;
+pub mod event_types;
 pub mod gametest;
 pub mod gui;
 pub mod i18n;

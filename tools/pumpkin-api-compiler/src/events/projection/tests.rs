@@ -88,11 +88,8 @@ fn projections_and_writeback() {
         events::FieldDefault::Air
     );
     assert!(!field("inventory-click", "cursor").writable);
-    assert!(!field("entity-dye", "color").writable);
-    assert_eq!(
-        event("entity-dye").defaults["color"],
-        events::FieldDefault::White
-    );
+    assert!(field("entity-dye", "color").writable);
+    assert!(!event("entity-dye").defaults.contains_key("color"));
     assert_eq!(
         field("player-move", "from-position").conversion,
         Conversion::Position

@@ -57,10 +57,11 @@ impl events::Contract {
         if !check {
             crate::versions::ensure_development()?;
         }
+        // Event projection reads the host imports collected here.
+        let modules = api::collect(Path::new(api::SOURCE))?;
         let events = events::collect()?;
         let (resolved, wit) = self.compile(&events)?;
         interfaces.insert("event.wit".into(), wit);
-        let modules = api::collect(Path::new(api::SOURCE))?;
         let mut files = self.inputs(&modules)?;
         for module in &modules {
             let path = PathBuf::from(format!("{}.wit", module.name));

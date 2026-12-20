@@ -155,6 +155,19 @@ impl From<BedrockMinecraftVersion> for pumpkin::plugin::player::BedrockMinecraft
     }
 }
 
+impl From<pumpkin::plugin::player::BedrockMinecraftVersion> for BedrockMinecraftVersion {
+    fn from(value: pumpkin::plugin::player::BedrockMinecraftVersion) -> Self {
+        use pumpkin::plugin::player::BedrockMinecraftVersion as Wit;
+        match value {
+            Wit::V121 => Self::V_1_21,
+            Wit::V12651 => Self::V_1_26_51,
+            Wit::V12660 => Self::V_1_26_60,
+            Wit::V12670 => Self::V_1_26_70,
+            Wit::V12630 | Wit::Unknown => Self::Unknown,
+        }
+    }
+}
+
 pub(crate) const fn to_wasm_bedrock_version(
     version: BedrockMinecraftVersion,
 ) -> pumpkin::plugin::player::BedrockMinecraftVersion {

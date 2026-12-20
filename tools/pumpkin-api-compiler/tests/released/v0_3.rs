@@ -7,11 +7,13 @@ use pumpkin_plugin_api::{
         datapack,
         entity_types::EntityType,
         item_stack::ItemStack,
-        logging, server_status,
+        logging,
+        server::Difficulty,
+        server_status,
         sounds::{Sound, SoundCategory},
         status_effect::{StatusEffectInstance, StatusEffectType},
         text::TextComponent,
-        world::{self, BlockFlags, EquipmentSlot, OverlayPhases, WorldDifficulty},
+        world::{self, BlockFlags, EquipmentSlot, OverlayPhases},
     },
     register_plugin,
     scheduler::schedule_delayed_task,
@@ -69,10 +71,10 @@ impl Plugin for Probe {
         let actual = world.spawn_location();
         world.set_spawn_location(spawn);
         let difficulty = world.difficulty();
-        let target = if difficulty == WorldDifficulty::Hard {
-            WorldDifficulty::Easy
+        let target = if difficulty == Difficulty::Hard {
+            Difficulty::Easy
         } else {
-            WorldDifficulty::Hard
+            Difficulty::Hard
         };
         world.set_difficulty(target);
         let observed = world.difficulty();

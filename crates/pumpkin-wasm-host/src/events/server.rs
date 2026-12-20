@@ -1,15 +1,10 @@
 use crate::{
     generated_packets,
-    pumpkin::plugin::event::{
-        ClientboundPacket, JavaConnectionState, ServerLoadType, ServerboundPacket,
-    },
+    pumpkin::plugin::event::{ClientboundPacket, JavaConnectionState, ServerboundPacket},
 };
 use pumpkin_core::{
     net::ClientPlatform,
-    plugin::server::{
-        packet::{PacketReceivedEvent, PacketSentEvent},
-        server_load::LoadType,
-    },
+    plugin::server::packet::{PacketReceivedEvent, PacketSentEvent},
 };
 use pumpkin_protocol::ConnectionState as ProtoConnectionState;
 
@@ -46,29 +41,27 @@ pub(super) fn clientbound(event: &PacketSentEvent) -> ClientboundPacket {
     }
 }
 
-pub(super) const fn to_wasm_java_connection_state(
-    state: ProtoConnectionState,
-) -> JavaConnectionState {
-    match state {
-        ProtoConnectionState::HandShake => JavaConnectionState::Handshake,
-        ProtoConnectionState::Status => JavaConnectionState::Status,
-        ProtoConnectionState::Login | ProtoConnectionState::Transfer => JavaConnectionState::Login,
-        ProtoConnectionState::Config => JavaConnectionState::Config,
-        ProtoConnectionState::Play => JavaConnectionState::Play,
+impl From<ProtoConnectionState> for JavaConnectionState {
+    fn from(state: ProtoConnectionState) -> Self {
+        match state {
+            ProtoConnectionState::HandShake => Self::Handshake,
+            ProtoConnectionState::Status => Self::Status,
+            ProtoConnectionState::Login | ProtoConnectionState::Transfer => Self::Login,
+            ProtoConnectionState::Config => Self::Config,
+            ProtoConnectionState::Play => Self::Play,
+        }
     }
 }
 
-pub(super) const fn to_load_type(value: LoadType) -> ServerLoadType {
-    match value {
-        LoadType::Startup => ServerLoadType::Startup,
-        LoadType::Reload => ServerLoadType::Reload,
-    }
-}
-
-pub(super) const fn from_load_type(value: ServerLoadType) -> LoadType {
-    match value {
-        ServerLoadType::Startup => LoadType::Startup,
-        ServerLoadType::Reload => LoadType::Reload,
+impl From<JavaConnectionState> for ProtoConnectionState {
+    fn from(state: JavaConnectionState) -> Self {
+        match state {
+            JavaConnectionState::Handshake => Self::HandShake,
+            JavaConnectionState::Status => Self::Status,
+            JavaConnectionState::Login => Self::Login,
+            JavaConnectionState::Config => Self::Config,
+            JavaConnectionState::Play => Self::Play,
+        }
     }
 }
 
@@ -170,27 +163,27 @@ mod tests {
     #[test]
     fn java_connection_state_mapping_parity() {
         assert_eq!(
-            to_wasm_java_connection_state(ProtoConnectionState::HandShake),
+            JavaConnectionState::from(ProtoConnectionState::HandShake),
             JavaConnectionState::Handshake
         );
         assert_eq!(
-            to_wasm_java_connection_state(ProtoConnectionState::Status),
+            JavaConnectionState::from(ProtoConnectionState::Status),
             JavaConnectionState::Status
         );
         assert_eq!(
-            to_wasm_java_connection_state(ProtoConnectionState::Login),
+            JavaConnectionState::from(ProtoConnectionState::Login),
             JavaConnectionState::Login
         );
         assert_eq!(
-            to_wasm_java_connection_state(ProtoConnectionState::Transfer),
+            JavaConnectionState::from(ProtoConnectionState::Transfer),
             JavaConnectionState::Login
         );
         assert_eq!(
-            to_wasm_java_connection_state(ProtoConnectionState::Config),
+            JavaConnectionState::from(ProtoConnectionState::Config),
             JavaConnectionState::Config
         );
         assert_eq!(
-            to_wasm_java_connection_state(ProtoConnectionState::Play),
+            JavaConnectionState::from(ProtoConnectionState::Play),
             JavaConnectionState::Play
         );
     }

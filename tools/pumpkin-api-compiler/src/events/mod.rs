@@ -287,7 +287,6 @@ fn writeback(
                 };
                 resolved.default = Some(match value.value().as_str() {
                     "none" => FieldDefault::None,
-                    "white" => FieldDefault::White,
                     "air" => FieldDefault::Air,
                     "fire" => FieldDefault::Fire,
                     "ice" => FieldDefault::Ice,

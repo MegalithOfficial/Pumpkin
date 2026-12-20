@@ -17,8 +17,6 @@ pub enum FieldDefault {
     Fire,
     #[serde(rename = "None")]
     None,
-    #[serde(rename = "DyeColor::White")]
-    White,
 }
 
 #[derive(Debug, Serialize)]
@@ -48,7 +46,8 @@ pub enum Conversion {
     OwnedResource,
     SharedItemStack,
     BlockPosition,
-    Enum,
+    /// A host type registered through `#[api(import)]`, converted with `From` both ways.
+    Registered,
     Record,
     Position,
     // The dialog adapter owns the nested text and item handles.

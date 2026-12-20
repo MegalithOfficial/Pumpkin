@@ -1,13 +1,16 @@
 @since(version = 0.1.0)
 interface event {
-    use common.{block-pos, game-mode, hand, position, click-type};
+    use common.{block-pos, click-type, dye-color, game-mode, hand};
+    use damage-types.{damage-type};
+    use player.{bedrock-minecraft-version, java-minecraft-version};
+    use screens.{screen};
+    use %world.{block-direction};
+    use common.{position};
     use item-stack.{item-stack, enchantment-value};
     use enchantments.{enchantment};
-    use damage-types.{damage-type};
-    use screens.{screen};
-    use player.{player, java-minecraft-version, bedrock-minecraft-version};
+    use player.{player};
     use text.{text-component};
-    use %world.{%world, block-direction};
+    use %world.{%world};
     use java-packets.{serverbound-packet as java-serverbound-packet, clientbound-packet as java-clientbound-packet};
     use bedrock-packets.{serverbound-packet as bedrock-serverbound-packet, clientbound-packet as bedrock-clientbound-packet};
     use uuid.{uuid};
@@ -928,7 +931,7 @@ interface event {
         /// The ID of the dyed entity.
         entity-id: s32,
         /// The color applied.
-        color: string,
+        color: dye-color,
         /// The player dyeing the entity, if any.
         player: option<player>,
         cancelled: bool
@@ -2246,8 +2249,8 @@ interface event {
     record sheep-dye-wool-event {
         /// The ID of the sheep.
         entity-id: s32,
-        /// The new dye color index.
-        dye-color: u8,
+        /// The new dye color.
+        dye-color: dye-color,
         /// The player ID who dyed the sheep, if any.
         player-id: option<s32>,
         cancelled: bool

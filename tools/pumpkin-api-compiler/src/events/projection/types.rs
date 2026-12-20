@@ -122,29 +122,9 @@ fn scalar(path: &str) -> Result<(Wit, Conversion), String> {
             (wit_name(path), C::Record)
         }
         "pumpkin_protocol::java::client::dialog::Dialog" => (wit_name(path), C::Dialog),
-        "pumpkin_util::GameMode"
-        | "pumpkin_util::Hand"
-        | "pumpkin_inventory::screen_handler::ClickType"
-        | "pumpkin_data::damage::DamageType"
-        | "pumpkin_util::version::JavaMinecraftVersion"
-        | "pumpkin_util::version::BedrockMinecraftVersion"
-        | "pumpkin_core::plugin::api::events::player::fish::PlayerFishState"
-        | "pumpkin_core::plugin::api::events::player::player_interact_event::InteractAction"
-        | "pumpkin_core::plugin::api::events::entity::entity_target::TargetReason" => {
-            (wit_name(path), C::Enum)
-        }
-        "pumpkin_data::screen::WindowType" => (Wit::named("screen"), C::Enum),
-        "pumpkin_protocol::ConnectionState" => (Wit::named("java-connection-state"), C::Enum),
-        "pumpkin_protocol::java::server::play::ActionType" => {
-            (Wit::named("entity-interaction-action"), C::Enum)
-        }
-        "pumpkin_core::plugin::api::events::server::server_load::LoadType" => {
-            (Wit::named("server-load-type"), C::Enum)
-        }
         "std::net::SocketAddr" => (Wit::String, C::SocketAddress),
         "pumpkin_data::BlockDirection"
-        | "pumpkin_core::plugin::api::events::block::cauldron_level_change::CauldronChangeReason"
-        | "pumpkin_core::plugin::api::events::entity::entity_dye::DyeColor" => {
+        | "pumpkin_core::plugin::api::events::block::cauldron_level_change::CauldronChangeReason" => {
             (Wit::String, C::DebugName)
         }
         "pumpkin_core::plugin::api::events::player::player_animation::PlayerAnimationType" => {
@@ -156,6 +136,9 @@ fn scalar(path: &str) -> Result<(Wit, Conversion), String> {
         "pumpkin_core::plugin::api::events::world::structure_grow::TreeType" => {
             (Wit::String, C::TreeType)
         }
-        _ => return Err(format!("no event mapping for {path}")),
+        _ => match crate::api::import_targets()?.get(path) {
+            Some((_, wit)) => (Wit::named(wit), C::Registered),
+            None => return Err(format!("no event mapping for {path}")),
+        },
     })
 }

@@ -12,6 +12,12 @@ pub fn from_wit_damage_type(wit: WitDamageType) -> pumpkin_data::damage::DamageT
         .unwrap_or(pumpkin_data::damage::DamageType::GENERIC)
 }
 
+impl From<pumpkin_data::damage::DamageType> for WitDamageType {
+    fn from(value: pumpkin_data::damage::DamageType) -> Self {
+        to_wit_damage_type(&value)
+    }
+}
+
 impl From<WitDamageType> for pumpkin_data::damage::DamageType {
     fn from(value: WitDamageType) -> Self {
         from_wit_damage_type(value)

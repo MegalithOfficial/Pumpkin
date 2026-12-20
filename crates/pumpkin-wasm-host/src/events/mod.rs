@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use pumpkin_data::{Block, entity::EntityType};
 use pumpkin_inventory::screen_handler::ClickType;
-use pumpkin_protocol::java::server::play::ActionType;
 use pumpkin_util::math::{position::BlockPos, vector3::Vector3};
 use wasmtime::component::Resource;
 
@@ -287,57 +286,39 @@ pub(super) fn from_wasm_entity_type(entity_type: &str) -> &'static EntityType {
     .unwrap_or(&EntityType::PLAYER)
 }
 
-pub(super) const fn to_wasm_entity_interaction_action(
-    action: ActionType,
-) -> pumpkin::plugin::event::EntityInteractionAction {
-    match action {
-        ActionType::Interact => pumpkin::plugin::event::EntityInteractionAction::Interact,
-        ActionType::Attack => pumpkin::plugin::event::EntityInteractionAction::Attack,
-        ActionType::InteractAt => pumpkin::plugin::event::EntityInteractionAction::InteractAt,
+impl From<ClickType> for pumpkin::plugin::common::ClickType {
+    fn from(click_type: ClickType) -> Self {
+        match click_type {
+            ClickType::Left => Self::Left,
+            ClickType::Right => Self::Right,
+            ClickType::ShiftLeft => Self::ShiftLeft,
+            ClickType::ShiftRight => Self::ShiftRight,
+            ClickType::Middle => Self::Middle,
+            ClickType::Drop => Self::Drop,
+            ClickType::ControlDrop => Self::ControlDrop,
+            ClickType::DoubleClick => Self::DoubleClick,
+            ClickType::NumberKey(_) => Self::NumberKey,
+            ClickType::Unknown => Self::Unknown,
+        }
     }
 }
 
-pub(super) const fn from_wasm_entity_interaction_action(
-    action: pumpkin::plugin::event::EntityInteractionAction,
-) -> ActionType {
-    match action {
-        pumpkin::plugin::event::EntityInteractionAction::Interact => ActionType::Interact,
-        pumpkin::plugin::event::EntityInteractionAction::Attack => ActionType::Attack,
-        pumpkin::plugin::event::EntityInteractionAction::InteractAt => ActionType::InteractAt,
-    }
-}
-
-pub(super) const fn to_wasm_click_type(
-    click_type: ClickType,
-) -> pumpkin::plugin::common::ClickType {
-    match click_type {
-        ClickType::Left => pumpkin::plugin::common::ClickType::Left,
-        ClickType::Right => pumpkin::plugin::common::ClickType::Right,
-        ClickType::ShiftLeft => pumpkin::plugin::common::ClickType::ShiftLeft,
-        ClickType::ShiftRight => pumpkin::plugin::common::ClickType::ShiftRight,
-        ClickType::Middle => pumpkin::plugin::common::ClickType::Middle,
-        ClickType::Drop => pumpkin::plugin::common::ClickType::Drop,
-        ClickType::ControlDrop => pumpkin::plugin::common::ClickType::ControlDrop,
-        ClickType::DoubleClick => pumpkin::plugin::common::ClickType::DoubleClick,
-        ClickType::NumberKey(_) => pumpkin::plugin::common::ClickType::NumberKey,
-        ClickType::Unknown => pumpkin::plugin::common::ClickType::Unknown,
-    }
-}
-
-pub(super) const fn from_wasm_click_type(
-    click_type: pumpkin::plugin::common::ClickType,
-) -> ClickType {
-    match click_type {
-        pumpkin::plugin::common::ClickType::Left => ClickType::Left,
-        pumpkin::plugin::common::ClickType::Right => ClickType::Right,
-        pumpkin::plugin::common::ClickType::ShiftLeft => ClickType::ShiftLeft,
-        pumpkin::plugin::common::ClickType::ShiftRight => ClickType::ShiftRight,
-        pumpkin::plugin::common::ClickType::Middle => ClickType::Middle,
-        pumpkin::plugin::common::ClickType::Drop => ClickType::Drop,
-        pumpkin::plugin::common::ClickType::ControlDrop => ClickType::ControlDrop,
-        pumpkin::plugin::common::ClickType::DoubleClick => ClickType::DoubleClick,
-        pumpkin::plugin::common::ClickType::NumberKey => ClickType::NumberKey(0), // Default to 0
-        pumpkin::plugin::common::ClickType::Unknown => ClickType::Unknown,
+// The WIT case drops the hotbar slot, so a written-back number key uses slot 0.
+impl From<pumpkin::plugin::common::ClickType> for ClickType {
+    fn from(click_type: pumpkin::plugin::common::ClickType) -> Self {
+        use pumpkin::plugin::common::ClickType as Wit;
+        match click_type {
+            Wit::Left => Self::Left,
+            Wit::Right => Self::Right,
+            Wit::ShiftLeft => Self::ShiftLeft,
+            Wit::ShiftRight => Self::ShiftRight,
+            Wit::Middle => Self::Middle,
+            Wit::Drop => Self::Drop,
+            Wit::ControlDrop => Self::ControlDrop,
+            Wit::DoubleClick => Self::DoubleClick,
+            Wit::NumberKey => Self::NumberKey(0),
+            Wit::Unknown => Self::Unknown,
+        }
     }
 }
 

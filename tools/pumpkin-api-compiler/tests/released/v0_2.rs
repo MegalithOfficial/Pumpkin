@@ -7,6 +7,7 @@ use pumpkin_plugin_api::{
         sounds::{Sound, SoundCategory},
         world::BlockFlags,
         world::HeightmapType,
+        world::WorldDifficulty,
     },
     register_plugin,
     scheduler::schedule_delayed_task,
@@ -78,6 +79,18 @@ impl Plugin for Probe {
             return Err("legacy rule setter failed".into());
         }
         world.set_game_rule_bool(rule, drops);
+        let difficulty = world.get_difficulty();
+        let target = if difficulty == WorldDifficulty::Hard {
+            WorldDifficulty::Easy
+        } else {
+            WorldDifficulty::Hard
+        };
+        world.set_difficulty(target);
+        let observed = world.get_difficulty();
+        world.set_difficulty(difficulty);
+        if observed != target {
+            return Err("legacy difficulty did not round-trip".into());
+        }
         // Ticks can run between two guest imports, including during plugin startup.
         let clock = GameRule::AdvanceTime;
         let advancing = world

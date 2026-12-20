@@ -342,6 +342,8 @@ pub struct Interface {
     /// WIT resource name to Rust wrapper constructor, resolved through type aliases.
     pub mapped_resources: BTreeMap<String, String>,
     pub imported_enums: BTreeMap<String, EnumImport>,
+    /// Rust types outside the host crate that convert to a WIT type through `From`.
+    pub import_targets: BTreeMap<String, (String, String)>,
     pub handle_types: BTreeMap<String, Type>,
     pub handle_owners: BTreeMap<String, String>,
     pub handle_imports: BTreeSet<(String, String)>,
@@ -368,6 +370,51 @@ impl Interface {
     }
 }
 
+fn external_target(ty: &Type) -> Option<String> {
+    match ty {
+        Type::Named { path, args }
+            if args.is_empty()
+                && path.contains("::")
+                && !path.starts_with("pumpkin_plugin_host::") =>
+        {
+            Some(path.clone())
+        }
+        _ => None,
+    }
+}
+
+/// WIT owner interface and type name, keyed by Rust path.
+type ImportTargets = BTreeMap<String, (String, String)>;
+
+static IMPORT_TARGETS: std::sync::OnceLock<Result<ImportTargets, String>> =
+    std::sync::OnceLock::new();
+
+fn merge_import_targets(interfaces: &[Interface]) -> Result<ImportTargets, String> {
+    let mut targets = BTreeMap::new();
+    for interface in interfaces {
+        for (path, target) in &interface.import_targets {
+            if let Some(other) = targets.insert(path.clone(), target.clone())
+                && other != *target
+            {
+                return Err(format!(
+                    "{path}: conflicting WIT types {}.{} and {}.{}",
+                    other.0, other.1, target.0, target.1
+                ));
+            }
+        }
+    }
+    Ok(targets)
+}
+
+/// Rust types the host converts to WIT through `From`, keyed by Rust path.
+/// Reuses the host crate already parsed by [`collect`] when it ran first.
+pub(crate) fn import_targets() -> Result<&'static ImportTargets, String> {
+    IMPORT_TARGETS
+        .get_or_init(|| merge_import_targets(&collect_modules(Path::new(SOURCE))?))
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
 fn unconditional(attrs: &[Attribute]) -> Result<(), String> {
     if attrs
         .iter()
@@ -385,6 +432,14 @@ pub const SOURCE: &str = concat!(
 
 /// Only reachable, public modules with explicit exports contribute interfaces.
 pub fn collect(root: &Path) -> Result<Vec<Interface>, String> {
+    let interfaces = collect_modules(root)?;
+    if root == Path::new(SOURCE) {
+        let _ = IMPORT_TARGETS.set(merge_import_targets(&interfaces));
+    }
+    Ok(interfaces)
+}
+
+fn collect_modules(root: &Path) -> Result<Vec<Interface>, String> {
     let read =
         |path: &Path| fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()));
     let file = syn::parse_file(&read(&root.join("lib.rs"))?).map_err(|e| e.to_string())?;
@@ -430,6 +485,7 @@ pub fn collect(root: &Path) -> Result<Vec<Interface>, String> {
         )
         .map_err(|e| format!("{name}: {e}"))?;
         if !interface.has_local_wit()
+            && interface.import_targets.is_empty()
             && interface.operations.is_empty()
             && interface.owned_types.is_empty()
             && interface.structural.is_empty()
@@ -1392,6 +1448,7 @@ fn analyze(
         resources: BTreeMap::new(),
     };
     let mut since = None;
+    let mut import_targets = BTreeMap::new();
     let mut types = Vec::new();
     let mut operations = Vec::new();
     let mut seen = BTreeSet::new();
@@ -1468,6 +1525,9 @@ fn analyze(
                     ));
                 }
                 if let (Some(source), Some(wire)) = (&opts.import, &opts.name) {
+                    if let Some(path) = external_target(&resolver.names.lower(&alias.ty)?) {
+                        import_targets.insert(path, (source.clone(), wire.to_kebab_case()));
+                    }
                     if !opts.structural && !opts.mapped {
                         let concrete = resolver.names.lower(&alias.ty)?;
                         if matches!(&concrete,Type::Named{path,args} if path.contains("::") && !args.is_empty())
@@ -1514,6 +1574,11 @@ fn analyze(
                     let constants = opts
                         .constants
                         .map(|path| (path, matches!(&*alias.ty, syn::Type::Reference(_))));
+                    if constants.is_none()
+                        && let Some(path) = external_target(&resolver.names.lower(&alias.ty)?)
+                    {
+                        import_targets.insert(path, (source.clone(), id.to_kebab_case()));
+                    }
                     resolver.imported_enums.insert(
                         id,
                         EnumImport {
@@ -1948,6 +2013,7 @@ fn analyze(
         mapped_resources: resolver.mapped_resources,
         mapped_imports: resolver.mapped_imports.into_values().collect(),
         imported_enums: resolver.imported_enums,
+        import_targets,
         handle_types,
         handle_owners,
         handle_imports: handles,

@@ -60,7 +60,7 @@ pub(super) fn resolve_event<'a>(name: &str, core: &'a Event) -> Result<ResolvedE
                 event.push(
                     "clicked-face".into(),
                     Wit::option(Wit::named("block-direction")),
-                    Conversion::Option(Box::new(Conversion::Enum)),
+                    Conversion::Option(Box::new(Conversion::Registered)),
                     vec![source],
                 );
             }
@@ -87,10 +87,6 @@ pub(super) fn resolve_event<'a>(name: &str, core: &'a Event) -> Result<ResolvedE
                 if let Some(default) = field.default {
                     // Several unrelated Rust values share the WIT string representation.
                     let compatible = match default {
-                        FieldDefault::White => named(
-                            &field.ty,
-                            "pumpkin_core::plugin::api::events::entity::entity_dye::DyeColor",
-                        ),
                         FieldDefault::None => matches!(conversion, Conversion::Option(_)),
                         _ => conversion == Conversion::BlockName,
                     };

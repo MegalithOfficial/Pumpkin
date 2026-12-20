@@ -1,27 +1,7 @@
 use crate::entity::player::Player;
+use pumpkin_data::dye_color::DyeColor;
 use pumpkin_macros::{Event, cancellable};
 use std::sync::Arc;
-
-/// The 16 colors available for dyeing entities.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DyeColor {
-    White,
-    Orange,
-    Magenta,
-    LightBlue,
-    Yellow,
-    Lime,
-    Pink,
-    Gray,
-    LightGray,
-    Cyan,
-    Purple,
-    Blue,
-    Brown,
-    Green,
-    Red,
-    Black,
-}
 
 /// An event that occurs when an entity is dyed.
 #[cancellable]
@@ -31,7 +11,6 @@ pub struct EntityDyeEvent {
     pub entity_id: i32,
 
     /// The color applied.
-    #[event(default = "white")]
     pub color: DyeColor,
 
     /// The player dyeing the entity, if any.

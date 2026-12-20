@@ -15,6 +15,7 @@ interface %world {
     use game-rules.{game-rule, game-rule-value};
     use particles.{particle};
     use scoreboard.{scoreboard};
+    use server.{difficulty};
     use sounds.{sound, sound-category};
     use uuid.{uuid};
     // End generated resource imports
@@ -609,14 +610,6 @@ interface %world {
         distance: f64,
     }
 
-    /// World difficulty level.
-    enum world-difficulty {
-        peaceful,
-        easy,
-        normal,
-        hard,
-    }
-
     /// Heightmap type for querying column surface heights.
     enum heightmap-type {
         world-surface,
@@ -849,9 +842,9 @@ interface %world {
         /// Updates the shared spawn in this dimension without moving players.
         set-spawn-location: func(location: world-spawn-location);
         /// Returns the configured difficulty of this world.
-        difficulty: func() -> world-difficulty;
+        difficulty: func() -> difficulty;
         /// Changes the difficulty for this world.
-        set-difficulty: func(difficulty: world-difficulty);
+        set-difficulty: func(difficulty: difficulty);
         /// Reads the current boolean or integer value of a game rule.
         game-rule: func(rule: game-rule) -> game-rule-value;
         /// Returns false if the rule is disabled, the type is wrong or the value is out of range.

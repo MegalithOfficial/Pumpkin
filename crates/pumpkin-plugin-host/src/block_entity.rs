@@ -15,7 +15,7 @@ pub type NbtInput = crate::item_stack::NbtInput;
 #[api(import = "common", name = "nbt-tree")]
 pub type NbtOutput = crate::item_stack::NbtOutput;
 #[api(import = "common")]
-pub type DyeColor = entities::sign::DyeColor;
+pub type DyeColor = pumpkin_data::dye_color::DyeColor;
 
 #[api]
 pub struct SignText {

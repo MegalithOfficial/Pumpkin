@@ -2251,6 +2251,70 @@ pub(super) fn event_set_enchant_item(
     HostEvent::set_enchant_item(state, event, current)
 }
 
+pub(super) fn event_get_entity_dye(
+    state: &mut PluginHostState,
+    event: Resource<crate::pumpkin::plugin::event::Event>,
+) -> wasmtime::Result<Result<super::v0_2_event::EntityDyeEvent, ()>> {
+    use crate::pumpkin::plugin::event::HostEvent;
+    Ok(
+        HostEvent::get_entity_dye(state, event)?.map(|ev| super::v0_2_event::EntityDyeEvent {
+            entity_id: ev.entity_id,
+            color: format!("{:?}", pumpkin_data::dye_color::DyeColor::from(ev.color)),
+            player: ev.player,
+            cancelled: ev.cancelled,
+        }),
+    )
+}
+
+pub(super) fn event_set_entity_dye(
+    state: &mut PluginHostState,
+    event: Resource<crate::pumpkin::plugin::event::Event>,
+    data: super::v0_2_event::EntityDyeEvent,
+) -> wasmtime::Result<Result<(), ()>> {
+    use crate::pumpkin::plugin::common::DyeColor;
+    use crate::pumpkin::plugin::event::{EntityDyeEvent, HostEvent};
+    // v0.2 exposed the color read-only and reconstructed it as white on write.
+    let current = EntityDyeEvent {
+        entity_id: data.entity_id,
+        color: DyeColor::White,
+        player: data.player,
+        cancelled: data.cancelled,
+    };
+    HostEvent::set_entity_dye(state, event, current)
+}
+
+pub(super) fn event_get_sheep_dye_wool(
+    state: &mut PluginHostState,
+    event: Resource<crate::pumpkin::plugin::event::Event>,
+) -> wasmtime::Result<Result<super::v0_2_event::SheepDyeWoolEvent, ()>> {
+    use crate::pumpkin::plugin::event::HostEvent;
+    Ok(HostEvent::get_sheep_dye_wool(state, event)?.map(|ev| {
+        super::v0_2_event::SheepDyeWoolEvent {
+            entity_id: ev.entity_id,
+            dye_color: pumpkin_data::dye_color::DyeColor::from(ev.dye_color).id(),
+            player_id: ev.player_id,
+            cancelled: ev.cancelled,
+        }
+    }))
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "Owned WIT argument")]
+pub(super) fn event_set_sheep_dye_wool(
+    state: &mut PluginHostState,
+    event: Resource<crate::pumpkin::plugin::event::Event>,
+    data: super::v0_2_event::SheepDyeWoolEvent,
+) -> wasmtime::Result<Result<(), ()>> {
+    use crate::pumpkin::plugin::event::{HostEvent, SheepDyeWoolEvent};
+    let color = pumpkin_data::dye_color::DyeColor::by_id_or_white(data.dye_color.into());
+    let current = SheepDyeWoolEvent {
+        entity_id: data.entity_id,
+        dye_color: color.into(),
+        player_id: data.player_id,
+        cancelled: data.cancelled,
+    };
+    HostEvent::set_sheep_dye_wool(state, event, current)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -199,7 +199,11 @@
       "pumpkin:plugin/world/[method]mob.set-mob-data": "mob_set_data",
       "pumpkin:plugin/command/[method]consumed-args.get-value": "command_consumed_arg_value",
       "pumpkin:plugin/event/[method]event.get-enchant-item": "event_get_enchant_item",
-      "pumpkin:plugin/event/[method]event.set-enchant-item": "event_set_enchant_item"
+      "pumpkin:plugin/event/[method]event.set-enchant-item": "event_set_enchant_item",
+      "pumpkin:plugin/event/[method]event.get-entity-dye": "event_get_entity_dye",
+      "pumpkin:plugin/event/[method]event.set-entity-dye": "event_set_entity_dye",
+      "pumpkin:plugin/event/[method]event.get-sheep-dye-wool": "event_get_sheep_dye_wool",
+      "pumpkin:plugin/event/[method]event.set-sheep-dye-wool": "event_set_sheep_dye_wool"
     },
     "resource_projections": {
       "pumpkin:plugin/world/[method]living-entity.is-gliding/self": "pumpkin:plugin/world/[method]living-entity.as-entity",
@@ -575,7 +579,8 @@
     },
     "type_renames": {
       "pumpkin:plugin/block-entity/type:dye-color": "pumpkin:plugin/common/type:dye-color",
-      "pumpkin:plugin/command/type:permission-level": "pumpkin:plugin/permission/type:permission-level"
+      "pumpkin:plugin/command/type:permission-level": "pumpkin:plugin/permission/type:permission-level",
+      "pumpkin:plugin/world/type:world-difficulty": "pumpkin:plugin/server/type:difficulty"
     }
   }
 }

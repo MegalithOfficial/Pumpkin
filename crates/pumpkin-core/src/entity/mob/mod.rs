@@ -3400,11 +3400,7 @@ pub trait Mob: EntityBase + Send + Sync {
         (!event.cancelled).then_some(event.experience)
     }
 
-    fn dye(
-        &self,
-        color: crate::plugin::api::events::entity::entity_dye::DyeColor,
-        player: Option<&Arc<Player>>,
-    ) {
+    fn dye(&self, color: pumpkin_data::dye_color::DyeColor, player: Option<&Arc<Player>>) {
         let mob = self.get_mob_entity();
         let event = crate::plugin::api::events::entity::entity_dye::EntityDyeEvent::new(
             mob.living_entity.entity.entity_id,

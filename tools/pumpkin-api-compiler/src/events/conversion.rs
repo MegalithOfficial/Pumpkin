@@ -71,46 +71,6 @@ fn resource(
     }
 }
 
-fn enum_conversion(
-    name: &str,
-    value: &TokenStream,
-    input: &TokenStream,
-) -> Result<(TokenStream, TokenStream), String> {
-    Ok(match name {
-        "damage-type" => (
-            quote!(crate::living_entity::to_wit_damage_type(&#value)),
-            quote!(crate::living_entity::from_wit_damage_type(#input)),
-        ),
-        "interact-action" => (
-            quote!(player::to_wasm_interact_action(&#value)),
-            quote!(player::from_wasm_interact_action(#input)),
-        ),
-        other => {
-            let (to, from) = match other {
-                "hand" | "game-mode" => (quote!(Into::into), quote!(Into::into)),
-                "click-type" => (quote!(to_wasm_click_type), quote!(from_wasm_click_type)),
-                "entity-interaction-action" => (
-                    quote!(to_wasm_entity_interaction_action),
-                    quote!(from_wasm_entity_interaction_action),
-                ),
-                "player-fish-state" => (
-                    quote!(player::to_wasm_fish_state),
-                    quote!(player::from_wasm_fish_state),
-                ),
-                "target-reason" => (
-                    quote!(entity::to_wit_target_reason),
-                    quote!(entity::from_wit_target_reason),
-                ),
-                "server-load-type" => {
-                    (quote!(server::to_load_type), quote!(server::from_load_type))
-                }
-                _ => return Err(format!("unknown event enum {other}")),
-            };
-            (quote!(#to(#value)), quote!(#from(#input)))
-        }
-    })
-}
-
 enum Value {
     ReadOnly(TokenStream),
     Both(TokenStream, TokenStream),
@@ -246,25 +206,11 @@ fn value_conversion(
                 )
             },
         ),
-        Conversion::Option(inner) if **inner == Conversion::Enum => (
+        Conversion::Option(inner) if **inner == Conversion::Registered => (
             quote!(#value.map(Into::into)),
             quote!(#input.map(Into::into)),
         ),
-        Conversion::Enum => {
-            let Wit::Named(name) = &field.ty else {
-                return Err(format!("invalid enum {}", field.name));
-            };
-            let output = match name.raw_name() {
-                "java-minecraft-version" => quote!(Into::into),
-                "bedrock-minecraft-version" => quote!(crate::player::to_wasm_bedrock_version),
-                "java-connection-state" => quote!(server::to_wasm_java_connection_state),
-                other => {
-                    let (to, from) = enum_conversion(other, value, input)?;
-                    return Ok(Value::Both(to, from));
-                }
-            };
-            return Ok(Value::ReadOnly(quote!(#output(#value))));
-        }
+        Conversion::Registered => (quote!(#value.into()), quote!(#input.into())),
         Conversion::Bytes => (quote!(#value.to_vec()), quote!(#input.into())),
         Conversion::Option(inner) if **inner == Conversion::Bytes => (
             quote!(#value.as_ref().map(|bytes| bytes.to_vec())),
@@ -318,9 +264,6 @@ pub(super) fn generate(event: &ResolvedEvent<'_>) -> Result<String, String> {
             FieldDefault::Water => quote!(&Block::WATER),
             FieldDefault::Ice => quote!(&Block::ICE),
             FieldDefault::Fire => quote!(&Block::FIRE),
-            FieldDefault::White => {
-                quote!(pumpkin_core::plugin::entity::entity_dye::DyeColor::White)
-            }
             FieldDefault::None => quote!(None),
         };
         decode.push(quote!(#core: #expr));
