@@ -1,20 +1,18 @@
 use pumpkin_plugin_api::{
     Context, GameRule, PersistentDataHolder, Plugin, PluginMetadata, Result, WorldBorder,
     host::{
+        attributes::Attribute,
         biomes::Biome,
-        chunks,
         common::{BlockPos, NbtTag, NbtTree},
-        datapack, entity_movement, entity_queries, entity_state,
+        datapack,
+        entity_types::EntityType,
         item_stack::ItemStack,
         logging, server_status,
         sounds::{Sound, SoundCategory},
-        terrain,
+        status_effect::{StatusEffectInstance, StatusEffectType},
         text::TextComponent,
-        weather,
-        world::BlockFlags,
-        world::WorldDifficulty,
-        world_block_entities, world_blocks, world_effects, world_generation, world_queries,
-        world_spawns, worlds,
+        world::{BlockFlags, EquipmentSlot, OverlayPhases, WorldDifficulty},
+        worlds,
     },
     register_plugin,
     scheduler::schedule_delayed_task,
@@ -49,7 +47,7 @@ impl Plugin for Probe {
         let limit = server_status::get_max_players();
         let enabled = datapack::is_enabled("vanilla");
         let worlds = worlds::loaded();
-        for player in worlds::players(&worlds[0]) {
+        for player in worlds[0].players() {
             player.send_system_message(&TextComponent::text("current"), false);
         }
         let world = &worlds[0];
@@ -64,22 +62,22 @@ impl Plugin for Probe {
         {
             return Err("incorrect game rule validation".into());
         }
-        let spawn = worlds::spawn_location(world);
+        let spawn = world.spawn_location();
         let mut changed = spawn;
         changed.yaw = 71.0;
         changed.pitch = -25.0;
-        worlds::set_spawn_location(world, changed);
-        let actual = worlds::spawn_location(world);
-        worlds::set_spawn_location(world, spawn);
-        let difficulty = worlds::difficulty(world);
+        world.set_spawn_location(changed);
+        let actual = world.spawn_location();
+        world.set_spawn_location(spawn);
+        let difficulty = world.difficulty();
         let target = if difficulty == WorldDifficulty::Hard {
             WorldDifficulty::Easy
         } else {
             WorldDifficulty::Hard
         };
-        worlds::set_difficulty(world, target);
-        let observed = worlds::difficulty(world);
-        worlds::set_difficulty(world, difficulty);
+        world.set_difficulty(target);
+        let observed = world.difficulty();
+        world.set_difficulty(difficulty);
         if observed != target || actual.yaw != changed.yaw || actual.pitch != changed.pitch {
             return Err("world settings did not round-trip".into());
         }
@@ -89,21 +87,20 @@ impl Plugin for Probe {
             .get_game_rule_bool(clock)
             .ok_or("missing clock rule")?;
         world.set_game_rule_bool(clock, false);
-        let time = worlds::time_of_day(world);
-        worlds::set_time_of_day(world, -1);
-        let signed = worlds::time_of_day(world);
-        worlds::set_time_of_day(world, time);
+        let time = world.time_of_day();
+        world.set_time_of_day(-1);
+        let signed = world.time_of_day();
+        world.set_time_of_day(time);
         world.set_game_rule_bool(clock, advancing);
         if signed != -1 {
             return Err("signed world clock did not round-trip".into());
         }
-        let world_id = worlds::unique_id(world);
-        let rain = weather::rain_ticks(world);
-        let dimension = worlds::dimension_key(world);
+        let world_id = world.unique_id();
+        let rain = world.rain_ticks();
+        let dimension = world.dimension_key();
         let ns = "currentprobe";
         let key = "test";
-        worlds::set_custom_data(
-            world,
+        world.set_custom_data(
             ns,
             key,
             &NbtTree {
@@ -115,18 +112,19 @@ impl Plugin for Probe {
             root: 0,
             tags: vec![],
         };
-        if worlds::set_custom_data(world, ns, key, &invalid).is_ok()
-            || !worlds::has_custom_data(world, ns, key)
+        if world.set_custom_data(ns, key, &invalid).is_ok()
+            || !world.has_custom_data(ns, key)
             || world.get_int(ns, key).await != Some(42)
         {
             return Err("invalid NBT replaced world data".into());
         }
-        worlds::remove_custom_data(world, ns, key);
-        if worlds::has_custom_data(world, ns, key) {
+        world.remove_custom_data(ns, key);
+        if world.has_custom_data(ns, key) {
             return Err("world data was not removed".into());
         }
         let border = WorldBorder::of(&worlds[0]);
-        let chunk = chunks::load(&worlds[0], -3, 1, true)
+        let chunk = worlds[0]
+            .load_chunk(-3, 1, true)
             .await
             .ok_or("missing chunk")?;
         // A chunk handle does not keep the chunk loaded across later awaits.
@@ -135,22 +133,22 @@ impl Plugin for Probe {
         drop(chunk);
         let pos = BlockPos {
             x: -48,
-            y: terrain::min_y(world) + 1,
+            y: world.min_y() + 1,
             z: 16,
         };
-        let state = terrain::block_state_at(world, pos).ok_or("missing block state")?;
+        let state = world.block_state_at(pos).ok_or("missing block state")?;
         let outside = BlockPos {
-            y: terrain::max_y_exclusive(world),
+            y: world.max_y_exclusive(),
             ..pos
         };
-        if terrain::block_state_id(world, pos) != Some(state.id)
-            || terrain::block_state_at(world, outside).is_some()
-            || terrain::block_state_id(world, outside).is_some()
-            || terrain::set_biome(world, outside, Biome::Plains)
-            || !terrain::set_biome(world, pos, Biome::Desert)
-            || terrain::biome_id(world, pos) != Some(Biome::Desert as u8)
-            || !terrain::set_biome(world, pos, Biome::Plains)
-            || terrain::biome_id(world, pos) != Some(Biome::Plains as u8)
+        if world.block_state_id(pos) != Some(state.id)
+            || world.block_state_at(outside).is_some()
+            || world.block_state_id(outside).is_some()
+            || world.set_biome(outside, Biome::Plains)
+            || !world.set_biome(pos, Biome::Desert)
+            || world.biome_id(pos) != Some(Biome::Desert as u8)
+            || !world.set_biome(pos, Biome::Plains)
+            || world.biome_id(pos) != Some(Biome::Plains as u8)
         {
             return Err("invalid terrain lookup or biome write".into());
         }
@@ -158,21 +156,20 @@ impl Plugin for Probe {
             x: pos.x + 1,
             ..pos
         };
-        let before = terrain::block_light(world, neighbor).ok_or("missing light cell")?;
-        if terrain::set_block_light(world, pos, 255).is_ok()
-            || terrain::block_light(world, neighbor) != Some(before)
-            || terrain::set_sky_light(world, pos, 16).is_ok()
-            || terrain::sky_light(world, BlockPos { y: i32::MAX, ..pos }) != 15
-            || terrain::block_light(world, BlockPos { y: i32::MIN, ..pos }).is_some()
+        let before = world.block_light(neighbor).ok_or("missing light cell")?;
+        if world.set_block_light(pos, 255).is_ok()
+            || world.block_light(neighbor) != Some(before)
+            || world.set_sky_light(pos, 16).is_ok()
+            || world.sky_light(BlockPos { y: i32::MAX, ..pos }) != 15
+            || world.block_light(BlockPos { y: i32::MIN, ..pos }).is_some()
         {
             return Err("invalid light position or level accepted".into());
         }
         let point = (-47.5, 200.0, 16.5);
         let message = TextComponent::text("world probe");
-        world_effects::broadcast(world, &message, false);
-        world_effects::broadcast(world, &message, true);
-        world_effects::play_sound(
-            world,
+        world.broadcast(&message, false);
+        world.broadcast(&message, true);
+        world.play_sound(
             Sound::AmbientCave,
             SoundCategory::Master,
             point,
@@ -180,97 +177,98 @@ impl Plugin for Probe {
             1.,
             Some(17),
         );
-        drop(world_queries::shared_scoreboard(world));
+        drop(world.shared_scoreboard());
         // A valid empty module reaches worker export validation before installation.
-        let error = world_generation::add_overlay(
-            world,
-            0,
-            b"\0asm\x01\0\0\0".to_vec(),
-            Vec::new(),
-            pumpkin_plugin_api::host::world::OverlayPhases::NOISE,
-        )
-        .await
-        .unwrap_err();
+        let error = world
+            .add_generation_overlay(
+                0,
+                b"\0asm\x01\0\0\0".to_vec(),
+                Vec::new(),
+                OverlayPhases::NOISE,
+            )
+            .await
+            .unwrap_err();
         if !error.contains("exports no memory")
-            || world_generation::remove_overlay(world, u32::MAX)
-                .await
-                .is_ok()
+            || world.remove_generation_overlay(u32::MAX).await.is_ok()
         {
             return Err(format!("incorrect overlay validation: {error}").into());
         }
-        if world_block_entities::find(world, outside).is_some()
-            || world_block_entities::read_nbt(world, outside).is_some()
-            || world_blocks::set_state(world, pos, u16::MAX, BlockFlags::empty())
+        if world.find_block_entity(outside).is_some()
+            || world.read_block_entity_nbt(outside).is_some()
+            || world
+                .set_block_state(pos, u16::MAX, BlockFlags::empty())
                 .await
                 .is_ok()
         {
             return Err("invalid block operation succeeded".into());
         }
         let stack = ItemStack::new("minecraft:stone", 2);
-        let item = world_spawns::drop_item(world, point, &stack, false)
+        let item = world
+            .drop_item(point, &stack, false)
             .await
             .ok_or("item spawn rejected")?;
-        let id = entity_state::id(&item);
-        let drops = world_blocks::drops(world, outside, Some(&stack), Some(&item)).await;
+        let id = item.id();
+        let drops = world.block_drops(outside, Some(&stack), Some(&item)).await;
         if !drops.is_empty()
             || stack.get_count().await != 2
-            || world_queries::by_id(world, id)
-                .is_none_or(|found| entity_state::get_uuid(&found) != entity_state::get_uuid(&item))
-            || world_queries::by_uuid(world, entity_state::get_uuid(&item))
-                .is_none_or(|found| entity_state::id(&found) != id)
-            || !world_queries::entities(world)
-                .iter()
-                .any(|entity| entity_state::id(entity) == id)
+            || world
+                .entity_by_id(id)
+                .is_none_or(|found| found.get_uuid() != item.get_uuid())
+            || world
+                .entity_by_uuid(item.get_uuid())
+                .is_none_or(|found| found.id() != id)
+            || !world.entities().iter().any(|entity| entity.id() == id)
         {
             return Err("borrowed stack or entity lost during query".into());
         }
-        let hits = world_queries::trace_entities(world, (-47.5, 210., 16.5), (-47.5, 175., 16.5));
-        if !hits.iter().any(|hit| entity_state::id(&hit.entity) == id) {
+        let hits = world.trace_entities((-47.5, 210., 16.5), (-47.5, 175., 16.5));
+        if !hits.iter().any(|hit| hit.entity.id() == id) {
             return Err("missing owned ray hit".into());
         }
         item.set_int(ns, key, 23).await;
-        let copied = entity_queries::item_stack_copy(&item).ok_or("missing dropped stack")?;
+        let copied = item.item_stack_copy().ok_or("missing dropped stack")?;
         if item.get_int(ns, key).await != Some(23)
-            || entity_queries::as_mob(&item).is_some()
-            || entity_queries::as_living(&item).is_some()
-            || entity_queries::remaining_air(&item).is_some()
-            || !entity_queries::set_pickup_delay(&item, 31)
-            || entity_queries::pickup_delay(&item) != Some(31)
-            || !entity_queries::set_item_stack(&item, &copied).await
+            || item.as_mob().is_some()
+            || item.as_living().is_some()
+            || item.remaining_air().is_some()
+            || !item.set_pickup_delay(31)
+            || item.pickup_delay() != Some(31)
+            || !item.set_item_stack(&copied).await
             || copied.get_count().await != 2
-            || entity_movement::mount(&item, &item).await
-            || entity_movement::vehicle(&item).is_some()
-            || entity_queries::nearby(&item, 1., 1., 1.)
-                .iter()
-                .any(|other| entity_state::id(other) == id)
+            || item.mount(&item).await
+            || item.vehicle().is_some()
+            || item.nearby(1., 1., 1.).iter().any(|other| other.id() == id)
         {
             return Err("entity queries or borrowed stack failed".into());
         }
-        item.remove_custom_data(ns, key).await;
-        entity_state::set_visual_fire(&item, true);
-        if !entity_state::has_visual_fire(&item)
-            || !entity_state::add_scoreboard_tag(&item, "probe")
-            || !entity_state::has_scoreboard_tag(&item, "probe")
-            || !entity_state::remove_scoreboard_tag(&item, "probe")
+        item.remove_custom_data(ns, key);
+        item.set_visual_fire(true);
+        if !item.has_visual_fire()
+            || !item.add_scoreboard_tag("probe")
+            || !item.has_scoreboard_tag("probe")
+            || !item.remove_scoreboard_tag("probe")
         {
             return Err("entity state did not persist".into());
         }
-        entity_state::remove(&item);
-        if entity_state::is_alive(&item) {
+        item.remove();
+        if item.is_alive() {
             return Err("removed entity still alive".into());
         }
-        use pumpkin_plugin_api::host::{entity_types::EntityType, living, world::EquipmentSlot};
-        let pig = world_spawns::spawn(world, EntityType::Pig, (-46.5, 200., 16.5))
+        let pig = world
+            .spawn_entity(EntityType::Pig, (-46.5, 200., 16.5))
             .await
             .ok_or("missing pig")?;
-        let animal = entity_queries::as_living(&pig).ok_or("missing living view")?;
-        let max = living::max_health(&animal);
-        living::set_health(&animal, max + 1.);
-        living::set_equipment(&animal, EquipmentSlot::MainHand, Some(&stack)).await;
-        if living::health(&animal) != max
-            || living::as_mob(&animal).is_none()
+        let animal = pig.as_living().ok_or("missing living view")?;
+        let max = animal.max_health();
+        animal.set_health(max + 1.);
+        animal
+            .set_equipment(EquipmentSlot::MainHand, Some(&stack))
+            .await;
+        if animal.health() != max
+            || animal.as_mob().is_none()
             || stack.get_count().await != 2
-            || living::equipment(&animal, EquipmentSlot::MainHand)
+            || animal
+                .equipment(EquipmentSlot::MainHand)
                 .ok_or("missing equipment")?
                 .get_count()
                 .await
@@ -278,11 +276,10 @@ impl Plugin for Probe {
         {
             return Err("living health or equipment failed".into());
         }
-        living::set_equipment(&animal, EquipmentSlot::MainHand, None).await;
-        if living::equipment(&animal, EquipmentSlot::MainHand).is_some() {
+        animal.set_equipment(EquipmentSlot::MainHand, None).await;
+        if animal.equipment(EquipmentSlot::MainHand).is_some() {
             return Err("slot not cleared".into());
         }
-        use pumpkin_plugin_api::host::status_effect::{StatusEffectInstance, StatusEffectType};
         let speed = StatusEffectInstance {
             effect_type: StatusEffectType::Speed,
             duration: u32::MAX,
@@ -291,56 +288,49 @@ impl Plugin for Probe {
             show_particles: false,
             show_icon: false,
         };
-        use pumpkin_plugin_api::host::attributes::Attribute;
-        if !living::add_effect(&animal, speed).await
-            || living::effect(&animal, StatusEffectType::Speed)
+        if !animal.add_effect(speed).await
+            || animal
+                .effect(StatusEffectType::Speed)
                 .ok_or("missing effect")?
                 .duration
                 != u32::MAX
         {
             return Err("infinite effect did not round-trip".into());
         }
-        living::clear_effects(&animal).await;
-        living::set_attribute_base(&animal, Attribute::MaxHealth, 40.);
-        living::reset_attribute(&animal, Attribute::MaxHealth);
-        if living::max_health(&animal) != max
-            || living::has_effect(&animal, StatusEffectType::Speed)
-        {
+        animal.clear_effects().await;
+        animal.set_attribute_base(Attribute::MaxHealth, 40.);
+        animal.reset_attribute(Attribute::MaxHealth);
+        if animal.max_health() != max || animal.has_effect(StatusEffectType::Speed) {
             return Err("attribute or effect reset failed".into());
         }
-        use pumpkin_plugin_api::host::mob_control;
-        let mob = living::as_mob(&animal).ok_or("missing mob view")?;
-        mob_control::set_ai_disabled(&mob, true);
+        let mob = animal.as_mob().ok_or("missing mob view")?;
+        mob.set_ai_disabled(true);
         struct InactiveGoal;
         impl pumpkin_plugin_api::ai::AiGoal for InactiveGoal {}
         let goal = pumpkin_plugin_api::ai::register_ai_goal(InactiveGoal);
-        mob_control::add_custom_ai_goal(&mob, 1, goal);
-        mob_control::clear_ai_goals(&mob).await;
-        let other = world_spawns::spawn(world, EntityType::Pig, (-43.5, 200., 16.5))
+        mob.add_custom_ai_goal(1, goal);
+        mob.clear_ai_goals().await;
+        let other = world
+            .spawn_entity(EntityType::Pig, (-43.5, 200., 16.5))
             .await
             .ok_or("missing target")?;
-        mob_control::set_target(&mob, Some(&other));
-        let target = mob_control::target(&mob).ok_or("target was not set")?;
-        mob_control::set_target(&mob, None);
-        if mob_control::target(&mob).is_some()
-            || entity_state::id(&target) != entity_state::id(&other)
-        {
+        mob.set_target(Some(&other));
+        let target = mob.target().ok_or("target was not set")?;
+        mob.set_target(None);
+        if mob.target().is_some() || target.id() != other.id() {
             return Err("borrowed target lost or not cleared".into());
         }
-        entity_state::remove(&other);
-        mob_control::navigate_to(&mob, (-41.5, 200., 16.5), 1.);
-        if !mob_control::is_navigating(&mob) {
+        other.remove();
+        mob.navigate_to((-41.5, 200., 16.5), 1.);
+        if !mob.is_navigating() {
             return Err("navigation did not start".into());
         }
-        mob_control::stop_navigation(&mob);
-        let base = mob_control::as_entity(&mob);
-        if mob_control::is_navigating(&mob)
-            || !mob_control::is_ai_disabled(&mob)
-            || entity_state::id(&base) != entity_state::id(&pig)
-        {
+        mob.stop_navigation();
+        let base = mob.as_entity();
+        if mob.is_navigating() || !mob.is_ai_disabled() || base.id() != pig.id() {
             return Err("mob state not shared".into());
         }
-        entity_state::remove(&pig);
+        pig.remove();
         drop(worlds);
         let size = border.target_diameter();
         logging::log(
