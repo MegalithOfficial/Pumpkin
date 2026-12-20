@@ -19,19 +19,11 @@ pub type TextComponent = pumpkin_util::text::TextComponent;
 pub type NamedColor = crate::text::NamedColor;
 
 /// How the client draws an objective score.
-#[api]
+#[api(mirror = "pumpkin_protocol::java::client::play::RenderType")]
 #[derive(Clone, Copy)]
 pub enum RenderType {
     Integer,
     Hearts,
-}
-impl From<RenderType> for pumpkin_protocol::java::client::play::RenderType {
-    fn from(value: RenderType) -> Self {
-        match value {
-            RenderType::Integer => Self::Integer,
-            RenderType::Hearts => Self::Hearts,
-        }
-    }
 }
 /// Overrides the displayed score without changing its numeric value.
 #[api]

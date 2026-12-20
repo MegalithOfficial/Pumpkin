@@ -5,7 +5,7 @@ use pumpkin_util::PermissionLvl;
 pub const API_SINCE: &str = "0.1.0";
 
 /// A player's permission level, from normal player to server owner.
-#[api]
+#[api(mirror = "PermissionLvl")]
 #[derive(Clone, Copy)]
 pub enum PermissionLevel {
     /// Normal player.
@@ -18,29 +18,6 @@ pub enum PermissionLevel {
     Three,
     /// Owner.
     Four,
-}
-
-impl From<PermissionLvl> for PermissionLevel {
-    fn from(level: PermissionLvl) -> Self {
-        match level {
-            PermissionLvl::Zero => Self::Zero,
-            PermissionLvl::One => Self::One,
-            PermissionLvl::Two => Self::Two,
-            PermissionLvl::Three => Self::Three,
-            PermissionLvl::Four => Self::Four,
-        }
-    }
-}
-impl From<PermissionLevel> for PermissionLvl {
-    fn from(level: PermissionLevel) -> Self {
-        match level {
-            PermissionLevel::Zero => Self::Zero,
-            PermissionLevel::One => Self::One,
-            PermissionLevel::Two => Self::Two,
-            PermissionLevel::Three => Self::Three,
-            PermissionLevel::Four => Self::Four,
-        }
-    }
 }
 
 /// Describes the default behavior for permissions.

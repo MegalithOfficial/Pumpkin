@@ -15,7 +15,7 @@ pub type Player = crate::players::Player;
 pub type TextComponent = pumpkin_util::text::TextComponent;
 
 /// Fill color of the bar.
-#[api]
+#[api(mirror = "BossbarColor")]
 #[derive(Clone, Copy)]
 pub enum BossBarColor {
     Pink,
@@ -113,7 +113,7 @@ impl BossBar {
         division: BossBarDivision,
     ) -> HostResult<Self> {
         let mut bar = Bossbar::new(title);
-        bar.color = from_color(color);
+        bar.color = color.into();
         bar.division = from_division(division);
         Ok(Self(Arc::new(SharedBar {
             server: Arc::downgrade(ctx.require_server()?),
@@ -170,13 +170,13 @@ impl BossBar {
 
     /// Returns the bar's fill color.
     pub async fn get_color(&self) -> BossBarColor {
-        to_color(self.0.state.lock().await.bar.color)
+        self.0.state.lock().await.bar.color.into()
     }
 
     /// Changes the color without altering the divisions.
     #[api(blocking)]
     pub fn set_color(&self, color: BossBarColor) {
-        let color = from_color(color);
+        let color = color.into();
         self.update(
             |bar| {
                 bar.color = color;
@@ -288,30 +288,6 @@ impl BossBar {
         self.0.clear(id, viewers);
     }
 }
-const fn to_color(color: BossbarColor) -> BossBarColor {
-    match color {
-        BossbarColor::Pink => BossBarColor::Pink,
-        BossbarColor::Blue => BossBarColor::Blue,
-        BossbarColor::Red => BossBarColor::Red,
-        BossbarColor::Green => BossBarColor::Green,
-        BossbarColor::Yellow => BossBarColor::Yellow,
-        BossbarColor::Purple => BossBarColor::Purple,
-        BossbarColor::White => BossBarColor::White,
-    }
-}
-
-const fn from_color(color: BossBarColor) -> BossbarColor {
-    match color {
-        BossBarColor::Pink => BossbarColor::Pink,
-        BossBarColor::Blue => BossbarColor::Blue,
-        BossBarColor::Red => BossbarColor::Red,
-        BossBarColor::Green => BossbarColor::Green,
-        BossBarColor::Yellow => BossbarColor::Yellow,
-        BossBarColor::Purple => BossbarColor::Purple,
-        BossBarColor::White => BossbarColor::White,
-    }
-}
-
 const fn to_division(division: BossbarDivisions) -> BossBarDivision {
     match division {
         BossbarDivisions::NoDivision => BossBarDivision::NoDivision,

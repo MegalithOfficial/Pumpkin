@@ -1160,7 +1160,57 @@ pub fn translate_java(input: TokenStream) -> TokenStream {
 /// handle becomes `self`. Host context parameters are not visible to the guest.
 /// Use `#[api(method = "custom_name")]` to override the method name without
 /// changing the interface function or its WIT signature.
+///
+/// On a unit enum, `#[api(mirror = "path::To::Enum")]` also implements `From` both
+/// ways with an enum that has exactly the same variant names.
 #[proc_macro_attribute]
-pub fn api(_args: TokenStream, item: TokenStream) -> TokenStream {
-    item
+pub fn api(args: TokenStream, item: TokenStream) -> TokenStream {
+    let mut mirror = None;
+    let parser = syn::meta::parser(|meta| {
+        if meta.path.is_ident("mirror") {
+            mirror = Some(meta.value()?.parse::<syn::LitStr>()?.parse::<syn::Path>()?);
+        } else if meta.input.peek(Token![=]) {
+            meta.value()?.parse::<Expr>()?;
+        } else if meta.input.peek(syn::token::Paren) {
+            meta.parse_nested_meta(|nested| {
+                if nested.input.peek(Token![=]) {
+                    nested.value()?.parse::<Expr>()?;
+                }
+                Ok(())
+            })?;
+        }
+        Ok(())
+    });
+    if let Err(error) = syn::parse::Parser::parse(parser, args) {
+        return error.to_compile_error().into();
+    }
+    let Some(mirror) = mirror else { return item };
+    let input = parse_macro_input!(item as syn::ItemEnum);
+    if let Some(variant) = input.variants.iter().find(|v| !v.fields.is_empty()) {
+        return syn::Error::new(variant.span(), "mirror requires unit variants")
+            .to_compile_error()
+            .into();
+    }
+    let ident = &input.ident;
+    let variants = input.variants.iter().map(|v| &v.ident).collect::<Vec<_>>();
+    quote! {
+        #input
+
+        impl From<#mirror> for #ident {
+            fn from(value: #mirror) -> Self {
+                match value {
+                    #(#mirror::#variants => Self::#variants,)*
+                }
+            }
+        }
+
+        impl From<#ident> for #mirror {
+            fn from(value: #ident) -> Self {
+                match value {
+                    #(#ident::#variants => Self::#variants,)*
+                }
+            }
+        }
+    }
+    .into()
 }

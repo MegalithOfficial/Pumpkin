@@ -36,6 +36,7 @@ struct Attr {
     resource_method: bool,
     method: Option<Option<String>>,
     guest_allocation_error: bool,
+    mirror: bool,
 }
 
 impl Attr {
@@ -117,6 +118,7 @@ fn resolve_attr(
                                         | "structural"
                                         | "constants"
                                         | "guest_allocation_error"
+                                        | "mirror"
                                 )
                             })
                         })
@@ -188,6 +190,10 @@ fn resolve_attr(
                     });
                 }
                 "mapped" => opts.mapped = true,
+                "mirror" => {
+                    meta.value()?.parse::<syn::LitStr>()?.parse::<syn::Path>()?;
+                    opts.mirror = true;
+                }
                 "skip" => opts.skip = true,
                 "guest_allocation_error" => opts.guest_allocation_error = true,
                 "blocking" => opts.blocking = true,
@@ -198,6 +204,9 @@ fn resolve_attr(
             Ok(())
         })
         .map_err(|e| e.to_string())?;
+        if opts.mirror && seen.len() != 1 {
+            return Err("mirror cannot be combined with other API options".into());
+        }
         if opts.owner.is_some() && seen.len() != 1 {
             return Err("owner cannot be combined with other API options".into());
         }
@@ -1508,7 +1517,7 @@ fn analyze(
                 let Some(opts) = resolve_attr(&alias.attrs, &resolver.names, sources)? else {
                     continue;
                 };
-                if opts.operation_only() || opts.owner.is_some() {
+                if opts.operation_only() || opts.owner.is_some() || opts.mirror {
                     return Err("operation and owner options are invalid on a type alias".into());
                 }
                 unconditional(&alias.attrs)?;
@@ -1648,13 +1657,22 @@ fn analyze(
                 }
                 continue;
             }
-            Item::Struct(v) => (&v.attrs, &v.ident, &v.vis, &v.generics),
+            Item::Struct(v) => {
+                if resolve_attr(&v.attrs, &resolver.names, sources)?.is_some_and(|o| o.mirror) {
+                    return Err(format!("{}: mirror requires an enum", v.ident));
+                }
+                (&v.attrs, &v.ident, &v.vis, &v.generics)
+            }
             Item::Enum(v) => (&v.attrs, &v.ident, &v.vis, &v.generics),
             Item::Impl(i) => {
                 let Some(opts) = resolve_attr(&i.attrs, &resolver.names, sources)? else {
                     continue;
                 };
-                if opts.name.is_some() || opts.skip || opts.operation_only() || opts.owner.is_some()
+                if opts.name.is_some()
+                    || opts.skip
+                    || opts.operation_only()
+                    || opts.owner.is_some()
+                    || opts.mirror
                 {
                     return Err("invalid resource options".into());
                 }
@@ -1824,6 +1842,9 @@ fn analyze(
                    opts: Attr,
                    owner: Option<&str>|
      -> Result<(), String> {
+        if opts.mirror {
+            return Err(format!("{}: mirror requires an enum", sig.ident));
+        }
         if opts.skip {
             return Ok(());
         }
