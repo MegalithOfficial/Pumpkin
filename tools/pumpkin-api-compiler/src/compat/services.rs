@@ -75,9 +75,22 @@ impl Method {
         }
         let current =
             current.ok_or_else(|| format!("{path}: missing service target {}", self.target))?;
-        if !old.method_to_function(current) || rules.semantics.contains_key(path) {
+        let valid_target = !old.callback
+            && !current.callback
+            && matches!(
+                old.kind,
+                FunctionKind::Method(_) | FunctionKind::AsyncMethod(_)
+            )
+            && matches!(
+                current.kind,
+                FunctionKind::Freestanding
+                    | FunctionKind::AsyncFreestanding
+                    | FunctionKind::Method(_)
+                    | FunctionKind::AsyncMethod(_)
+            );
+        if !valid_target || rules.semantics.contains_key(path) {
             return Err(format!(
-                "{path}: expected a host method and an ambient function"
+                "{path}: expected a host method and an ambient function or target method"
             ));
         }
         if old.kind.is_async() != current.kind.is_async() && (old.kind.is_async() || !self.suspend)

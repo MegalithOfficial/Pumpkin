@@ -14,7 +14,7 @@ use pumpkin_plugin_api::{
             Command, CommandError, CommandNode, CommandSender, CommandSuggestion,
             CommandSuggestions, ConsumedArgs, SuggestionRequest,
         },
-        entity_state, ipc, scheduler,
+        ipc, scheduler,
         world::{ChunkBuffer, Entity},
     },
     register_plugin,
@@ -154,7 +154,7 @@ impl Plugin for Fixture {
             .map_err(|error| error.to_string())?;
         tracing::info!("fixture loaded");
         register_ai_goal(NotDisplay);
-        register_entity_predicate(entity_state::is_on_ground);
+        register_entity_predicate(Entity::is_on_ground);
         register_chunk_generator(Flat);
         register_void_callback(|| {});
         register_async_test(move |test| async move {
@@ -300,8 +300,9 @@ pub async fn check_helpers(
     tree: &pumpkin_plugin_api::common::NbtTree,
 ) {
     use pumpkin_plugin_api::{PersistentDataHolder, PlayerCooldownExt};
-    entity.set_custom_data("fixture", "data", tree).await;
-    entity.set_custom_data_sync("fixture", "data", tree);
+    entity.set_custom_data("fixture", "data", tree);
+    PersistentDataHolder::set_custom_data(entity, "fixture", "data", tree).await;
+    entity.set_string("fixture", "data", "value").await;
     player.set_cooldown("stone", 2);
     let _: bool = player.has_cooldown("stone");
     let _: Option<pumpkin_plugin_api::host::display::DisplayEntity> = entity.as_display();

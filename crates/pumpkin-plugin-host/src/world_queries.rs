@@ -20,14 +20,14 @@ pub type BlockHit = (
 pub type RayTraceEntityResult = (Entity, Position, f64);
 
 /// Opens the shared scoreboard for this world.
-#[api(method)]
+#[api(resource_method)]
 #[must_use]
 pub fn shared_scoreboard(world: &World) -> Scoreboard {
     Scoreboard::World(world.clone())
 }
 
 /// Returns a snapshot of players followed by other entities. Each handle is owned by the caller.
-#[api(method)]
+#[api(resource_method)]
 #[must_use]
 pub fn entities(world: &World) -> Vec<Entity> {
     let players = world.players.load();
@@ -39,14 +39,14 @@ pub fn entities(world: &World) -> Vec<Entity> {
 }
 
 /// Finds a player or other entity by its runtime ID.
-#[api(method = "entity_by_id")]
+#[api(resource_method, name = "entity-by-id")]
 #[must_use]
 pub fn by_id(world: &World, id: i32) -> Option<Entity> {
     world.get_entity_by_id(id)
 }
 
 /// Looks up a UUID in this world only.
-#[api(method = "entity_by_uuid")]
+#[api(resource_method, name = "entity-by-uuid")]
 #[must_use]
 pub fn by_uuid(world: &World, id: Uuid) -> Option<Entity> {
     let id = id.into();
@@ -57,7 +57,7 @@ pub fn by_uuid(world: &World, id: Uuid) -> Option<Entity> {
 }
 
 /// Finds entities intersecting the box between two corners, in either order.
-#[api(method = "entities_in_box")]
+#[api(resource_method, name = "entities-in-box")]
 #[must_use]
 pub fn in_box(world: &World, min: Position, max: Position) -> Vec<Entity> {
     let bounds = BoundingBox::new(
@@ -68,7 +68,7 @@ pub fn in_box(world: &World, min: Position, max: Position) -> Vec<Entity> {
 }
 
 /// Returns the first non-air outline hit as block coordinates.
-#[api(method)]
+#[api(resource_method)]
 #[must_use]
 pub fn first_block_pos(world: &World, start: Position, end: Position) -> Option<Position> {
     world
@@ -77,7 +77,7 @@ pub fn first_block_pos(world: &World, start: Position, end: Position) -> Option<
 }
 
 /// Traces block outlines and optionally fluids, returning the face and exact hit position.
-#[api(method)]
+#[api(resource_method)]
 #[must_use]
 pub fn trace_block(
     world: &World,
@@ -89,14 +89,14 @@ pub fn trace_block(
 }
 
 /// Returns the nearest entity hit on the segment, without testing block occlusion.
-#[api(method)]
+#[api(resource_method)]
 #[must_use]
 pub fn trace_entity(world: &World, start: Position, end: Position) -> Option<RayTraceEntityResult> {
     world.ray_trace_entity(start, end)
 }
 
 /// Returns entity hits ordered by distance. Each hit owns its entity handle.
-#[api(method)]
+#[api(resource_method)]
 #[must_use]
 pub fn trace_entities(world: &World, start: Position, end: Position) -> Vec<RayTraceEntityResult> {
     world.ray_trace_entities(start, end)

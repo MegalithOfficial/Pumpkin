@@ -1190,7 +1190,11 @@ pub(crate) fn resource_adapter(
     name: &syn::Ident,
 ) -> Result<TokenStream, String> {
     let (api, op) = operation(modules, &route.target)?;
-    let module = format_ident!("{}", api.name.to_snake_case());
+    let wit_module = op
+        .resource_method
+        .as_ref()
+        .map_or(api.name.as_str(), |(owner, _)| owner.as_str());
+    let module = format_ident!("{}", wit_module.to_snake_case());
     let mapped = op
         .resource
         .as_ref()
@@ -1669,8 +1673,7 @@ pub fn opaque_handles(
             let mut direct = resource_drop(wire);
             let mut deferred = TokenStream::new();
             for (api, op) in methods {
-                let source = format_ident!("{}", api.name.to_snake_case());
-                let body = method(op, &source, None, &api.mapped_resources, apis, None)?;
+                let body = method(op, &module, None, &api.mapped_resources, apis, None)?;
                 if op.execution == Execution::Sync {
                     direct.extend(body);
                 } else {

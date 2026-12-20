@@ -29,27 +29,27 @@ fn living(entity: &LivingEntity) -> HostResult<&Living> {
 }
 
 /// Opens another handle to the same entity without consuming the living view.
-#[api(method)]
+#[api(resource_method)]
 #[must_use]
 pub fn as_entity(entity: &LivingEntity) -> Entity {
     entity.clone()
 }
 
 /// Opens a mob view if the entity has AI.
-#[api(method)]
+#[api(resource_method)]
 #[must_use]
 pub fn as_mob(entity: &LivingEntity) -> Option<Mob> {
     entity_queries::as_mob(entity)
 }
 
 /// Returns health in points, excluding absorption.
-#[api(method)]
+#[api(resource_method)]
 pub fn health(entity: &LivingEntity) -> HostResult<f32> {
     Ok(living(entity)?.health.load())
 }
 
 /// Clamps health to the current maximum and updates clients. This does not simulate damage.
-#[api(method)]
+#[api(resource_method)]
 pub fn set_health(entity: &LivingEntity, health: f32) -> HostResult<()> {
     if let Some(player) = entity.get_player() {
         player.set_health(health);
@@ -60,13 +60,13 @@ pub fn set_health(entity: &LivingEntity, health: f32) -> HostResult<()> {
 }
 
 /// Returns the effective maximum health including attribute modifiers.
-#[api(method)]
+#[api(resource_method)]
 pub fn max_health(entity: &LivingEntity) -> HostResult<f32> {
     Ok(living(entity)?.get_max_health())
 }
 
 /// Sets the maximum health attribute and clamps current health if needed.
-#[api(method)]
+#[api(resource_method)]
 pub fn set_max_health(entity: &LivingEntity, max_health: f32) -> HostResult<()> {
     if let Some(player) = entity.get_player() {
         player.set_max_health(max_health);
@@ -77,7 +77,7 @@ pub fn set_max_health(entity: &LivingEntity, max_health: f32) -> HostResult<()> 
 }
 
 /// Applies healing and updates the player's health display when applicable.
-#[api(blocking, method)]
+#[api(blocking, resource_method)]
 pub fn heal(entity: &LivingEntity, amount: f32) -> HostResult<()> {
     if let Some(player) = entity.get_player() {
         player.heal(amount);
@@ -88,25 +88,25 @@ pub fn heal(entity: &LivingEntity, amount: f32) -> HostResult<()> {
 }
 
 /// Applies damage through the normal damage pipeline.
-#[api(blocking, method)]
+#[api(blocking, resource_method)]
 pub fn damage(entity: &LivingEntity, amount: f32, damage_type: DamageType) {
     entity.damage(&**entity, amount, damage_type);
 }
 
 /// Tests the death flag. An entity can be removed without dying.
-#[api(method)]
+#[api(resource_method)]
 pub fn is_dead(entity: &LivingEntity) -> HostResult<bool> {
     Ok(living(entity)?.dead.load(Ordering::Relaxed))
 }
 
 /// Returns the remaining hurt cooldown in ticks.
-#[api(method)]
+#[api(resource_method)]
 pub fn hurt_cooldown(entity: &LivingEntity) -> HostResult<i32> {
     Ok(living(entity)?.hurt_cooldown.load(Ordering::Relaxed))
 }
 
 /// Sets the hurt cooldown in ticks.
-#[api(method)]
+#[api(resource_method)]
 pub fn set_hurt_cooldown(entity: &LivingEntity, ticks: i32) -> HostResult<()> {
     living(entity)?
         .hurt_cooldown
@@ -115,45 +115,45 @@ pub fn set_hurt_cooldown(entity: &LivingEntity, ticks: i32) -> HostResult<()> {
 }
 
 /// Returns the damage amount used for comparisons during the hurt cooldown.
-#[api(method)]
+#[api(resource_method)]
 pub fn last_damage(entity: &LivingEntity) -> HostResult<f32> {
     Ok(living(entity)?.last_damage_taken.load())
 }
 
 /// Changes the cooldown comparison amount without dealing damage.
-#[api(method)]
+#[api(resource_method)]
 pub fn set_last_damage(entity: &LivingEntity, damage: f32) -> HostResult<()> {
     living(entity)?.last_damage_taken.store(damage);
     Ok(())
 }
 
 /// Returns the remaining absorption points.
-#[api(method)]
+#[api(resource_method)]
 pub fn absorption(entity: &LivingEntity) -> HostResult<f32> {
     Ok(living(entity)?.absorption.load())
 }
 
 /// Clamps absorption to zero or higher and updates the extra hearts shown to players.
-#[api(method)]
+#[api(resource_method)]
 pub fn set_absorption(entity: &LivingEntity, amount: f32) -> HostResult<()> {
     living(entity)?.set_absorption(amount);
     Ok(())
 }
 
 /// Reads the attribute after applying modifiers.
-#[api(method)]
+#[api(resource_method)]
 pub fn attribute_value(entity: &LivingEntity, attr: Attribute) -> HostResult<f64> {
     Ok(living(entity)?.get_attribute_value(attr))
 }
 
 /// Reads the attribute before applying modifiers.
-#[api(method)]
+#[api(resource_method)]
 pub fn attribute_base(entity: &LivingEntity, attr: Attribute) -> HostResult<f64> {
     Ok(living(entity)?.get_attribute_base(attr))
 }
 
 /// Changes the base value and synchronizes the attribute with clients.
-#[api(method)]
+#[api(resource_method)]
 pub fn set_attribute_base(entity: &LivingEntity, attr: Attribute, value: f64) -> HostResult<()> {
     let target = living(entity)?;
     target.set_attribute_base(attr, value);
@@ -162,7 +162,7 @@ pub fn set_attribute_base(entity: &LivingEntity, attr: Attribute, value: f64) ->
 }
 
 /// Adds a modifier or replaces the modifier with the same ID.
-#[api(method)]
+#[api(resource_method)]
 pub fn put_attribute_modifier(
     entity: &LivingEntity,
     attr: Attribute,
@@ -175,7 +175,7 @@ pub fn put_attribute_modifier(
 }
 
 /// Removes a modifier by its ID.
-#[api(method)]
+#[api(resource_method)]
 pub fn remove_attribute_modifier(
     entity: &LivingEntity,
     attr: Attribute,
@@ -188,7 +188,7 @@ pub fn remove_attribute_modifier(
 }
 
 /// Returns a snapshot of all modifiers for the requested attribute.
-#[api(method)]
+#[api(resource_method)]
 pub fn attribute_modifiers(
     entity: &LivingEntity,
     attr: Attribute,
@@ -203,7 +203,7 @@ pub fn attribute_modifiers(
 }
 
 /// Restores one attribute to its default, removing its modifiers.
-#[api(method)]
+#[api(resource_method)]
 pub fn reset_attribute(entity: &LivingEntity, attr: Attribute) -> HostResult<()> {
     let target = living(entity)?;
     let base = target
@@ -221,7 +221,7 @@ pub fn reset_attribute(entity: &LivingEntity, attr: Attribute) -> HostResult<()>
 }
 
 /// Reads a nonempty equipment slot into an independent stack.
-#[api(method)]
+#[api(resource_method)]
 #[expect(
     clippy::needless_pass_by_value,
     reason = "The generated binding passes a converted equipment slot by value"
@@ -236,7 +236,7 @@ pub fn equipment(entity: &LivingEntity, slot: EquipmentSlot) -> HostResult<Optio
 }
 
 /// Copies a stack into the requested slot. Omit the stack to clear the slot.
-#[api(method)]
+#[api(resource_method)]
 pub async fn set_equipment(
     entity: &LivingEntity,
     slot: EquipmentSlot,
@@ -258,7 +258,7 @@ pub async fn set_equipment(
 }
 
 /// Clears all equipment and notifies tracking clients after releasing the inventory lock.
-#[api(method)]
+#[api(resource_method)]
 pub fn clear_equipment(entity: &LivingEntity) -> HostResult<()> {
     let target = living(entity)?;
     let slots: Vec<_> = target
@@ -274,32 +274,32 @@ pub fn clear_equipment(entity: &LivingEntity) -> HostResult<()> {
 }
 
 /// Tests whether the entity is climbing.
-#[api(method)]
+#[api(resource_method)]
 pub fn is_climbing(entity: &LivingEntity) -> HostResult<bool> {
     Ok(living(entity)?.climbing.load(Ordering::Relaxed))
 }
 
 /// Tests whether the entity is performing a Riptide spin attack.
-#[api(method)]
+#[api(resource_method)]
 pub fn is_riptiding(entity: &LivingEntity) -> HostResult<bool> {
     Ok(living(entity)?.is_auto_spin_attack())
 }
 
 /// Tests for the sleeping pose.
-#[api(method)]
+#[api(resource_method)]
 #[must_use]
 pub fn is_sleeping(entity: &LivingEntity) -> bool {
     entity_queries::pose(entity) == pumpkin_data::entity::EntityPose::Sleeping
 }
 
 /// Tests whether the entity is actively blocking.
-#[api(method)]
+#[api(resource_method)]
 pub fn is_blocking(entity: &LivingEntity) -> HostResult<bool> {
     Ok(living(entity)?.is_blocking())
 }
 
 /// Sends the arm swing animation to tracking clients.
-#[api(blocking, method)]
+#[api(blocking, resource_method)]
 pub fn swing_hand(entity: &LivingEntity, hand: Hand) -> HostResult<()> {
     if let Some(player) = entity.get_player() {
         player.swing_hand(hand, true);
@@ -314,14 +314,14 @@ pub fn swing_hand(entity: &LivingEntity, hand: Hand) -> HostResult<()> {
 }
 
 /// Returns the entity age counter in ticks.
-#[api(method)]
+#[api(resource_method)]
 #[must_use]
 pub fn age(entity: &LivingEntity) -> i32 {
     entity.get_entity().age.load(Ordering::Relaxed)
 }
 
 /// Sets the age counter without changing the ticks-lived counter.
-#[api(method)]
+#[api(resource_method)]
 pub fn set_age(entity: &LivingEntity, age: i32) {
     entity.get_entity().age.store(age, Ordering::Relaxed);
 }
@@ -360,7 +360,7 @@ impl EffectView {
 
 /// Applies an effect and reports whether the active effects changed.
 /// Durations are ticks up to `i32::MAX`. Use `u32::MAX` for an infinite duration.
-#[api(blocking, method)]
+#[api(blocking, resource_method)]
 pub fn add_effect(entity: &LivingEntity, effect: EffectInstance) -> HostResult<bool> {
     if effect.duration.cast_signed() < pumpkin_core::entity::living::INFINITE_DURATION {
         return Ok(false);
@@ -387,7 +387,7 @@ pub fn apply_effect(entity: &LivingEntity, effect: EffectInstance) -> HostResult
 }
 
 /// Removes the specified effect and its modifiers.
-#[api(method)]
+#[api(resource_method)]
 pub fn remove_effect(entity: &LivingEntity, effect: StatusEffectType) -> HostResult<bool> {
     let target = living(entity)?;
     Ok(
@@ -397,7 +397,7 @@ pub fn remove_effect(entity: &LivingEntity, effect: StatusEffectType) -> HostRes
 }
 
 /// Tests whether an effect is active without copying its details.
-#[api(method)]
+#[api(resource_method)]
 pub fn has_effect(entity: &LivingEntity, effect: StatusEffectType) -> HostResult<bool> {
     let target = living(entity)?;
     Ok(
@@ -407,7 +407,7 @@ pub fn has_effect(entity: &LivingEntity, effect: StatusEffectType) -> HostResult
 }
 
 /// Returns a snapshot of an active effect if the type is supported.
-#[api(method)]
+#[api(resource_method)]
 pub fn effect(
     entity: &LivingEntity,
     effect: StatusEffectType,
@@ -422,7 +422,7 @@ pub fn effect(
 }
 
 /// Returns all active effects representable by this API.
-#[api(method)]
+#[api(resource_method)]
 pub fn active_effects(entity: &LivingEntity) -> HostResult<Vec<EffectInstance>> {
     Ok(living(entity)?
         .active_effects
@@ -434,7 +434,7 @@ pub fn active_effects(entity: &LivingEntity) -> HostResult<Vec<EffectInstance>> 
 }
 
 /// Removes active effects and their modifiers, preserving unrelated attributes.
-#[api(blocking, method)]
+#[api(blocking, resource_method)]
 pub fn clear_effects(entity: &LivingEntity) -> HostResult<()> {
     living(entity)?.reset_effects_and_attributes();
     Ok(())

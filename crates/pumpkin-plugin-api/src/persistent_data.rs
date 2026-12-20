@@ -5,7 +5,6 @@
 //! Provides namespaced persistent data storage on entities, block entities, chunks,
 //! worlds, and item stacks that is automatically persisted to disk in NBT format.
 
-use crate::host::worlds;
 use crate::wit::pumpkin::plugin::block_entity::BlockEntity;
 use crate::wit::pumpkin::plugin::common::{NbtTag, NbtTree};
 use crate::wit::pumpkin::plugin::item_stack::ItemStack;
@@ -116,7 +115,7 @@ pub fn long_array_tree(val: Vec<i64>) -> NbtTree {
 /// Analogous to Bukkit's `PersistentDataHolder` interface.
 pub trait PersistentDataHolder {
     /// Sets a raw NBT tree under the specified namespace and key.
-    /// For worlds, use [`worlds::set_custom_data`] to handle invalid trees directly.
+    /// For worlds, use [`World::set_custom_data`] to handle invalid trees directly.
     /// This convenience method logs world write errors.
     async fn set_custom_data(&self, namespace: &str, key: &str, value: &NbtTree);
 
@@ -325,19 +324,19 @@ impl PersistentDataHolder for ItemStack {
 
 impl PersistentDataHolder for Entity {
     async fn set_custom_data(&self, namespace: &str, key: &str, value: &NbtTree) {
-        crate::host::entity_queries::set_custom_data(self, namespace, key, value);
+        self.set_custom_data(namespace, key, value);
     }
 
     async fn get_custom_data(&self, namespace: &str, key: &str) -> Option<NbtTree> {
-        crate::host::entity_queries::custom_data(self, namespace, key)
+        self.custom_data(namespace, key)
     }
 
     async fn remove_custom_data(&self, namespace: &str, key: &str) {
-        crate::host::entity_queries::remove_custom_data(self, namespace, key);
+        self.remove_custom_data(namespace, key);
     }
 
     async fn has_custom_data(&self, namespace: &str, key: &str) -> bool {
-        crate::host::entity_queries::has_custom_data(self, namespace, key)
+        self.has_custom_data(namespace, key)
     }
 }
 
@@ -379,47 +378,39 @@ impl PersistentDataHolder for Chunk {
 
 impl PersistentDataHolder for World {
     async fn set_custom_data(&self, namespace: &str, key: &str, value: &NbtTree) {
-        if let Err(error) = worlds::set_custom_data(self, namespace, key, value) {
+        if let Err(error) = self.set_custom_data(namespace, key, value) {
             tracing::error!("Failed to store world data for {namespace}:{key}: {error}");
         }
     }
 
     async fn get_custom_data(&self, namespace: &str, key: &str) -> Option<NbtTree> {
-        worlds::custom_data(self, namespace, key)
+        self.custom_data(namespace, key)
     }
 
     async fn remove_custom_data(&self, namespace: &str, key: &str) {
-        worlds::remove_custom_data(self, namespace, key);
+        self.remove_custom_data(namespace, key);
     }
 
     async fn has_custom_data(&self, namespace: &str, key: &str) -> bool {
-        worlds::has_custom_data(self, namespace, key)
+        self.has_custom_data(namespace, key)
     }
 }
 
 impl PersistentDataHolder for Player {
     async fn set_custom_data(&self, namespace: &str, key: &str, value: &NbtTree) {
-        crate::players::as_entity(self)
-            .set_custom_data(namespace, key, value)
-            .await;
+        crate::players::as_entity(self).set_custom_data(namespace, key, value);
     }
 
     async fn get_custom_data(&self, namespace: &str, key: &str) -> Option<NbtTree> {
-        crate::players::as_entity(self)
-            .get_custom_data(namespace, key)
-            .await
+        crate::players::as_entity(self).custom_data(namespace, key)
     }
 
     async fn remove_custom_data(&self, namespace: &str, key: &str) {
-        crate::players::as_entity(self)
-            .remove_custom_data(namespace, key)
-            .await;
+        crate::players::as_entity(self).remove_custom_data(namespace, key);
     }
 
     async fn has_custom_data(&self, namespace: &str, key: &str) -> bool {
-        crate::players::as_entity(self)
-            .has_custom_data(namespace, key)
-            .await
+        crate::players::as_entity(self).has_custom_data(namespace, key)
     }
 }
 

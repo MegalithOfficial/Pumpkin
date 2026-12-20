@@ -98,7 +98,7 @@ pub fn register_block_predicate(
 /// # Examples
 ///
 /// ```rust,ignore
-/// let grounded = gametest::register_entity_predicate(entity_state::is_on_ground);
+/// let grounded = gametest::register_entity_predicate(Entity::is_on_ground);
 /// ```
 pub fn register_entity_predicate(
     callback: impl Fn(&Entity) -> bool + Send + Sync + 'static,

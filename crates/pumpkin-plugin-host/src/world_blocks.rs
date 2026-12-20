@@ -16,7 +16,7 @@ pub type BlockFlags = pumpkin_world::world::BlockFlags;
 
 /// Places a registry state. Returns the previous state ID or an error for an unknown state.
 /// Outside the build limits no block changes and the returned state is air.
-#[api(blocking, method = "set_block_state")]
+#[api(blocking, resource_method, name = "set-block-state")]
 pub fn set_state(
     world: &World,
     pos: BlockPos,
@@ -29,7 +29,7 @@ pub fn set_state(
 
 /// Breaks a block on behalf of a player, or without a player when omitted.
 /// Use the skip-drops flag to suppress drops.
-#[api(blocking, method)]
+#[api(blocking, resource_method)]
 #[must_use]
 pub fn break_block(
     world: &World,
@@ -48,7 +48,7 @@ fn snapshot(tool: &ItemStack) -> pumpkin_data::item_stack::ItemStack {
 }
 
 /// Uses a snapshot of the tool for loot and optionally plays the break effect.
-#[api(blocking, method = "break_block_naturally")]
+#[api(blocking, resource_method, name = "break-block-naturally")]
 #[must_use]
 pub fn break_naturally(
     world: &World,
@@ -61,7 +61,7 @@ pub fn break_naturally(
 }
 
 /// Computes loot without breaking the block. The caller owns each returned stack.
-#[api(blocking, method = "block_drops")]
+#[api(blocking, resource_method, name = "block-drops")]
 #[must_use]
 pub fn drops(
     world: &World,
@@ -77,7 +77,7 @@ pub fn drops(
 }
 
 /// Checks whether the block needs a tool and whether this tool qualifies for drops.
-#[api(blocking, method)]
+#[api(blocking, resource_method)]
 #[must_use]
 pub fn is_preferred_tool(world: &World, pos: BlockPos, tool: Option<&ItemStack>) -> bool {
     let (block, state) = world.get_block_and_state(&pos);

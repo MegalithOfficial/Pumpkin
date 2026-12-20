@@ -29,7 +29,7 @@ pub fn players(world: &World) -> Vec<Player> {
 }
 
 /// Counts the players in this world without allocating player handles.
-#[api(method)]
+#[api(resource_method)]
 #[must_use]
 pub fn player_count(world: &World) -> u32 {
     world.players.load().len() as u32
@@ -63,55 +63,55 @@ pub async fn unload(ctx: &HostContext<'_>, name: &str) -> HostResult<Result<(), 
 }
 
 /// Returns the storage folder name.
-#[api(method)]
+#[api(resource_method)]
 #[must_use]
 pub fn name(world: &World) -> String {
     world.get_world_name().to_owned()
 }
 
 /// Identifies this loaded world instance. Reloading the world assigns a new UUID.
-#[api(method)]
+#[api(resource_method)]
 #[must_use]
 pub fn unique_id(world: &World) -> Uuid {
     world.uuid.into()
 }
 
 /// Returns the world generation seed with its original signed bit pattern.
-#[api(method)]
+#[api(resource_method)]
 #[must_use]
 pub fn seed(world: &World) -> i64 {
     world.level.seed.0 as i64
 }
 
 /// Returns the dimension key, for example `minecraft:overworld`.
-#[api(method)]
+#[api(resource_method)]
 #[must_use]
 pub fn dimension_key(world: &World) -> String {
     world.dimension.minecraft_name.to_string()
 }
 
 /// Returns the daylight clock in ticks, without reducing it to a single day.
-#[api(method)]
+#[api(resource_method)]
 #[must_use]
 pub fn time_of_day(world: &World) -> i64 {
     world.get_time_of_day()
 }
 
 /// Changes the daylight clock and synchronizes it with players.
-#[api(method)]
+#[api(resource_method)]
 pub fn set_time_of_day(world: &World, time: i64) {
     world.set_time_of_day(time);
 }
 
 /// Returns the world's age in ticks, independently of the daylight clock.
-#[api(method)]
+#[api(resource_method)]
 #[must_use]
 pub fn age(world: &World) -> i64 {
     world.get_world_age()
 }
 
 /// Changes the world age in ticks. Negative values are clamped to zero.
-#[api(method)]
+#[api(resource_method)]
 pub fn set_age(world: &World, age: i64) {
     let snapshot = {
         let mut clock = world
@@ -125,7 +125,7 @@ pub fn set_age(world: &World, age: i64) {
 }
 
 /// Saves this world's loaded data without unloading the world.
-#[api(method)]
+#[api(resource_method)]
 pub async fn save(world: &World) {
     world.save().await;
 }
@@ -136,7 +136,7 @@ pub type NbtInput = crate::world::NbtInput;
 pub type NbtOutput = crate::world::NbtOutput;
 
 /// Stores a namespaced NBT value. An invalid tree leaves the previous value intact.
-#[api(method = "set_custom_data_sync")]
+#[api(resource_method)]
 pub fn set_custom_data(
     world: &World,
     namespace: &str,
@@ -148,20 +148,20 @@ pub fn set_custom_data(
 }
 
 /// Returns a copy of the stored NBT value, or none if the key is absent.
-#[api(method)]
+#[api(resource_method)]
 #[must_use]
 pub fn custom_data(world: &World, namespace: &str, key: &str) -> Option<NbtOutput> {
     world.get_custom_data(namespace, key)
 }
 
 /// Removes the key if present, leaving other namespaces untouched.
-#[api(method = "remove_custom_data_sync")]
+#[api(resource_method)]
 pub fn remove_custom_data(world: &World, namespace: &str, key: &str) {
     world.remove_custom_data(namespace, key);
 }
 
 /// Returns whether the namespace contains the key.
-#[api(method = "has_custom_data_sync")]
+#[api(resource_method)]
 #[must_use]
 pub fn has_custom_data(world: &World, namespace: &str, key: &str) -> bool {
     world.has_custom_data(namespace, key)
@@ -186,7 +186,7 @@ pub struct WorldSpawn {
 }
 
 /// Returns the shared spawn position, yaw and pitch.
-#[api(method)]
+#[api(resource_method)]
 #[must_use]
 pub fn spawn_location(world: &World) -> SpawnLocation {
     let (pos, yaw, pitch) = world.get_spawn_location();
@@ -194,7 +194,7 @@ pub fn spawn_location(world: &World) -> SpawnLocation {
 }
 
 /// Updates the shared spawn in this dimension without moving players.
-#[api(method)]
+#[api(resource_method)]
 pub fn set_spawn_location(world: &World, location: SpawnLocation) {
     let WorldSpawn { pos, yaw, pitch } = location;
     world.level_info.rcu(|current| {
@@ -210,27 +210,27 @@ pub fn set_spawn_location(world: &World, location: SpawnLocation) {
 }
 
 /// Returns the configured difficulty of this world.
-#[api(method)]
+#[api(resource_method)]
 #[must_use]
 pub fn difficulty(world: &World) -> Difficulty {
     world.level_info.load().difficulty
 }
 
 /// Changes the difficulty for this world.
-#[api(method)]
+#[api(resource_method)]
 pub fn set_difficulty(world: &World, difficulty: Difficulty) {
     world.set_difficulty(difficulty);
 }
 
 /// Reads the current boolean or integer value of a game rule.
-#[api(method = "game_rule")]
+#[api(resource_method, name = "game-rule")]
 #[must_use]
 pub fn rule(world: &World, rule: Rule) -> RuleValue {
     world.get_game_rule(rule)
 }
 
 /// Returns false if the rule is disabled, the type is wrong or the value is out of range.
-#[api(method = "set_game_rule")]
+#[api(resource_method, name = "set-game-rule")]
 #[must_use]
 pub fn set_rule(world: &World, rule: Rule, value: RuleValue) -> bool {
     world.set_game_rule(rule, value)

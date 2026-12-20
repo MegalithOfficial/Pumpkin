@@ -10,14 +10,14 @@ pub type BlockPos = crate::world::BlockPos;
 pub type BlockEntityType = Arc<dyn pumpkin_core::block::entities::BlockEntity>;
 
 /// Opens a supported block entity, loading it from pending NBT when necessary.
-#[api(method = "find_block_entity")]
+#[api(resource_method, name = "find-block-entity")]
 #[must_use]
 pub fn find(world: &World, pos: BlockPos) -> Option<BlockEntityType> {
     world.get_block_entity(&pos)
 }
 
 /// Reads unnamed Java NBT, including persistent custom data, from a live or pending block entity.
-#[api(method = "read_block_entity_nbt")]
+#[api(resource_method, name = "read-block-entity-nbt")]
 #[must_use]
 pub fn read_nbt(world: &World, pos: BlockPos) -> Option<Vec<u8>> {
     let mut nbt = if let Some(entity) = world.get_block_entity(&pos) {
@@ -53,7 +53,7 @@ pub fn read_nbt(world: &World, pos: BlockPos) -> Option<Vec<u8>> {
 
 /// Restores unnamed Java NBT at the destination, overriding the stored coordinates.
 /// Replacing a live inventory closes its open screens. Malformed NBT traps the call.
-#[api(method = "write_block_entity_nbt")]
+#[api(resource_method, name = "write-block-entity-nbt")]
 pub fn write_nbt(
     world: &World,
     pos: BlockPos,
@@ -130,7 +130,7 @@ pub fn write_nbt(
 }
 
 /// Removes the block entity and closes screens backed by its inventory.
-#[api(method = "remove_block_entity")]
+#[api(resource_method, name = "remove-block-entity")]
 pub fn remove(world: &World, pos: BlockPos) {
     world.remove_block_entity(&pos);
     world.close_container_screens_at(&pos);

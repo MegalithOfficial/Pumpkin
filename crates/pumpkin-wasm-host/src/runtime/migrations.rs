@@ -5,21 +5,21 @@ use crate::{
     pumpkin::plugin::{
         bans::{BanOptions, HostWithStore},
         block_entity::BlockEntityType,
-        blocks, chunks,
+        blocks,
         common::{BlockPos, Position},
         gui::Gui,
         item_stack::ItemStack,
         player::{BedrockPlayer, Player},
         server::Dimension,
         sounds::{Sound, SoundCategory},
-        terrain,
         text::TextComponent,
         uuid::Uuid,
         world::{
-            Block, BlockFlags, BlockState, BlockStateInfo, Chunk, Entity, HostChunk,
-            HostWorldBorder, World, WorldBorder,
+            Block, BlockFlags, BlockState, BlockStateInfo, Chunk, Entity, HostChunk, HostEntity,
+            HostLivingEntity, HostMob, HostWorld, HostWorldBorder, HostWorldWithStore, World,
+            WorldBorder,
         },
-        world_blocks, world_effects, worlds,
+        worlds,
     },
     run_blocking,
     state::PluginHostState,
@@ -47,18 +47,16 @@ pub(super) fn living_effect(
     entity: Resource<LivingEntity>,
     effect: StatusEffectType,
 ) -> wasmtime::Result<Option<StatusEffectInstance>> {
-    Ok(crate::pumpkin::plugin::living::Host::effect(state, entity, effect)?.map(legacy_duration))
+    Ok(HostLivingEntity::effect(state, entity, effect)?.map(legacy_duration))
 }
 pub(super) fn living_effects(
     state: &mut PluginHostState,
     entity: Resource<LivingEntity>,
 ) -> wasmtime::Result<Vec<StatusEffectInstance>> {
-    Ok(
-        crate::pumpkin::plugin::living::Host::active_effects(state, entity)?
-            .into_iter()
-            .map(legacy_duration)
-            .collect(),
-    )
+    Ok(HostLivingEntity::active_effects(state, entity)?
+        .into_iter()
+        .map(legacy_duration)
+        .collect())
 }
 
 // Removing the instance used the global default for the effective value in 0.2.
@@ -214,7 +212,7 @@ pub(super) fn mob_navigate_entity(
 }
 
 pub(super) fn mob_idle(state: &mut PluginHostState, mob: Resource<Mob>) -> wasmtime::Result<bool> {
-    crate::pumpkin::plugin::mob_control::Host::is_navigating(state, mob).map(|moving| !moving)
+    HostMob::is_navigating(state, mob).map(|moving| !moving)
 }
 
 // The old getter exposed the signed server ID as an unsigned bit pattern.
@@ -222,14 +220,14 @@ pub(super) fn entity_id(
     state: &mut PluginHostState,
     entity: Resource<Entity>,
 ) -> wasmtime::Result<u32> {
-    crate::pumpkin::plugin::entity_state::Host::id(state, entity).map(i32::cast_unsigned)
+    HostEntity::id(state, entity).map(i32::cast_unsigned)
 }
 
 pub(super) fn entity_is_dead(
     state: &mut PluginHostState,
     entity: Resource<Entity>,
 ) -> wasmtime::Result<bool> {
-    crate::pumpkin::plugin::entity_state::Host::is_alive(state, entity).map(|alive| !alive)
+    HostEntity::is_alive(state, entity).map(|alive| !alive)
 }
 
 // The old API exposed global thresholds as instance methods.
@@ -261,15 +259,14 @@ pub(super) fn entity_air(
     state: &mut PluginHostState,
     entity: Resource<Entity>,
 ) -> wasmtime::Result<i32> {
-    crate::pumpkin::plugin::entity_queries::Host::remaining_air(state, entity)
-        .map(Option::unwrap_or_default)
+    HostEntity::remaining_air(state, entity).map(Option::unwrap_or_default)
 }
 
 pub(super) fn entity_pickup_delay(
     state: &mut PluginHostState,
     entity: Resource<Entity>,
 ) -> wasmtime::Result<Option<u32>> {
-    Ok(crate::pumpkin::plugin::entity_queries::Host::pickup_delay(state, entity)?.map(u32::from))
+    Ok(HostEntity::pickup_delay(state, entity)?.map(u32::from))
 }
 
 pub(super) async fn entity_teleport(
@@ -335,13 +332,12 @@ pub(super) fn entity_raycast(
     fluids: bool,
 ) -> wasmtime::Result<Option<super::v0_2_world::RaycastResult>> {
     use super::v0_2_world::RaycastResult;
-    use crate::pumpkin::plugin::entity_queries::Host;
-    Ok(state
-        .trace_block(entity, distance, fluids)?
-        .map(|hit| RaycastResult {
+    Ok(
+        HostEntity::trace_block(state, entity, distance, fluids)?.map(|hit| RaycastResult {
             pos: hit.pos,
             face: hit.face,
-        }))
+        }),
+    )
 }
 
 pub(super) fn entity_target(
@@ -349,8 +345,7 @@ pub(super) fn entity_target(
     entity: Resource<Entity>,
     distance: f64,
 ) -> wasmtime::Result<Option<Resource<Entity>>> {
-    use crate::pumpkin::plugin::entity_queries::Host;
-    Ok(state.trace_entity(entity, distance)?.map(|hit| hit.entity))
+    Ok(HostEntity::trace_entity(state, entity, distance)?.map(|hit| hit.entity))
 }
 
 #[expect(
@@ -723,7 +718,7 @@ pub(super) fn play_seeded_world_sound(
     pitch: f32,
     seed: i64,
 ) -> wasmtime::Result<()> {
-    world_effects::Host::play_sound(
+    HostWorld::play_sound(
         state,
         world,
         sound,
@@ -744,7 +739,7 @@ pub(super) async fn world_explosion(
     _create_fire: bool,
     interaction: crate::pumpkin::plugin::world::ExplosionInteraction,
 ) -> wasmtime::Result<()> {
-    <HasSelf<PluginHostState> as world_effects::HostWithStore<PluginHostState>>::explode(
+    <HasSelf<PluginHostState> as HostWorldWithStore<PluginHostState>>::explode(
         accessor,
         world,
         pos,
@@ -813,7 +808,7 @@ pub(super) async fn set_world_state(
     state: u16,
     flags: BlockFlags,
 ) -> wasmtime::Result<()> {
-    <HasSelf<PluginHostState> as world_blocks::HostWithStore<PluginHostState>>::set_state(
+    <HasSelf<PluginHostState> as HostWorldWithStore<PluginHostState>>::set_block_state(
         accessor, world, pos, state, flags,
     )
     .await?
@@ -875,7 +870,7 @@ pub(super) async fn break_world_block(
     if !drop_items {
         flags |= BlockFlags::SKIP_DROPS;
     }
-    <HasSelf<PluginHostState> as world_blocks::HostWithStore<PluginHostState>>::break_block(
+    <HasSelf<PluginHostState> as HostWorldWithStore<PluginHostState>>::break_block(
         accessor, world, pos, None, flags,
     )
     .await
@@ -900,8 +895,7 @@ pub(super) fn set_world_data(
     key: String,
     value: crate::common::WitNbtTree,
 ) -> wasmtime::Result<()> {
-    worlds::Host::set_custom_data(state, world, namespace, key, value)?
-        .map_err(wasmtime::Error::msg)
+    HostWorld::set_custom_data(state, world, namespace, key, value)?.map_err(wasmtime::Error::msg)
 }
 
 // The released world API treated missing cells as air.
@@ -910,7 +904,7 @@ pub(super) fn world_state_id(
     world: Resource<World>,
     pos: BlockPos,
 ) -> wasmtime::Result<u16> {
-    Ok(terrain::Host::block_state_id(state, world, pos)?
+    Ok(HostWorld::block_state_id(state, world, pos)?
         .unwrap_or(pumpkin_data::Block::AIR.default_state.id.as_u16()))
 }
 
@@ -953,7 +947,7 @@ pub(super) fn world_biome(
     world: Resource<World>,
     pos: BlockPos,
 ) -> wasmtime::Result<crate::pumpkin::plugin::biomes::Biome> {
-    let biome = terrain::Host::blended_biome_id(state, world, pos)?
+    let biome = HostWorld::blended_biome_id(state, world, pos)?
         .and_then(pumpkin_data::biome::Biome::from_id)
         .unwrap_or(&pumpkin_data::biome::Biome::PLAINS);
     crate::world::to_wit_biome(biome)
@@ -965,7 +959,7 @@ pub(super) fn motion_blocking_height(
     x: i32,
     z: i32,
 ) -> wasmtime::Result<i32> {
-    terrain::Host::height_at(
+    HostWorld::height_at(
         state,
         world,
         crate::pumpkin::plugin::world::HeightmapType::MotionBlocking,
@@ -979,7 +973,7 @@ pub(super) fn block_light(
     world: Resource<World>,
     pos: BlockPos,
 ) -> wasmtime::Result<u8> {
-    Ok(terrain::Host::block_light(state, world, pos)?.unwrap_or(0))
+    Ok(HostWorld::block_light(state, world, pos)?.unwrap_or(0))
 }
 
 // Preserve the released unsigned representation of the signed daylight clock.
@@ -987,7 +981,7 @@ pub(super) fn day_time(
     state: &mut PluginHostState,
     world: Resource<World>,
 ) -> wasmtime::Result<u64> {
-    worlds::Host::time_of_day(state, world).map(i64::cast_unsigned)
+    HostWorld::time_of_day(state, world).map(i64::cast_unsigned)
 }
 
 pub(super) fn set_day_time(
@@ -995,14 +989,14 @@ pub(super) fn set_day_time(
     world: Resource<World>,
     time: u64,
 ) -> wasmtime::Result<()> {
-    worlds::Host::set_time_of_day(state, world, time.cast_signed())
+    HostWorld::set_time_of_day(state, world, time.cast_signed())
 }
 
 pub(super) async fn save_world(
     accessor: &Accessor<PluginHostState, HasSelf<PluginHostState>>,
     world: Resource<World>,
 ) -> wasmtime::Result<Result<(), String>> {
-    <HasSelf<PluginHostState> as worlds::HostWithStore<PluginHostState>>::save(accessor, world)
+    <HasSelf<PluginHostState> as HostWorldWithStore<PluginHostState>>::save(accessor, world)
         .await?;
     Ok(Ok(()))
 }
@@ -1013,7 +1007,7 @@ pub(super) async fn get_chunk_at_async(
     x: i32,
     z: i32,
 ) -> wasmtime::Result<Resource<Chunk>> {
-    <HasSelf<PluginHostState> as chunks::HostWithStore<PluginHostState>>::load(
+    <HasSelf<PluginHostState> as HostWorldWithStore<PluginHostState>>::load_chunk(
         accessor, world, x, z, true,
     )
     .await?
@@ -1941,13 +1935,11 @@ pub(super) fn mob_data(
     state: &PluginHostState,
     mob: Resource<Mob>,
 ) -> wasmtime::Result<old_mob::MobData> {
+    use crate::pumpkin::plugin::world as current_mob;
     use mob_control::MobData;
     let entity = state.get(&mob)?;
     Ok(match mob_control::data(entity) {
-        MobData::Sheep(value) => old_mob::MobData::Sheep(old_mob::SheepData {
-            color: value.color.into(),
-            is_sheared: value.is_sheared,
-        }),
+        MobData::Sheep(value) => old_mob::MobData::Sheep(value.into()),
         MobData::Wolf(value) => old_mob::MobData::Wolf(old_mob::WolfData {
             is_tamed: value.is_tamed,
             owner: value.owner.map(Into::into),
@@ -1956,57 +1948,30 @@ pub(super) fn mob_data(
             is_angry: false,
             is_begging: false,
         }),
-        MobData::Cat(value) => old_mob::MobData::Cat(old_mob::CatData {
-            is_tamed: value.is_tamed,
-            owner: value.owner.map(Into::into),
-            is_sitting: value.is_sitting,
-            collar_color: value.collar_color.into(),
-        }),
-        MobData::Villager(value) => old_mob::MobData::Villager(old_mob::VillagerData {
-            profession: value.profession.into(),
-            level: value.level,
-            experience: value.experience,
-        }),
-        MobData::Creeper(value) => old_mob::MobData::Creeper(old_mob::CreeperData {
-            is_powered: value.is_powered,
-            fuse: value.fuse,
-            is_ignited: value.is_ignited,
-            explosion_radius: value.explosion_radius,
-        }),
-        MobData::Slime(value) => old_mob::MobData::Slime(old_mob::SlimeData { size: value.size }),
+        MobData::Cat(value) => old_mob::MobData::Cat(value.into()),
+        MobData::Villager(value) => old_mob::MobData::Villager(value.into()),
+        MobData::Creeper(value) => old_mob::MobData::Creeper(value.into()),
+        MobData::Slime(value) => old_mob::MobData::Slime(value.into()),
         MobData::Enderman(value) => old_mob::MobData::Enderman(old_mob::EndermanData {
             carried_block_state: value.carried_block_state,
             is_screaming: value.is_screaming,
             is_staring: value.is_screaming,
         }),
-        MobData::IronGolem(value) => old_mob::MobData::IronGolem(old_mob::IronGolemData {
-            is_player_created: value.is_player_created,
-        }),
-        MobData::Fox(value) => old_mob::MobData::Fox(old_mob::FoxData {
-            is_sitting: value.is_sitting,
-            is_sleeping: value.is_sleeping,
-            is_crouching: value.is_crouching,
-        }),
-        MobData::Ageable(value) => old_mob::MobData::Ageable(old_mob::AgeableData {
+        MobData::IronGolem(value) => old_mob::MobData::IronGolem(value.into()),
+        MobData::Fox(value) => old_mob::MobData::Fox(value.into()),
+        MobData::Ageable(value) => old_mob::MobData::Ageable(current_mob::AgeableData {
             is_baby: value.age < 0,
             age: value.age,
             in_love_ticks: 0,
         }),
-        MobData::Zombie(value) => old_mob::MobData::Zombie(old_mob::ZombieData {
-            is_baby: value.is_baby,
-            can_break_doors: value.can_break_doors,
-        }),
-        MobData::Shulker(value) => old_mob::MobData::Shulker(old_mob::ShulkerData {
-            attached_face: value.attached_face.into(),
-            peek_amount: value.peek_amount,
-            color: value.color.map(Into::into),
-        }),
+        MobData::Zombie(value) => old_mob::MobData::Zombie(value.into()),
+        MobData::Shulker(value) => old_mob::MobData::Shulker(value.into()),
         MobData::Generic => {
             entity
                 .get_living_entity()
                 .map_or(old_mob::MobData::Generic, |living| {
                     let age = living.entity.age.load(std::sync::atomic::Ordering::Relaxed);
-                    old_mob::MobData::Ageable(old_mob::AgeableData {
+                    old_mob::MobData::Ageable(current_mob::AgeableData {
                         age,
                         is_baby: age < 0,
                         in_love_ticks: 0,

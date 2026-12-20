@@ -763,7 +763,8 @@ fn adjacent(
                 || !current.is_some_and(|c| {
                     c.status
                         && sig.params.len() == c.params.len()
-                        && sig.forwards_receiver_prefix(c)
+                        && (sig.forwards_receiver_prefix(c)
+                            || (sig.same_kind(c) && sig.params == c.params))
                 })
             {
                 issues.insert(format!("{path}: discard_status requires a void method forwarding its exact borrow and arguments to a bool or result<_, string> function without other rules"));

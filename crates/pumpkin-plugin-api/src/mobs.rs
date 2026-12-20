@@ -5,10 +5,9 @@
 
 use std::ops::Deref;
 
-pub use crate::host::mob_control::MobData;
 sdk_exports!(types uuid);
 pub use crate::wit::pumpkin::plugin::world::{
-    BlockDirection, DyeColor, Entity, LivingEntity, Mob, VillagerProfession,
+    BlockDirection, DyeColor, Entity, LivingEntity, Mob, MobData, VillagerProfession,
 };
 
 /// Trait implemented by all specialized mob wrappers to allow generic downcasting via `.cast::<T>()`.
@@ -18,14 +17,14 @@ pub trait MobCast<'a>: Sized {
 
     /// Attempts to wrap an [`Entity`] reference if it is an AI mob matching this type.
     fn from_entity(entity: &'a Entity) -> Option<Self> {
-        let mob = crate::host::entity_queries::as_mob(entity)?;
+        let mob = entity.as_mob()?;
         // Note: as_mob() returns a new Resource handle, so we extract via MobData check.
         Self::from_mob_owned(mob)
     }
 
     /// Attempts to wrap a [`LivingEntity`] reference if it is an AI mob matching this type.
     fn from_living(living: &'a LivingEntity) -> Option<Self> {
-        let mob = crate::host::living::as_mob(living)?;
+        let mob = living.as_mob()?;
         Self::from_mob_owned(mob)
     }
 
@@ -54,7 +53,7 @@ macro_rules! define_mob_wrapper {
         $(#[$meta:meta])*
         $name:ident, $data_ty:ident
     ) => {
-        pub use crate::host::mob_control::$data_ty;
+        pub use crate::wit::pumpkin::plugin::world::$data_ty;
 
         $(#[$meta])*
         pub struct $name<'a> {
@@ -65,7 +64,7 @@ macro_rules! define_mob_wrapper {
             /// Wraps a borrowed [`Mob`] reference if this mob is of the matching type.
             #[must_use]
             pub fn from_mob(mob: &'a Mob) -> Option<Self> {
-                if matches!(crate::mob_control::data(mob), MobData::$name(_)) {
+                if matches!(mob.mob_data(), MobData::$name(_)) {
                     Some(Self { mob: MobHandle::Borrowed(mob) })
                 } else {
                     None
@@ -85,7 +84,7 @@ macro_rules! define_mob_wrapper {
             }
 
             fn from_mob_owned(mob: Mob) -> Option<Self> {
-                if matches!(crate::mob_control::data(&mob), MobData::$name(_)) {
+                if matches!(mob.mob_data(), MobData::$name(_)) {
                     Some(Self { mob: MobHandle::Owned(mob) })
                 } else {
                     None
@@ -95,7 +94,7 @@ macro_rules! define_mob_wrapper {
             /// Retrieves the underlying data record for this mob.
             #[must_use]
             pub fn get_data(&self) -> Option<$data_ty> {
-                match crate::mob_control::data(&self.mob) {
+                match self.mob.mob_data() {
                     MobData::$name(data) => Some(data),
                     _ => None,
                 }
@@ -103,7 +102,7 @@ macro_rules! define_mob_wrapper {
 
             /// Updates the underlying data record for this mob.
             pub fn set_data(&self, data: $data_ty) -> bool {
-                crate::mob_control::set_data(&self.mob, MobData::$name(data))
+                self.mob.set_mob_data(MobData::$name(data))
             }
         }
 

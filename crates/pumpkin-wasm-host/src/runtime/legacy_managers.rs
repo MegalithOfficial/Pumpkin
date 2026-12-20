@@ -453,7 +453,10 @@ mod tests {
         }
         let borrow = || Resource::new_borrow(world.rep());
         assert!(worlds::Host::players(&mut state, borrow())?.is_empty());
-        assert_eq!(worlds::Host::player_count(&mut state, borrow())?, 0);
+        assert_eq!(
+            crate::pumpkin::plugin::world::HostWorld::player_count(&mut state, borrow())?,
+            0
+        );
         let players_world = state.add::<World>(state.get(&world)?.clone())?;
         let mut store = Store::new(&engine, state);
         let guest = linker.instantiate_async(&mut store, &component).await?;

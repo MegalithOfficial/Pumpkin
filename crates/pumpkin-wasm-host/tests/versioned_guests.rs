@@ -1056,10 +1056,7 @@ async fn ray_hits_release_earlier_entities_when_the_table_fills() -> wasmtime::R
     use pumpkin_data::{dimension::Dimension, item::Item, item_stack::ItemStack};
     use pumpkin_plugin_host::world_spawns;
     use pumpkin_util::math::vector3::Vector3;
-    use pumpkin_wasm_host::pumpkin::plugin::{
-        world::{HostWorld, World},
-        world_queries::Host,
-    };
+    use pumpkin_wasm_host::pumpkin::plugin::world::{HostWorld, World};
 
     let (_dir, server) = test_server().await?;
     let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
@@ -1074,7 +1071,7 @@ async fn ray_hits_release_earlier_entities_when_the_table_fills() -> wasmtime::R
     state.resource_table.set_max_capacity(2);
     let handle = state.add::<World>(world)?;
     let trace = |state: &mut PluginHostState| {
-        Host::trace_entities(
+        HostWorld::trace_entities(
             state,
             Resource::new_borrow(handle.rep()),
             (0.5, 210., 0.5),
@@ -1225,13 +1222,13 @@ async fn player_progress_survives_across_generated_views() -> wasmtime::Result<(
     assert!(state.revoke(borrow(), id.into())?);
     assert!(!state.is_complete(borrow(), id.into())?);
     let living = state.as_living(borrow())?;
-    pumpkin_wasm_host::pumpkin::plugin::living::Host::set_absorption(
+    pumpkin_wasm_host::pumpkin::plugin::world::HostLivingEntity::set_absorption(
         &mut state,
         Resource::new_borrow(living.rep()),
         -2.0,
     )?;
     state.drop(handle)?;
-    let points = pumpkin_wasm_host::pumpkin::plugin::living::Host::absorption(
+    let points = pumpkin_wasm_host::pumpkin::plugin::world::HostLivingEntity::absorption(
         &mut state,
         Resource::new_borrow(living.rep()),
     )?;
@@ -1512,9 +1509,8 @@ async fn rejected_mob_data_preserves_enderman_state() -> wasmtime::Result<()> {
     use pumpkin_core::entity::{Entity, mob::enderman::EndermanEntity};
     use pumpkin_data::{Block, BlockStateId, dimension::Dimension, entity::EntityType};
     use pumpkin_util::math::vector3::Vector3;
-    use pumpkin_wasm_host::pumpkin::plugin::{
-        mob_control::{EndermanData, Host, MobData, SlimeData},
-        world::{HostMob, Mob},
+    use pumpkin_wasm_host::pumpkin::plugin::world::{
+        EndermanData, HostMob, Mob, MobData, SlimeData,
     };
 
     let (_dir, server) = test_server().await?;
@@ -1534,18 +1530,22 @@ async fn rejected_mob_data_preserves_enderman_state() -> wasmtime::Result<()> {
         })
     };
     let stone = Block::STONE.default_state.id.as_u16();
-    assert!(Host::set_data(&mut state, borrow(), carrying(stone, true))?);
-    assert!(!Host::set_data(
+    assert!(HostMob::set_mob_data(
+        &mut state,
+        borrow(),
+        carrying(stone, true)
+    )?);
+    assert!(!HostMob::set_mob_data(
         &mut state,
         borrow(),
         carrying(BlockStateId::COUNT, false)
     )?);
-    assert!(!Host::set_data(
+    assert!(!HostMob::set_mob_data(
         &mut state,
         borrow(),
         MobData::Slime(SlimeData { size: 2 })
     )?);
-    let MobData::Enderman(data) = Host::data(&mut state, borrow())? else {
+    let MobData::Enderman(data) = HostMob::mob_data(&mut state, borrow())? else {
         wasmtime::bail!("expected enderman data after rejected updates");
     };
     assert_eq!(data.carried_block_state, Some(stone));

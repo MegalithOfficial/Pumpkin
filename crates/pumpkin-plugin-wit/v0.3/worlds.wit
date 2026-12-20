@@ -1,12 +1,6 @@
 // Generated from pumpkin-plugin-host by pumpkin-api-compiler.
 interface worlds {
-    use common.{nbt-tree};
-    use game-rules.{game-rule};
-    use game-rules.{game-rule-value};
     use server.{dimension};
-    use uuid.{uuid};
-    use %world.{world-difficulty};
-    use %world.{world-spawn-location};
     use player.{player};
     use %world.{%world};
 
@@ -19,9 +13,6 @@ interface worlds {
     /// Returns a snapshot of the players in this world. The caller keeps the world handle.
     players: func(%world: borrow<%world>) -> list<player>;
 
-    /// Counts the players in this world without allocating player handles.
-    player-count: func(%world: borrow<%world>) -> u32;
-
     /// Opens a world by storage name and dimension, creating it if necessary.
     ///
     /// The seed only applies to new worlds. Reopening a loaded world returns
@@ -32,61 +23,4 @@ interface worlds {
     /// Saves and unloads a world by name or dimension key. The primary world
     /// and worlds with online players cannot be unloaded.
     unload: async func(name: string) -> result<_, string>;
-
-    /// Returns the storage folder name.
-    name: func(%world: borrow<%world>) -> string;
-
-    /// Identifies this loaded world instance. Reloading the world assigns a new UUID.
-    unique-id: func(%world: borrow<%world>) -> uuid;
-
-    /// Returns the world generation seed with its original signed bit pattern.
-    seed: func(%world: borrow<%world>) -> s64;
-
-    /// Returns the dimension key, for example `minecraft:overworld`.
-    dimension-key: func(%world: borrow<%world>) -> string;
-
-    /// Returns the daylight clock in ticks, without reducing it to a single day.
-    time-of-day: func(%world: borrow<%world>) -> s64;
-
-    /// Changes the daylight clock and synchronizes it with players.
-    set-time-of-day: func(%world: borrow<%world>, time: s64);
-
-    /// Returns the world's age in ticks, independently of the daylight clock.
-    age: func(%world: borrow<%world>) -> s64;
-
-    /// Changes the world age in ticks. Negative values are clamped to zero.
-    set-age: func(%world: borrow<%world>, age: s64);
-
-    /// Saves this world's loaded data without unloading the world.
-    save: async func(%world: borrow<%world>);
-
-    /// Stores a namespaced NBT value. An invalid tree leaves the previous value intact.
-    set-custom-data: func(%world: borrow<%world>, namespace: string, key: string, value: nbt-tree) -> result<_, string>;
-
-    /// Returns a copy of the stored NBT value, or none if the key is absent.
-    custom-data: func(%world: borrow<%world>, namespace: string, key: string) -> option<nbt-tree>;
-
-    /// Removes the key if present, leaving other namespaces untouched.
-    remove-custom-data: func(%world: borrow<%world>, namespace: string, key: string);
-
-    /// Returns whether the namespace contains the key.
-    has-custom-data: func(%world: borrow<%world>, namespace: string, key: string) -> bool;
-
-    /// Returns the shared spawn position, yaw and pitch.
-    spawn-location: func(%world: borrow<%world>) -> world-spawn-location;
-
-    /// Updates the shared spawn in this dimension without moving players.
-    set-spawn-location: func(%world: borrow<%world>, location: world-spawn-location);
-
-    /// Returns the configured difficulty of this world.
-    difficulty: func(%world: borrow<%world>) -> world-difficulty;
-
-    /// Changes the difficulty for this world.
-    set-difficulty: func(%world: borrow<%world>, difficulty: world-difficulty);
-
-    /// Reads the current boolean or integer value of a game rule.
-    rule: func(%world: borrow<%world>, rule: game-rule) -> game-rule-value;
-
-    /// Returns false if the rule is disabled, the type is wrong or the value is out of range.
-    set-rule: func(%world: borrow<%world>, rule: game-rule, value: game-rule-value) -> bool;
 }

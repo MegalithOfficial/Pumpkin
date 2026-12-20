@@ -122,7 +122,10 @@ fn valid_projection(old: &Schema, new: &Schema, from: &str, to: &str, path: &str
         return false;
     };
     !op.callback
-        && matches!(op.kind, FunctionKind::Freestanding)
+        && matches!(
+            op.kind,
+            FunctionKind::Freestanding | FunctionKind::Method(_)
+        )
         && matches!(op.params.as_slice(), [(_,ty)] if ty==from)
         && matches!(old.resources.get(from), Some((_, false)))
         && matches!((op.result.as_ref().and_then(|r|new.resources.get(r)),new.resources.get(to)),

@@ -73,13 +73,13 @@ impl<G: ChunkGenerator> ErasedChunkGenerator for G {
     }
 }
 
-/// Registers a generator and returns the id to pass to `world_generation::set_callback`
+/// Registers a generator and returns the id to pass to [`World::set_generator_callback`](crate::World::set_generator_callback)
 ///
 /// # Examples
 ///
 /// ```rust,ignore
 /// let id = worldgen::register_chunk_generator(Flat);
-/// world_generation::set_callback(&world, id);
+/// world.set_generator_callback(id);
 /// ```
 pub fn register_chunk_generator<G: ChunkGenerator>(generator: G) -> u32 {
     CHUNK_GENERATORS.register(Arc::new(generator))

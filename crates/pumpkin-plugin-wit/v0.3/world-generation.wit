@@ -2,25 +2,9 @@
 interface world-generation {
     use server.{dimension};
     use %world.{generator-phases};
-    use %world.{overlay-phases};
     use %world.{%world};
-
-    /// Uses a generator registered by this plugin for future chunks.
-    set-callback: func(%world: borrow<%world>, generator-id: u32);
 
     /// Opens a saved world or creates a new one with a worker installed before generation.
     /// An explicit seed overrides the saved seed. Already loaded worlds are rejected.
     open: async func(name: string, dimension: dimension, seed: option<s64>, wasm-bytes: list<u8>, config: list<u8>, phases: generator-phases) -> result<%world, string>;
-
-    /// Replaces the base generator for future chunks while keeping existing overlays.
-    set-worker: async func(%world: borrow<%world>, wasm-bytes: list<u8>, config: list<u8>, phases: generator-phases) -> result<_, string>;
-
-    /// Adds a worker after the base generator. Lower priorities run first, then insertion order.
-    ///
-    /// Overlays belong to the registering plugin and are removed on unload. Flat worlds reject them.
-    /// Only future chunks are affected. Structures follow the base terrain and overlays cannot run vanilla.
-    add-overlay: async func(%world: borrow<%world>, priority: s32, wasm-bytes: list<u8>, config: list<u8>, phases: overlay-phases) -> result<u32, string>;
-
-    /// Removes an overlay owned by the calling plugin. Existing chunks are unchanged.
-    remove-overlay: async func(%world: borrow<%world>, id: u32) -> result<_, string>;
 }

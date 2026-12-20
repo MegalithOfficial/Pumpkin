@@ -9,6 +9,14 @@ interface %world {
     use item-stack.{item-stack};
     use damage-types.{damage-type};
     use status-effect.{status-effect-instance, status-effect-type};
+    // Generated resource imports
+    use block-entity.{block-entity-type};
+    use game-rules.{game-rule, game-rule-value};
+    use particles.{particle};
+    use scoreboard.{scoreboard};
+    use sounds.{sound, sound-category};
+    use uuid.{uuid};
+    // End generated resource imports
 
     /// Equipment slots available on living entities (mobs, armor stands, players).
     enum equipment-slot {
@@ -283,13 +291,322 @@ interface %world {
         id: u16,
     }
 
-    resource entity {}
+    resource entity {
+        // Generated resource methods
+        /// Moves the entity. Omitted angles keep the current rotation.
+        /// Only players can move between worlds. Both handles remain usable.
+        teleport: async func(%world: borrow<%world>, pos: position, yaw: option<f32>, pitch: option<f32>) -> result<_, string>;
+        /// Opens the current vehicle, if mounted.
+        vehicle: func() -> option<entity>;
+        /// Returns a snapshot of the direct passengers. Each handle is independently owned.
+        passengers: func() -> list<entity>;
+        /// Attempts to seat a passenger, respecting the vehicle's admission rules.
+        /// Returns false when the mount is rejected. Both handles remain usable.
+        mount: async func(passenger: borrow<entity>) -> bool;
+        /// Removes one direct passenger and reports whether it was removed.
+        dismount: async func(passenger: borrow<entity>) -> bool;
+        /// Dismounts the passengers present when the call begins.
+        eject-passengers: async func();
+        /// Returns the current animation pose.
+        pose: func() -> entity-pose;
+        /// Updates the pose and its dimensions.
+        set-pose: async func(pose: entity-pose);
+        /// Updates swimming state and synchronizes the flag with tracking clients.
+        set-swimming: async func(swimming: bool);
+        /// Returns the effective name, including the default name when no override exists.
+        name: func() -> text-component;
+        /// Copies the name. The caller keeps the text handle.
+        set-custom-name: func(name: borrow<text-component>);
+        /// Restores the default name.
+        clear-custom-name: func();
+        /// Returns an independent copy of the name override, if set.
+        custom-name: func() -> option<text-component>;
+        /// Returns the current world-space bounds.
+        bounds: func() -> bounding-box;
+        /// Queries a box centered on the entity with half extents in blocks.
+        /// Includes players and excludes the calling entity.
+        nearby: func(x: f64, y: f64, z: f64) -> list<entity>;
+        /// Finds the first block along the entity's line of sight. The distance is measured from the eyes.
+        trace-block: func(max-distance: f64, include-fluids: bool) -> option<ray-trace-block-result>;
+        /// Finds the nearest other entity along the view ray. Blocks do not stop this query.
+        trace-entity: func(max-distance: f64) -> option<ray-trace-entity-result>;
+        /// Opens a living view on the same entity if it has health and attributes.
+        as-living: func() -> option<living-entity>;
+        /// Opens a mob view on the same entity if it is AI controlled.
+        as-mob: func() -> option<mob>;
+        /// Stores a namespaced NBT value. Malformed trees fail before modifying the entity.
+        set-custom-data: func(namespace: string, key: string, value: nbt-tree);
+        /// Returns a snapshot of the stored value, if present.
+        custom-data: func(namespace: string, key: string) -> option<nbt-tree>;
+        /// Removes a namespaced value if present.
+        remove-custom-data: func(namespace: string, key: string);
+        /// Tests for a key without copying the stored value.
+        has-custom-data: func(namespace: string, key: string) -> bool;
+        /// Returns the registered type of this entity.
+        kind: func() -> entity-type;
+        /// Returns the air supply for players. Other entities have no player breath manager.
+        remaining-air: func() -> option<s32>;
+        /// Updates the player's air supply and notifies the client. Returns false for non-players.
+        set-remaining-air: func(air: s32) -> bool;
+        /// Copies a dropped item's nonempty stack into a new handle.
+        item-stack-copy: func() -> option<item-stack>;
+        /// Copies a stack into a dropped item and synchronizes it with tracking clients.
+        /// Returns false for other entity types. The input stack remains usable.
+        set-item-stack: async func(item: borrow<item-stack>) -> bool;
+        /// Returns the pickup delay in ticks for dropped items.
+        pickup-delay: func() -> option<u8>;
+        /// Sets the pickup delay in ticks. Returns false for entities other than dropped items.
+        set-pickup-delay: func(ticks: u8) -> bool;
+        /// Returns the runtime entity ID. Use the UUID for persistent references.
+        id: func() -> s32;
+        /// Returns the persistent identity of this entity.
+        get-uuid: func() -> uuid;
+        /// Returns an owned handle to the current world.
+        get-world: func() -> %world;
+        /// Returns the base position in world coordinates.
+        get-position: func() -> position;
+        /// Returns the current velocity in blocks per tick.
+        velocity: func() -> position;
+        /// Replaces the current velocity in blocks per tick.
+        set-velocity: func(velocity: position);
+        /// Returns the yaw in degrees.
+        yaw: func() -> f32;
+        /// Returns the pitch in degrees.
+        pitch: func() -> f32;
+        /// Returns the head yaw in degrees.
+        head-yaw: func() -> f32;
+        /// Returns the body yaw in degrees, falling back to yaw for non-living entities.
+        /// Player body rotation is not tracked by the server.
+        body-yaw: func() -> f32;
+        /// Sets yaw and pitch in degrees.
+        set-rotation: func(yaw: f32, pitch: f32);
+        /// Returns the width in blocks for the current pose.
+        width: func() -> f32;
+        /// Returns the height in blocks for the current pose.
+        height: func() -> f32;
+        /// Returns the eye height in blocks for the current pose.
+        eye-height: func() -> f32;
+        /// Returns the eye position in world coordinates.
+        eye-position: func() -> position;
+        /// Returns whether the entity is on the ground.
+        is-on-ground: func() -> bool;
+        /// Returns whether the entity is sneaking.
+        is-sneaking: func() -> bool;
+        /// Returns whether the entity is sprinting.
+        is-sprinting: func() -> bool;
+        /// Returns whether the entity is swimming.
+        is-swimming: func() -> bool;
+        /// Returns whether the entity is gliding.
+        is-fall-flying: func() -> bool;
+        /// Returns whether the entity has the invisibility flag.
+        is-invisible: func() -> bool;
+        /// Returns whether the entity has the glowing outline flag.
+        is-glowing: func() -> bool;
+        /// Returns whether the entity has the invulnerability flag.
+        is-invulnerable: func() -> bool;
+        /// Returns whether the entity always displays its custom name.
+        is-custom-name-visible: func() -> bool;
+        /// Returns whether the entity is touching water.
+        is-in-water: func() -> bool;
+        /// Returns whether the entity is touching lava.
+        is-in-lava: func() -> bool;
+        /// Returns whether the entity displays flames, independently of damage.
+        has-visual-fire: func() -> bool;
+        /// Changes the sneaking flag.
+        set-sneaking: func(sneaking: bool);
+        /// Changes the sprinting flag.
+        set-sprinting: func(sprinting: bool);
+        /// Changes the gliding flag.
+        set-fall-flying: func(fall-flying: bool);
+        /// Changes the invisibility flag.
+        set-invisible: func(invisible: bool);
+        /// Changes the glowing outline flag.
+        set-glowing: func(glowing: bool);
+        /// Changes the always-visible name flag.
+        set-custom-name-visible: func(visible: bool);
+        /// Changes the silent flag.
+        set-silent: func(silent: bool);
+        /// Changes the invulnerability flag.
+        set-invulnerable: func(invulnerable: bool);
+        /// Returns whether the entity suppresses sounds.
+        is-silent: func() -> bool;
+        /// Checks for contact with water or exposure to rain.
+        is-in-water-or-rain: func() -> bool;
+        /// Returns whether gravity is enabled.
+        has-gravity: func() -> bool;
+        /// Enables or disables gravity.
+        set-gravity: func(gravity: bool);
+        /// Controls the flame effect without changing the burn timer. The next tick can recompute it.
+        set-visual-fire: func(visual-fire: bool);
+        /// Returns whether the burn timer is positive.
+        is-on-fire: func() -> bool;
+        /// Returns the burn timer in ticks.
+        fire-ticks: func() -> s32;
+        /// Sets the burn timer in ticks.
+        set-fire-ticks: func(ticks: s32);
+        /// Returns the age in ticks.
+        ticks-lived: func() -> s32;
+        /// Sets the age in ticks.
+        set-ticks-lived: func(ticks: s32);
+        /// Returns the portal cooldown in ticks.
+        portal-cooldown: func() -> u32;
+        /// Sets the portal cooldown in ticks.
+        set-portal-cooldown: func(cooldown: u32);
+        /// Returns the accumulated fall distance in blocks.
+        fall-distance: func() -> f32;
+        /// Sets the accumulated fall distance in blocks.
+        set-fall-distance: func(distance: f32);
+        /// Returns the accumulated freezing time in ticks.
+        freeze-ticks: func() -> s32;
+        /// Sets the accumulated freezing time in ticks.
+        set-freeze-ticks: func(ticks: s32);
+        /// Returns whether the entity has reached the freezing threshold.
+        is-frozen: func() -> bool;
+        /// Returns false after removal or death, even while a plugin retains a handle.
+        is-alive: func() -> bool;
+        /// Marks the entity for removal. This does not consume the handle.
+        remove: func();
+        /// Adds a tag. Returns false for duplicates or when the tag limit is reached.
+        add-scoreboard-tag: func(tag: string) -> bool;
+        /// Removes a tag and reports whether it existed.
+        remove-scoreboard-tag: func(tag: string) -> bool;
+        /// Returns a snapshot of the scoreboard tags in unspecified order.
+        scoreboard-tags: func() -> list<string>;
+        /// Tests for an exact scoreboard tag.
+        has-scoreboard-tag: func(tag: string) -> bool;
+    }
 
     /// Represents a living entity with health, combat stats, attributes, and equipment (mobs, players, armor stands).
-    resource living-entity {}
+    resource living-entity {
+        // Generated resource methods
+        /// Opens another handle to the same entity without consuming the living view.
+        as-entity: func() -> entity;
+        /// Opens a mob view if the entity has AI.
+        as-mob: func() -> option<mob>;
+        /// Returns health in points, excluding absorption.
+        health: func() -> f32;
+        /// Clamps health to the current maximum and updates clients. This does not simulate damage.
+        set-health: func(health: f32);
+        /// Returns the effective maximum health including attribute modifiers.
+        max-health: func() -> f32;
+        /// Sets the maximum health attribute and clamps current health if needed.
+        set-max-health: func(max-health: f32);
+        /// Applies healing and updates the player's health display when applicable.
+        heal: async func(amount: f32);
+        /// Applies damage through the normal damage pipeline.
+        damage: async func(amount: f32, damage-type: damage-type);
+        /// Tests the death flag. An entity can be removed without dying.
+        is-dead: func() -> bool;
+        /// Returns the remaining hurt cooldown in ticks.
+        hurt-cooldown: func() -> s32;
+        /// Sets the hurt cooldown in ticks.
+        set-hurt-cooldown: func(ticks: s32);
+        /// Returns the damage amount used for comparisons during the hurt cooldown.
+        last-damage: func() -> f32;
+        /// Changes the cooldown comparison amount without dealing damage.
+        set-last-damage: func(damage: f32);
+        /// Returns the remaining absorption points.
+        absorption: func() -> f32;
+        /// Clamps absorption to zero or higher and updates the extra hearts shown to players.
+        set-absorption: func(amount: f32);
+        /// Reads the attribute after applying modifiers.
+        attribute-value: func(attr: attribute) -> f64;
+        /// Reads the attribute before applying modifiers.
+        attribute-base: func(attr: attribute) -> f64;
+        /// Changes the base value and synchronizes the attribute with clients.
+        set-attribute-base: func(attr: attribute, value: f64);
+        /// Adds a modifier or replaces the modifier with the same ID.
+        put-attribute-modifier: func(attr: attribute, modifier: attribute-modifier);
+        /// Removes a modifier by its ID.
+        remove-attribute-modifier: func(attr: attribute, id: string);
+        /// Returns a snapshot of all modifiers for the requested attribute.
+        attribute-modifiers: func(attr: attribute) -> list<attribute-modifier>;
+        /// Restores one attribute to its default, removing its modifiers.
+        reset-attribute: func(attr: attribute);
+        /// Reads a nonempty equipment slot into an independent stack.
+        equipment: func(slot: equipment-slot) -> option<item-stack>;
+        /// Copies a stack into the requested slot. Omit the stack to clear the slot.
+        set-equipment: async func(slot: equipment-slot, stack: option<borrow<item-stack>>);
+        /// Clears all equipment and notifies tracking clients after releasing the inventory lock.
+        clear-equipment: func();
+        /// Tests whether the entity is climbing.
+        is-climbing: func() -> bool;
+        /// Tests whether the entity is performing a Riptide spin attack.
+        is-riptiding: func() -> bool;
+        /// Tests for the sleeping pose.
+        is-sleeping: func() -> bool;
+        /// Tests whether the entity is actively blocking.
+        is-blocking: func() -> bool;
+        /// Sends the arm swing animation to tracking clients.
+        swing-hand: async func(hand: hand);
+        /// Returns the entity age counter in ticks.
+        age: func() -> s32;
+        /// Sets the age counter without changing the ticks-lived counter.
+        set-age: func(age: s32);
+        /// Applies an effect and reports whether the active effects changed.
+        /// Durations are ticks up to `i32::MAX`. Use `u32::MAX` for an infinite duration.
+        add-effect: async func(effect: status-effect-instance) -> bool;
+        /// Removes the specified effect and its modifiers.
+        remove-effect: func(effect: status-effect-type) -> bool;
+        /// Tests whether an effect is active without copying its details.
+        has-effect: func(effect: status-effect-type) -> bool;
+        /// Returns a snapshot of an active effect if the type is supported.
+        effect: func(effect: status-effect-type) -> option<status-effect-instance>;
+        /// Returns all active effects representable by this API.
+        active-effects: func() -> list<status-effect-instance>;
+        /// Removes active effects and their modifiers, preserving unrelated attributes.
+        clear-effects: async func();
+    }
 
     /// Represents an AI-driven mob entity with goals, targeting, and pathfinding navigation (e.g. zombies, villagers).
-    resource mob {}
+    resource mob {
+        // Generated resource methods
+        /// Returns an independent handle to the base entity.
+        as-entity: func() -> entity;
+        /// Returns an independent handle to this mob's living view.
+        as-living: func() -> living-entity;
+        /// Adds a goal to the mob's selector. Lower priority numbers take precedence for conflicting controls.
+        add-ai-goal: func(priority: u8, goal: builtin-ai-goal);
+        /// Attaches a goal registered by the calling plugin to this mob.
+        /// The mob waits for each callback during its tick. A callback must not wait
+        /// for a future tick to complete.
+        add-custom-ai-goal: func(priority: u8, goal-id: u32);
+        /// Clears the registered goals, stopping any goals currently running.
+        clear-ai-goals: async func();
+        /// Changes the mob's no-AI flag without deleting its goals.
+        set-ai-disabled: func(disabled: bool);
+        /// Returns whether AI is disabled for this mob.
+        is-ai-disabled: func() -> bool;
+        /// Assigns a combat target. Omit the target to clear it. Both handles remain usable.
+        set-target: func(target: option<borrow<entity>>);
+        /// Returns a new handle to the current target if it is still available.
+        target: func() -> option<entity>;
+        /// Starts navigation to a fixed position. This does not guarantee a route exists.
+        navigate-to: func(pos: position, speed: f64);
+        /// Faces the target and navigates to a snapshot of its position. This does not track later movement.
+        navigate-to-entity: func(target: borrow<entity>, speed: f64);
+        /// Cancels the current navigation goal.
+        stop-navigation: func();
+        /// Returns false when navigation is idle, including after cancellation.
+        is-navigating: func() -> bool;
+        /// Changes the movement speed requested by the navigator.
+        set-navigation-speed: func(speed: f64);
+        /// Checks reachability within the supplied distance without starting navigation.
+        can-reach: func(pos: position, max-distance: f32) -> bool;
+        /// Sets this mob's traversal penalty for one path node type.
+        set-pathfinding-malus: func(node-type: path-node-type, malus: f32);
+        /// Reads the traversal penalty for a path node type.
+        pathfinding-malus: func(node-type: path-node-type) -> f32;
+        /// Directs the mob's look control toward a position without moving it.
+        look-at: func(pos: position);
+        /// Directs the mob's look control toward an entity without consuming its handle.
+        look-at-entity: func(target: borrow<entity>);
+        /// Reads specialized state, falling back to age data only for ageable mobs.
+        mob-data: func() -> mob-data;
+        /// Updates matching species data. Invalid block IDs and out-of-range experience
+        /// return false without changing the mob. Read-only fields are ignored.
+        set-mob-data: func(data: mob-data) -> bool;
+    }
 
     /// Detailed result of a block ray-trace operation.
     record ray-trace-block-result {
@@ -353,7 +670,212 @@ interface %world {
     }
 
     /// Represents a Minecraft world (dimension).
-    resource %world {}
+    resource %world {
+        // Generated resource methods
+        /// Returns a view of a loaded chunk without reading from disk or generating terrain.
+        /// All coordinates in this interface are chunk coordinates, not block coordinates.
+        find-chunk: func(x: s32, z: s32) -> option<chunk>;
+        /// Returns a snapshot of loaded chunks. The handles do not prevent unloading.
+        loaded-chunks: func() -> list<chunk>;
+        /// Counts loaded chunks without allocating handles.
+        loaded-chunk-count: func() -> u32;
+        /// Checks memory without loading the chunk or allocating a handle.
+        is-chunk-loaded: func(x: s32, z: s32) -> bool;
+        /// Checks whether the chunk exists in memory or on disk.
+        is-chunk-generated: async func(x: s32, z: s32) -> bool;
+        /// Loads a chunk, generating missing terrain only when requested.
+        /// Returns none when the chunk is unavailable.
+        load-chunk: async func(x: s32, z: s32, generate: bool) -> option<chunk>;
+        /// Deletes an unloaded chunk from storage. Returns false for loaded or missing chunks.
+        delete-chunk: async func(x: s32, z: s32) -> bool;
+        /// Checks whether the world has a force ticket at these coordinates.
+        is-chunk-force-loaded: func(x: s32, z: s32) -> bool;
+        /// Adds or removes a force ticket without first acquiring a chunk handle.
+        set-chunk-force-loaded: func(x: s32, z: s32, forced: bool);
+        /// Returns the (x, z) coordinates of force-loaded chunks.
+        force-loaded-chunks: func() -> list<tuple<s32, s32>>;
+        /// Returns the sea level in world coordinates.
+        sea-level: func() -> s32;
+        /// Returns the lowest buildable Y coordinate.
+        min-y: func() -> s32;
+        /// Returns the first Y coordinate above the buildable range.
+        max-y-exclusive: func() -> s32;
+        /// Returns the vertical build span in blocks.
+        height: func() -> u32;
+        /// Returns the dimension's logical height for portals and chorus fruit.
+        logical-height: func() -> u32;
+        /// Returns the surface Y at block coordinates, scanning the column if the
+        /// surface map is unavailable. An unloaded column returns the minimum Y.
+        surface-y: func(x: s32, z: s32) -> s32;
+        /// Reads a heightmap at block coordinates without loading the chunk.
+        /// Unloaded columns return the minimum Y.
+        height-at: func(heightmap: heightmap-type, x: s32, z: s32) -> s32;
+        /// Returns the raw biome cell ID, including custom biomes, when loaded.
+        biome-id: func(pos: block-pos) -> option<u8>;
+        /// Returns the sky light at an absolute block position.
+        sky-light: func(pos: block-pos) -> u8;
+        /// Returns block light when the cell is available. A dark cell returns zero.
+        block-light: func(pos: block-pos) -> option<u8>;
+        /// Writes sky light in the range 0 to 15. Fails if the cell is unavailable.
+        set-sky-light: func(pos: block-pos, level: u8) -> result<_, string>;
+        /// Writes block light in the range 0 to 15. Fails if the cell is unavailable.
+        set-block-light: func(pos: block-pos, level: u8) -> result<_, string>;
+        /// Reads a state ID without loading the chunk. Missing cells are distinct from air.
+        block-state-id: func(pos: block-pos) -> option<u16>;
+        /// Reads the state and collision shapes at this position, if loaded.
+        /// Use the state's block ID with the block registry for static block properties.
+        block-state-at: func(pos: block-pos) -> option<block-state>;
+        /// Returns the vanilla biome ID after biome blending. Missing chunks and
+        /// custom biomes return none. Use biome-id to read the unblended cell.
+        blended-biome-id: func(pos: block-pos) -> option<u8>;
+        /// Sets the vanilla biome of the 4 × 4 × 4 cell containing this position.
+        /// Returns false if the chunk is unloaded or the position is outside its height.
+        set-biome: func(pos: block-pos, biome: biome) -> bool;
+        /// Returns whether precipitation is active. The local biome determines rain or snow.
+        is-raining: func() -> bool;
+        /// Requests a change in precipitation. A weather change handler can cancel it.
+        set-raining: async func(raining: bool);
+        /// Returns whether a thunderstorm is active.
+        is-thundering: func() -> bool;
+        /// Requests a change in thunder. A thunder change handler can cancel it.
+        set-thundering: async func(thundering: bool);
+        /// Returns the remaining ticks on the rain cycle.
+        rain-ticks: func() -> s32;
+        /// Sets the rain cycle timer in ticks without immediately changing the weather.
+        set-rain-ticks: func(duration: s32);
+        /// Returns the remaining ticks on the thunder cycle.
+        thunder-ticks: func() -> s32;
+        /// Sets the thunder cycle timer in ticks without immediately changing the weather.
+        set-thunder-ticks: func(duration: s32);
+        /// Returns the remaining ticks on the clear weather override.
+        clear-ticks: func() -> s32;
+        /// Sets the clear weather override timer in ticks without immediately changing the weather.
+        set-clear-ticks: func(duration: s32);
+        /// Opens a supported block entity, loading it from pending NBT when necessary.
+        find-block-entity: func(pos: block-pos) -> option<block-entity-type>;
+        /// Reads unnamed Java NBT, including persistent custom data, from a live or pending block entity.
+        read-block-entity-nbt: func(pos: block-pos) -> option<list<u8>>;
+        /// Restores unnamed Java NBT at the destination, overriding the stored coordinates.
+        /// Replacing a live inventory closes its open screens. Malformed NBT traps the call.
+        write-block-entity-nbt: func(pos: block-pos, nbt-data: list<u8>) -> result<_, string>;
+        /// Removes the block entity and closes screens backed by its inventory.
+        remove-block-entity: func(pos: block-pos);
+        /// Places a registry state. Returns the previous state ID or an error for an unknown state.
+        /// Outside the build limits no block changes and the returned state is air.
+        set-block-state: async func(pos: block-pos, state: u16, update-flags: block-flags) -> result<u16, string>;
+        /// Breaks a block on behalf of a player, or without a player when omitted.
+        /// Use the skip-drops flag to suppress drops.
+        break-block: async func(pos: block-pos, cause: option<borrow<entity>>, update-flags: block-flags) -> bool;
+        /// Uses a snapshot of the tool for loot and optionally plays the break effect.
+        break-block-naturally: async func(pos: block-pos, tool: option<borrow<item-stack>>, trigger-effect: bool, update-flags: block-flags) -> bool;
+        /// Computes loot without breaking the block. The caller owns each returned stack.
+        block-drops: async func(pos: block-pos, tool: option<borrow<item-stack>>, entity: option<borrow<entity>>) -> list<item-stack>;
+        /// Checks whether the block needs a tool and whether this tool qualifies for drops.
+        is-preferred-tool: async func(pos: block-pos, tool: option<borrow<item-stack>>) -> bool;
+        /// Sends a reusable text component to this world's players. Overlay targets the action bar.
+        broadcast: func(message: borrow<text-component>, overlay: bool);
+        /// Plays a built-in sound. Supply a seed to synchronize the sound variant across listeners.
+        play-sound: func(sound: sound, category: sound-category, pos: position, volume: f32, pitch: f32, seed: option<s64>);
+        /// Plays a named sound supplied by a client resource pack.
+        play-custom-sound: func(sound-name: string, category: sound-category, pos: position, volume: f32, pitch: f32);
+        /// Sends a particle without additional data to Java clients in this world.
+        spawn-particle: func(particle: particle, pos: position, offset: position, max-speed: f32, count: s32);
+        /// Sends a Java particle to all players in the world. Data must match the particle's wire format.
+        spawn-particle-raw: func(particle: particle, force: bool, pos: position, offset: position, max-speed: f32, count: s32, data: list<u8>);
+        /// Creates an explosion using the world's interaction rules.
+        explode: async func(pos: position, power: f32, interaction: explosion-interaction);
+        /// Strikes the given position. Effect-only lightning skips gameplay effects.
+        strike-lightning: async func(pos: position, effect-only: bool);
+        /// Uses a generator registered by this plugin for future chunks.
+        set-generator-callback: func(generator-id: u32);
+        /// Replaces the base generator for future chunks while keeping existing overlays.
+        set-generator-worker: async func(wasm-bytes: list<u8>, config: list<u8>, phases: generator-phases) -> result<_, string>;
+        /// Adds a worker after the base generator. Lower priorities run first, then insertion order.
+        ///
+        /// Overlays belong to the registering plugin and are removed on unload. Flat worlds reject them.
+        /// Only future chunks are affected. Structures follow the base terrain and overlays cannot run vanilla.
+        add-generation-overlay: async func(priority: s32, wasm-bytes: list<u8>, config: list<u8>, phases: overlay-phases) -> result<u32, string>;
+        /// Removes an overlay owned by the calling plugin. Existing chunks are unchanged.
+        remove-generation-overlay: async func(id: u32) -> result<_, string>;
+        /// Opens the shared scoreboard for this world.
+        shared-scoreboard: func() -> scoreboard;
+        /// Returns a snapshot of players followed by other entities. Each handle is owned by the caller.
+        entities: func() -> list<entity>;
+        /// Finds a player or other entity by its runtime ID.
+        entity-by-id: func(id: s32) -> option<entity>;
+        /// Looks up a UUID in this world only.
+        entity-by-uuid: func(id: uuid) -> option<entity>;
+        /// Finds entities intersecting the box between two corners, in either order.
+        entities-in-box: func(min: position, max: position) -> list<entity>;
+        /// Returns the first non-air outline hit as block coordinates.
+        first-block-pos: func(start: position, end: position) -> option<position>;
+        /// Traces block outlines and optionally fluids, returning the face and exact hit position.
+        trace-block: func(start: position, end: position, include-fluids: bool) -> option<ray-trace-block-result>;
+        /// Returns the nearest entity hit on the segment, without testing block occlusion.
+        trace-entity: func(start: position, end: position) -> option<ray-trace-entity-result>;
+        /// Returns entity hits ordered by distance. Each hit owns its entity handle.
+        trace-entities: func(start: position, end: position) -> list<ray-trace-entity-result>;
+        /// Spawns a new entity with a random UUID. Returns none if the spawn is rejected.
+        spawn-entity: async func(entity-type: entity-type, pos: position) -> option<entity>;
+        /// Spawns an entity with an explicit identity and rotation. Duplicate UUIDs can prevent registration.
+        spawn-entity-with-uuid: async func(entity-type: entity-type, pos: position, id: uuid, yaw: f32, pitch: f32) -> option<entity>;
+        /// Spawns a copy of a stack.
+        ///
+        /// Scatter uses natural block-drop offsets and velocity.
+        /// Otherwise the item starts at the exact position with no initial velocity.
+        /// This fires `EntitySpawnEvent` directly without the block loot `ItemSpawnEvent`.
+        drop-item: async func(pos: position, item: borrow<item-stack>, scatter: bool) -> option<entity>;
+        /// Drops a copy through the world's normal block loot path.
+        /// Empty stacks are ignored. `ItemSpawnEvent` runs before `EntitySpawnEvent`.
+        drop-stack: async func(pos: block-pos, item: borrow<item-stack>);
+        /// Spawns an item with a caller-supplied UUID and rotation. The stack remains usable.
+        /// This fires `EntitySpawnEvent` directly without the block loot `ItemSpawnEvent`.
+        spawn-item-with-uuid: async func(pos: position, item: borrow<item-stack>, id: uuid, yaw: f32, pitch: f32) -> option<entity>;
+        /// Distributes a positive amount of experience across orbs. Zero does nothing.
+        give-experience: async func(pos: position, amount: u32);
+        /// Spawns a single orb with a specific identity. Values above the signed integer limit are capped.
+        spawn-orb-with-uuid: async func(pos: position, amount: u32, id: uuid, yaw: f32, pitch: f32) -> option<entity>;
+        /// Counts the players in this world without allocating player handles.
+        player-count: func() -> u32;
+        /// Returns the storage folder name.
+        name: func() -> string;
+        /// Identifies this loaded world instance. Reloading the world assigns a new UUID.
+        unique-id: func() -> uuid;
+        /// Returns the world generation seed with its original signed bit pattern.
+        seed: func() -> s64;
+        /// Returns the dimension key, for example `minecraft:overworld`.
+        dimension-key: func() -> string;
+        /// Returns the daylight clock in ticks, without reducing it to a single day.
+        time-of-day: func() -> s64;
+        /// Changes the daylight clock and synchronizes it with players.
+        set-time-of-day: func(time: s64);
+        /// Returns the world's age in ticks, independently of the daylight clock.
+        age: func() -> s64;
+        /// Changes the world age in ticks. Negative values are clamped to zero.
+        set-age: func(age: s64);
+        /// Saves this world's loaded data without unloading the world.
+        save: async func();
+        /// Stores a namespaced NBT value. An invalid tree leaves the previous value intact.
+        set-custom-data: func(namespace: string, key: string, value: nbt-tree) -> result<_, string>;
+        /// Returns a copy of the stored NBT value, or none if the key is absent.
+        custom-data: func(namespace: string, key: string) -> option<nbt-tree>;
+        /// Removes the key if present, leaving other namespaces untouched.
+        remove-custom-data: func(namespace: string, key: string);
+        /// Returns whether the namespace contains the key.
+        has-custom-data: func(namespace: string, key: string) -> bool;
+        /// Returns the shared spawn position, yaw and pitch.
+        spawn-location: func() -> world-spawn-location;
+        /// Updates the shared spawn in this dimension without moving players.
+        set-spawn-location: func(location: world-spawn-location);
+        /// Returns the configured difficulty of this world.
+        difficulty: func() -> world-difficulty;
+        /// Changes the difficulty for this world.
+        set-difficulty: func(difficulty: world-difficulty);
+        /// Reads the current boolean or integer value of a game rule.
+        game-rule: func(rule: game-rule) -> game-rule-value;
+        /// Returns false if the rule is disabled, the type is wrong or the value is out of range.
+        set-game-rule: func(rule: game-rule, value: game-rule-value) -> bool;
+    }
 
     /// Controls how a chunk generation stage is executed.
     @since(version = 0.3.0)
@@ -401,6 +923,105 @@ interface %world {
         name: string,
         properties: list<tuple<string, string>>,
     }
+
+    // Generated resource types
+    /// Built-in behaviors that can be registered on a mob. Movement speeds are multipliers.
+    variant builtin-ai-goal {
+        swim,
+        wander-around(f32),
+        melee-attack(f32),
+        look-around,
+        escape-danger(f32),
+    }
+
+    record sheep-data {
+        color: dye-color,
+        is-sheared: bool,
+    }
+
+    record wolf-data {
+        is-tamed: bool,
+        owner: option<uuid>,
+        is-sitting: bool,
+        collar-color: dye-color,
+        /// Read-only snapshot. Updating this record does not change this value.
+        is-angry: bool,
+    }
+
+    record cat-data {
+        is-tamed: bool,
+        owner: option<uuid>,
+        is-sitting: bool,
+        collar-color: dye-color,
+    }
+
+    record villager-data {
+        profession: villager-profession,
+        level: u8,
+        experience: u32,
+    }
+
+    record creeper-data {
+        is-powered: bool,
+        fuse: s32,
+        is-ignited: bool,
+        explosion-radius: u8,
+    }
+
+    record slime-data {
+        size: s32,
+    }
+
+    record enderman-data {
+        carried-block-state: option<u16>,
+        is-screaming: bool,
+    }
+
+    record iron-golem-data {
+        is-player-created: bool,
+    }
+
+    record fox-data {
+        is-sitting: bool,
+        is-sleeping: bool,
+        is-crouching: bool,
+    }
+
+    record ageable-data {
+        is-baby: bool,
+        age: s32,
+        /// Read-only snapshot. Updating this record does not change this value.
+        in-love-ticks: s32,
+    }
+
+    record zombie-data {
+        is-baby: bool,
+        can-break-doors: bool,
+    }
+
+    record shulker-data {
+        attached-face: block-direction,
+        peek-amount: u8,
+        color: option<dye-color>,
+    }
+
+    /// A snapshot of the mob's supported species-specific state.
+    variant mob-data {
+        sheep(sheep-data),
+        wolf(wolf-data),
+        cat(cat-data),
+        villager(villager-data),
+        creeper(creeper-data),
+        slime(slime-data),
+        enderman(enderman-data),
+        iron-golem(iron-golem-data),
+        fox(fox-data),
+        ageable(ageable-data),
+        zombie(zombie-data),
+        shulker(shulker-data),
+        generic,
+    }
+    // End generated resource types
 
     // Generated declarations
     resource chunk {
