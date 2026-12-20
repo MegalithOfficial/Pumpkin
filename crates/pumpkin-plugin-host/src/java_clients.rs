@@ -187,6 +187,9 @@ pub async fn kick(player: &JavaPlayer, options: JavaKickOptions) {
     }
 }
 
+#[api(import = "java-dialogs")]
+pub type LinkType = pumpkin_protocol::LinkType;
+
 #[api(import = "java-dialogs", mapped)]
 pub type Dialog = pumpkin_protocol::java::client::dialog::Dialog;
 

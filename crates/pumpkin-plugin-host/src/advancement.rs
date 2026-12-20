@@ -3,6 +3,9 @@ use pumpkin_data::Advancement;
 use pumpkin_macros::api;
 use std::sync::{Arc, MutexGuard};
 
+#[api(import = "advancement")]
+pub type FrameType = pumpkin_data::advancement_data::FrameType;
+
 // The display carries two owned text handles on the wire.
 #[api(mapped)]
 pub type AdvancementInfo = &'static Advancement;

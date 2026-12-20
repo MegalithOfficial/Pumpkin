@@ -13,7 +13,7 @@ use crate::{
         java_dialogs::{
             Action, ActionButton, AfterAction, CustomClickAction, Dialog, DialogBody, DialogInput,
             DialogInputBool, DialogInputNumberRange, DialogInputSingleOption, DialogInputText,
-            DialogType, Link, LinkLabel, LinkType,
+            DialogType, Link, LinkLabel,
         },
         text::TextComponent,
     },
@@ -119,23 +119,7 @@ fn protocol_dialog_from_wasm(
         .iter()
         .map(|l| {
             let label = match &l.label {
-                LinkLabel::BuiltIn(t) => {
-                    let link_type = match t {
-                        LinkType::BugReport => pumpkin_protocol::LinkType::BugReport,
-                        LinkType::CommunityGuidelines => {
-                            pumpkin_protocol::LinkType::CommunityGuidelines
-                        }
-                        LinkType::Support => pumpkin_protocol::LinkType::Support,
-                        LinkType::Status => pumpkin_protocol::LinkType::Status,
-                        LinkType::Feedback => pumpkin_protocol::LinkType::Feedback,
-                        LinkType::Community => pumpkin_protocol::LinkType::Community,
-                        LinkType::Website => pumpkin_protocol::LinkType::Website,
-                        LinkType::Forums => pumpkin_protocol::LinkType::Forums,
-                        LinkType::News => pumpkin_protocol::LinkType::News,
-                        LinkType::Announcements => pumpkin_protocol::LinkType::Announcements,
-                    };
-                    pumpkin_protocol::Label::BuiltIn(link_type)
-                }
+                LinkLabel::BuiltIn(t) => pumpkin_protocol::Label::BuiltIn((*t).into()),
                 LinkLabel::Custom(c) => {
                     pumpkin_protocol::Label::TextComponent(Box::new(state.get(c)?.clone()))
                 }
@@ -339,20 +323,7 @@ fn encode_dialog(
         .iter()
         .map(|l| {
             let label = match &l.label {
-                pumpkin_protocol::Label::BuiltIn(t) => LinkLabel::BuiltIn(match t {
-                    pumpkin_protocol::LinkType::BugReport => LinkType::BugReport,
-                    pumpkin_protocol::LinkType::CommunityGuidelines => {
-                        LinkType::CommunityGuidelines
-                    }
-                    pumpkin_protocol::LinkType::Support => LinkType::Support,
-                    pumpkin_protocol::LinkType::Status => LinkType::Status,
-                    pumpkin_protocol::LinkType::Feedback => LinkType::Feedback,
-                    pumpkin_protocol::LinkType::Community => LinkType::Community,
-                    pumpkin_protocol::LinkType::Website => LinkType::Website,
-                    pumpkin_protocol::LinkType::Forums => LinkType::Forums,
-                    pumpkin_protocol::LinkType::News => LinkType::News,
-                    pumpkin_protocol::LinkType::Announcements => LinkType::Announcements,
-                }),
+                pumpkin_protocol::Label::BuiltIn(t) => LinkLabel::BuiltIn((*t).into()),
                 pumpkin_protocol::Label::TextComponent(c) => {
                     let comp = handles.text(state, c)?;
                     LinkLabel::Custom(comp)

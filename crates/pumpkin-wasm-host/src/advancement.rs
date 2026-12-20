@@ -1,19 +1,8 @@
 use crate::pumpkin::plugin::advancement::{
     AdvancementDisplay as WitAdvancementDisplay, AdvancementInfo as WitAdvancementInfo,
-    FrameType as WitFrameType,
 };
 use crate::state::PluginHostState;
 use pumpkin_data::Advancement;
-use pumpkin_data::advancement_data::FrameType;
-
-#[must_use]
-const fn to_wasm_frame_type(frame: FrameType) -> WitFrameType {
-    match frame {
-        FrameType::Task => WitFrameType::Task,
-        FrameType::Challenge => WitFrameType::Challenge,
-        FrameType::Goal => WitFrameType::Goal,
-    }
-}
 
 impl WitAdvancementInfo {
     pub(crate) fn from_host(
@@ -32,7 +21,7 @@ impl WitAdvancementInfo {
             Some(WitAdvancementDisplay {
                 title,
                 description,
-                frame: to_wasm_frame_type(disp.frame_type),
+                frame: disp.frame_type.into(),
                 show_toast: disp.show_toast,
                 hidden: disp.hidden,
                 announce_to_chat: disp.announce_to_chat,
