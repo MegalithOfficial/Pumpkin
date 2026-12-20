@@ -88,7 +88,11 @@ async fn run_service<T: Send + 'static>(
 mod tests {
     use super::*;
     use crate::pumpkin::plugin::{
-        operators, permission::PermissionLevel, uuid::Uuid, world::World, worlds,
+        operators,
+        permission::PermissionLevel,
+        player,
+        uuid::Uuid,
+        world::{self, World},
     };
     use crate::runtime::{new_engine, setup_linker};
     use crate::server::Server;
@@ -444,7 +448,7 @@ mod tests {
         };
         assert!(entry.bypasses_player_limit);
         assert!(matches!(entry.level, PermissionLevel::Three));
-        let mut loaded = worlds::Host::loaded(&mut state)?;
+        let mut loaded = world::Host::loaded(&mut state)?;
         let world = loaded
             .pop()
             .ok_or_else(|| wasmtime::Error::msg("missing test world"))?;
@@ -452,7 +456,7 @@ mod tests {
             state.drop(other)?;
         }
         let borrow = || Resource::new_borrow(world.rep());
-        assert!(worlds::Host::players(&mut state, borrow())?.is_empty());
+        assert!(player::Host::in_world(&mut state, borrow())?.is_empty());
         assert_eq!(
             crate::pumpkin::plugin::world::HostWorld::player_count(&mut state, borrow())?,
             0

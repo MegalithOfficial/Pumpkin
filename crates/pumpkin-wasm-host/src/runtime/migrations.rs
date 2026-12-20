@@ -15,11 +15,10 @@ use crate::{
         text::TextComponent,
         uuid::Uuid,
         world::{
-            Block, BlockFlags, BlockState, BlockStateInfo, Chunk, Entity, HostChunk, HostEntity,
-            HostLivingEntity, HostMob, HostWorld, HostWorldBorder, HostWorldWithStore, World,
-            WorldBorder,
+            self, Block, BlockFlags, BlockState, BlockStateInfo, Chunk, Entity, HostChunk,
+            HostEntity, HostLivingEntity, HostMob, HostWorld, HostWorldBorder, HostWorldWithStore,
+            World, WorldBorder,
         },
-        worlds,
     },
     run_blocking,
     state::PluginHostState,
@@ -1029,7 +1028,7 @@ pub(super) async fn create_world_with_seed(
     dimension: Dimension,
     seed: Option<i64>,
 ) -> wasmtime::Result<Resource<World>> {
-    <HasSelf<PluginHostState> as worlds::HostWithStore<PluginHostState>>::open(
+    <HasSelf<PluginHostState> as world::HostWithStore<PluginHostState>>::open(
         accessor, name, dimension, seed,
     )
     .await?

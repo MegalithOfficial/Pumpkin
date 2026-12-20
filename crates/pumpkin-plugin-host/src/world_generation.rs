@@ -6,6 +6,8 @@ use pumpkin_world::generation::generator::{
 };
 use std::sync::Arc;
 
+pub const API_INTERFACE: &str = "world";
+
 #[api(resource = "world")]
 pub type World = crate::worlds::World;
 #[api(import = "server", name = "dimension")]
@@ -72,7 +74,7 @@ fn vanilla_base(
 
 /// Opens a saved world or creates a new one with a worker installed before generation.
 /// An explicit seed overrides the saved seed. Already loaded worlds are rejected.
-#[api(blocking)]
+#[api(blocking, name = "open-with-worker")]
 pub fn open(
     ctx: &HostContext<'_>,
     name: String,

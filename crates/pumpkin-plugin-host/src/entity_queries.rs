@@ -3,6 +3,8 @@ use pumpkin_macros::api;
 use pumpkin_util::math::{boundingbox::BoundingBox, vector3::Vector3};
 use std::sync::Arc;
 
+pub const API_INTERFACE: &str = "world";
+
 #[api(resource = "world")]
 pub type Entity = crate::display::Entity;
 #[api(resource = "world")]

@@ -40,8 +40,8 @@ impl crate::host::world::Entity {
 impl crate::host::world::World {
     ///Returns a snapshot of the players in this world. The caller keeps the world handle.
     #[inline]
-    pub fn players(&self) -> ::std::vec::Vec<crate::host::worlds::Player> {
-        crate::host::worlds::players(self)
+    pub fn players(&self) -> ::std::vec::Vec<crate::host::player::Player> {
+        crate::host::player::in_world(self)
     }
 }
 macro_rules! sdk_exports {
@@ -193,7 +193,8 @@ macro_rules! sdk_exports {
         ChunkBuffer, WorldBorder };
     };
     (world) => {
-        sdk_exports!(types world);
+        sdk_exports!(types world); pub use $crate::host::world:: { max_freeze_ticks,
+        max_air, open_with_worker, loaded, by_name, open, unload };
     };
     (types java_packets) => {
         pub use $crate::host::java_packets:: { ConfigSClientInformationConfig,
@@ -423,7 +424,8 @@ macro_rules! sdk_exports {
         BedrockPlayer, CompletionAction, SpawnPoint };
     };
     (player) => {
-        sdk_exports!(types player);
+        sdk_exports!(types player); pub use $crate::host::player:: { online, by_name,
+        by_uuid, in_world };
     };
     (types command) => {
         pub use $crate::host::command:: { CommandError, SuggestionRequest,
@@ -588,13 +590,6 @@ macro_rules! sdk_exports {
     (display) => {
         sdk_exports!(types display);
     };
-    (types entity_queries) => {
-        pub use $crate::host::entity_queries:: {};
-    };
-    (entity_queries) => {
-        sdk_exports!(types entity_queries); pub use $crate::host::entity_queries:: {
-        max_freeze_ticks, max_air };
-    };
     (types gui) => {
         pub use $crate::host::gui:: { Gui };
     };
@@ -635,13 +630,6 @@ macro_rules! sdk_exports {
         sdk_exports!(types operators); pub use $crate::host::operators:: { is_op, get_op,
         get_permission_level, list_ops, op_player, deop_player };
     };
-    (types players) => {
-        pub use $crate::host::players:: {};
-    };
-    (players) => {
-        sdk_exports!(types players); pub use $crate::host::players:: { online, by_name,
-        by_uuid };
-    };
     (types recipe) => {
         pub use $crate::host::recipe:: { RecipeCategory, Ingredient, ShapedRecipe,
         ShapelessRecipe, CookingRecipe, CookingType };
@@ -680,20 +668,6 @@ macro_rules! sdk_exports {
     (whitelist) => {
         sdk_exports!(types whitelist); pub use $crate::host::whitelist:: { is_enabled,
         set_enabled, is_whitelisted, add_player, remove_player, list_entries };
-    };
-    (types world_generation) => {
-        pub use $crate::host::world_generation:: {};
-    };
-    (world_generation) => {
-        sdk_exports!(types world_generation); pub use $crate::host::world_generation:: {
-        open };
-    };
-    (types worlds) => {
-        pub use $crate::host::worlds:: {};
-    };
-    (worlds) => {
-        sdk_exports!(types worlds); pub use $crate::host::worlds:: { loaded, by_name,
-        players, open, unload };
     };
     (types game_events) => {
         pub use $crate::host::game_events:: { GameEvent };

@@ -11,8 +11,7 @@ use pumpkin_plugin_api::{
         sounds::{Sound, SoundCategory},
         status_effect::{StatusEffectInstance, StatusEffectType},
         text::TextComponent,
-        world::{BlockFlags, EquipmentSlot, OverlayPhases, WorldDifficulty},
-        worlds,
+        world::{self, BlockFlags, EquipmentSlot, OverlayPhases, WorldDifficulty},
     },
     register_plugin,
     scheduler::schedule_delayed_task,
@@ -46,7 +45,7 @@ impl Plugin for Probe {
         })?;
         let limit = server_status::get_max_players();
         let enabled = datapack::is_enabled("vanilla");
-        let worlds = worlds::loaded();
+        let worlds = world::loaded();
         for player in worlds[0].players() {
             player.send_system_message(&TextComponent::text("current"), false);
         }

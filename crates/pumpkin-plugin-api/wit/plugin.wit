@@ -4838,16 +4838,6 @@ interface enchantments {
     get-all-enchantment-ids: async func() -> list<string>;
 }
 
-// entity-queries.wit
-// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
-interface entity-queries {
-    /// Returns the server threshold for full freezing, in ticks.
-    max-freeze-ticks: func() -> s32;
-
-    /// Returns the maximum air supply in ticks.
-    max-air: func() -> s32;
-}
-
 // entity-statuses.wit
 
 @since(version = 0.1.0)
@@ -13324,15 +13314,16 @@ interface permission {
 /// Represents a player connected to the Minecraft server.
 @since(version = 0.1.0)
 interface player {
-    use common.{hand};
+    use common.{hand, block-pos};
     use text.{text-component};
     use uuid.{uuid};
+    use %world.{%world};
     use java-packets.{clientbound-packet as java-packet};
     use bedrock-packets.{clientbound-packet as bedrock-packet};
     // Generated resource imports
     use advancement.{advancement-progress};
     use bans.{ban-options, ban-target};
-    use common.{block-pos, position};
+    use common.{position};
     use entity-statuses.{entity-status};
     use forms.{form};
     use inventory.{inventory, player-inventory};
@@ -13345,7 +13336,7 @@ interface player {
     use sounds.{sound, sound-category};
     use statistics.{custom-statistic, statistic-category};
     use status-effect.{status-effect-type};
-    use %world.{entity, equipment-slot, living-entity, ray-trace-block-result, ray-trace-entity-result, %world};
+    use %world.{entity, equipment-slot, living-entity, ray-trace-block-result, ray-trace-entity-result};
     // End generated resource imports
 
     /// Represents per-player weather condition overrides.
@@ -14566,7 +14557,9 @@ interface player {
         remove,
         replace,
     }
+    // End generated resource types
 
+    // Generated declarations
     /// A stored respawn point. The server checks the destination again on respawn.
     record spawn-point {
         dimension: string,
@@ -14576,14 +14569,6 @@ interface player {
         /// Allows respawning without a bed or respawn anchor.
         forced: bool,
     }
-    // End generated resource types
-}
-
-// players.wit
-// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
-interface players {
-    use uuid.{uuid};
-    use player.{player};
 
     /// Returns handles for the players currently online across all worlds.
     /// Players can disconnect after the snapshot is taken.
@@ -14594,6 +14579,9 @@ interface players {
 
     /// Finds an online player by their UUID.
     by-uuid: func(id: uuid) -> option<player>;
+
+    /// Returns a snapshot of the players in this world. The caller keeps the world handle.
+    in-world: func(%world: borrow<%world>) -> list<player>;
 }
 
 // plugin.wit
@@ -14641,7 +14629,6 @@ world plugin {
     import context;
     import datapack;
     import display;
-    import entity-queries;
     import gui;
     import i18n;
     import inventory;
@@ -14651,7 +14638,6 @@ world plugin {
     import messages;
     import operators;
     import permission;
-    import players;
     import recipe;
     import scheduler;
     import scoreboard;
@@ -14661,8 +14647,6 @@ world plugin {
     import text;
     import uuid;
     import whitelist;
-    import world-generation;
-    import worlds;
     /// Provides custom enchantment registration and management.
     import enchantments;
     /// Provides damage types.
@@ -17705,18 +17689,6 @@ interface whitelist {
     list-entries: func() -> list<whitelist-entry>;
 }
 
-// world-generation.wit
-// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
-interface world-generation {
-    use server.{dimension};
-    use %world.{generator-phases};
-    use %world.{%world};
-
-    /// Opens a saved world or creates a new one with a worker installed before generation.
-    /// An explicit seed overrides the saved seed. Already loaded worlds are rejected.
-    open: async func(name: string, dimension: dimension, seed: option<s64>, wasm-bytes: list<u8>, config: list<u8>, phases: generator-phases) -> result<%world, string>;
-}
-
 // world.wit
 @since(version = 0.1.0)
 interface %world {
@@ -17729,6 +17701,7 @@ interface %world {
     use item-stack.{item-stack};
     use damage-types.{damage-type};
     use status-effect.{status-effect-instance, status-effect-type};
+    use server.{dimension};
     // Generated resource imports
     use block-entity.{block-entity-type};
     use game-rules.{game-rule, game-rule-value};
@@ -18857,23 +18830,22 @@ interface %world {
         /// Restores the server defaults and notifies players in this world.
         reset: func();
     }
-}
 
-// worlds.wit
-// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
-interface worlds {
-    use server.{dimension};
-    use player.{player};
-    use %world.{%world};
+    /// Returns the server threshold for full freezing, in ticks.
+    max-freeze-ticks: func() -> s32;
+
+    /// Returns the maximum air supply in ticks.
+    max-air: func() -> s32;
+
+    /// Opens a saved world or creates a new one with a worker installed before generation.
+    /// An explicit seed overrides the saved seed. Already loaded worlds are rejected.
+    open-with-worker: async func(name: string, dimension: dimension, seed: option<s64>, wasm-bytes: list<u8>, config: list<u8>, phases: generator-phases) -> result<%world, string>;
 
     /// Returns a snapshot of the loaded worlds without loading any additional worlds.
     loaded: func() -> list<%world>;
 
     /// Looks up a loaded world by dimension key or custom world name.
     by-name: func(name: string) -> option<%world>;
-
-    /// Returns a snapshot of the players in this world. The caller keeps the world handle.
-    players: func(%world: borrow<%world>) -> list<player>;
 
     /// Opens a world by storage name and dimension, creating it if necessary.
     ///

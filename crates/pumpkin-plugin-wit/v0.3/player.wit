@@ -1,15 +1,16 @@
 /// Represents a player connected to the Minecraft server.
 @since(version = 0.1.0)
 interface player {
-    use common.{hand};
+    use common.{hand, block-pos};
     use text.{text-component};
     use uuid.{uuid};
+    use %world.{%world};
     use java-packets.{clientbound-packet as java-packet};
     use bedrock-packets.{clientbound-packet as bedrock-packet};
     // Generated resource imports
     use advancement.{advancement-progress};
     use bans.{ban-options, ban-target};
-    use common.{block-pos, position};
+    use common.{position};
     use entity-statuses.{entity-status};
     use forms.{form};
     use inventory.{inventory, player-inventory};
@@ -22,7 +23,7 @@ interface player {
     use sounds.{sound, sound-category};
     use statistics.{custom-statistic, statistic-category};
     use status-effect.{status-effect-type};
-    use %world.{entity, equipment-slot, living-entity, ray-trace-block-result, ray-trace-entity-result, %world};
+    use %world.{entity, equipment-slot, living-entity, ray-trace-block-result, ray-trace-entity-result};
     // End generated resource imports
 
     /// Represents per-player weather condition overrides.
@@ -1243,7 +1244,9 @@ interface player {
         remove,
         replace,
     }
+    // End generated resource types
 
+    // Generated declarations
     /// A stored respawn point. The server checks the destination again on respawn.
     record spawn-point {
         dimension: string,
@@ -1253,5 +1256,17 @@ interface player {
         /// Allows respawning without a bed or respawn anchor.
         forced: bool,
     }
-    // End generated resource types
+
+    /// Returns handles for the players currently online across all worlds.
+    /// Players can disconnect after the snapshot is taken.
+    online: func() -> list<player>;
+
+    /// Finds an online player by their name.
+    by-name: func(name: string) -> option<player>;
+
+    /// Finds an online player by their UUID.
+    by-uuid: func(id: uuid) -> option<player>;
+
+    /// Returns a snapshot of the players in this world. The caller keeps the world handle.
+    in-world: func(%world: borrow<%world>) -> list<player>;
 }

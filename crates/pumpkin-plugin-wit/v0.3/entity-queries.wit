@@ -1,8 +1,0 @@
-// Generated from pumpkin-plugin-host by pumpkin-api-compiler.
-interface entity-queries {
-    /// Returns the server threshold for full freezing, in ticks.
-    max-freeze-ticks: func() -> s32;
-
-    /// Returns the maximum air supply in ticks.
-    max-air: func() -> s32;
-}

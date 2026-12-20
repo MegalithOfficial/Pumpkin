@@ -484,14 +484,6 @@ fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
         })
         .expect("schedule repeating task");
     linker
-        .instance(&plugin_instance("players"))
-        .expect("players")
-        .func_wrap("by-name", |_, (name,): (String,)| {
-            assert_eq!(name, "fixture");
-            Ok((Some(Resource::<PlayerResource>::new_own(0)),))
-        })
-        .expect("fixture player");
-    linker
         .instance(&plugin_instance("messages"))
         .expect("messages")
         .func_wrap_concurrent(
@@ -516,6 +508,12 @@ fn install_sdk_host(linker: &mut Linker<Arc<State>>) {
         )
         .expect("broadcast");
     let mut player = interface!("player", "player" => PlayerResource);
+    player
+        .func_wrap("by-name", |_, (name,): (String,)| {
+            assert_eq!(name, "fixture");
+            Ok((Some(Resource::<PlayerResource>::new_own(0)),))
+        })
+        .expect("fixture player");
     player
         .func_wrap_concurrent(
             "[method]player.has-permission",

@@ -3,7 +3,8 @@ use crate::{HostContext, HostResult};
 use pumpkin_macros::api;
 use std::sync::Arc;
 
-#[api(resource = "player")]
+pub const API_INTERFACE: &str = "world";
+
 pub type Player = crate::players::Player;
 
 #[api(resource = "world")]
@@ -22,7 +23,6 @@ pub fn by_name(ctx: &HostContext<'_>, name: &str) -> HostResult<Option<World>> {
 }
 
 /// Returns a snapshot of the players in this world. The caller keeps the world handle.
-#[api(method)]
 #[must_use]
 pub fn players(world: &World) -> Vec<Player> {
     world.players.load().to_vec()

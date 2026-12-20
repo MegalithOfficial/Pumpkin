@@ -9,6 +9,7 @@ interface %world {
     use item-stack.{item-stack};
     use damage-types.{damage-type};
     use status-effect.{status-effect-instance, status-effect-type};
+    use server.{dimension};
     // Generated resource imports
     use block-entity.{block-entity-type};
     use game-rules.{game-rule, game-rule-value};
@@ -1137,4 +1138,31 @@ interface %world {
         /// Restores the server defaults and notifies players in this world.
         reset: func();
     }
+
+    /// Returns the server threshold for full freezing, in ticks.
+    max-freeze-ticks: func() -> s32;
+
+    /// Returns the maximum air supply in ticks.
+    max-air: func() -> s32;
+
+    /// Opens a saved world or creates a new one with a worker installed before generation.
+    /// An explicit seed overrides the saved seed. Already loaded worlds are rejected.
+    open-with-worker: async func(name: string, dimension: dimension, seed: option<s64>, wasm-bytes: list<u8>, config: list<u8>, phases: generator-phases) -> result<%world, string>;
+
+    /// Returns a snapshot of the loaded worlds without loading any additional worlds.
+    loaded: func() -> list<%world>;
+
+    /// Looks up a loaded world by dimension key or custom world name.
+    by-name: func(name: string) -> option<%world>;
+
+    /// Opens a world by storage name and dimension, creating it if necessary.
+    ///
+    /// The seed only applies to new worlds. Reopening a loaded world returns
+    /// another handle to the same instance. Invalid names and storage failures
+    /// are reported to the caller.
+    open: async func(name: string, dimension: dimension, seed: option<s64>) -> result<%world, string>;
+
+    /// Saves and unloads a world by name or dimension key. The primary world
+    /// and worlds with online players cannot be unloaded.
+    unload: async func(name: string) -> result<_, string>;
 }

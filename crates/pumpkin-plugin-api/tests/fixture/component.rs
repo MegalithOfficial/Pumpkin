@@ -131,7 +131,7 @@ impl Plugin for Fixture {
             .register_command(ping.then(node), "fixture.ping".to_string())
             .await;
         let player =
-            pumpkin_plugin_api::players::by_name("fixture").ok_or("missing fixture player")?;
+            pumpkin_plugin_api::player::by_name("fixture").ok_or("missing fixture player")?;
         assert!(player.has_permission("fixture.sdk".into()).await);
         assert_eq!(player.cooldown_ticks("minecraft:diamond"), Some(12));
         assert_eq!(player.get_cooldown_ticks("diamond"), Some(12));

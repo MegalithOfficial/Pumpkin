@@ -43,7 +43,6 @@ world plugin {
     import context;
     import datapack;
     import display;
-    import entity-queries;
     import gui;
     import i18n;
     import inventory;
@@ -53,7 +52,6 @@ world plugin {
     import messages;
     import operators;
     import permission;
-    import players;
     import recipe;
     import scheduler;
     import scoreboard;
@@ -63,8 +61,6 @@ world plugin {
     import text;
     import uuid;
     import whitelist;
-    import world-generation;
-    import worlds;
     /// Provides custom enchantment registration and management.
     import enchantments;
     /// Provides damage types.

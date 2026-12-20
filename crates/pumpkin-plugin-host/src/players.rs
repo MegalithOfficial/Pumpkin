@@ -5,6 +5,8 @@ use pumpkin_core::entity::EntityBase;
 use pumpkin_macros::api;
 use std::sync::{Arc, atomic::Ordering};
 
+pub const API_INTERFACE: &str = "player";
+
 #[api(import = "common", name = "hand")]
 pub type Hand = crate::inventory::Hand;
 
@@ -28,6 +30,13 @@ pub fn by_name(ctx: &HostContext<'_>, name: &str) -> HostResult<Option<Player>> 
 #[api]
 pub fn by_uuid(ctx: &HostContext<'_>, id: Uuid) -> HostResult<Option<Player>> {
     Ok(ctx.require_server()?.get_player_by_uuid(id.into()))
+}
+
+/// Returns a snapshot of the players in this world. The caller keeps the world handle.
+#[api(method = "players")]
+#[must_use]
+pub fn in_world(world: &World) -> Vec<Player> {
+    crate::worlds::players(world)
 }
 
 #[api(resource = "world")]
@@ -515,7 +524,7 @@ pub type BlockPos = crate::world::BlockPos;
 pub type PlayerWeather = pumpkin_core::entity::player::PlayerWeather;
 
 /// A stored respawn point. The server checks the destination again on respawn.
-#[api(owner = "player")]
+#[api]
 pub struct SpawnPoint {
     pub dimension: String,
     pub position: BlockPos,
