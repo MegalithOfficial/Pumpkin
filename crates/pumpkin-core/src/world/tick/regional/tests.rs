@@ -297,7 +297,12 @@ async fn retiring_an_active_group_resumes_at_the_next_entity()
     let folder = tempfile::tempdir()?;
     let server = test_support::regional_server(&folder).await?;
     let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
-    let chunks = [Vector2::new(0, 0), Vector2::new(32, 0), Vector2::new(64, 0)];
+    let c = pumpkin_world::region::REGION_CHUNKS;
+    let chunks = [
+        Vector2::new(0, 0),
+        Vector2::new(c, 0),
+        Vector2::new(2 * c, 0),
+    ];
     for pos in chunks {
         world
             .level
@@ -436,9 +441,10 @@ async fn a_merge_during_clock_selection_cannot_overtake_a_pending_turn()
     let folder = tempfile::tempdir()?;
     let server = test_support::regional_server(&folder).await?;
     let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
+    let c = pumpkin_world::region::REGION_CHUNKS;
     let chunks = [
         Vector2::new(0, 0),
-        Vector2::new(64, 0),
+        Vector2::new(2 * c, 0),
         Vector2::new(192, 0),
     ];
     for chunk in chunks {
@@ -464,10 +470,10 @@ async fn a_merge_during_clock_selection_cannot_overtake_a_pending_turn()
         )
         .await?;
     let pending = ticks.pending_turns(&world);
-    let bridge = Vector2::new(32, 0);
+    let bridge = Vector2::new(c, 0);
     world
         .level
-        .insert_loaded_chunk(bridge, ChunkData::empty_sync(32, 0));
+        .insert_loaded_chunk(bridge, ChunkData::empty_sync(c, 0));
     world.level.maintain_regions_for([bridge]).await?;
     assert_ne!(world.regions().region_at(bridge), Some(source));
     let now = Instant::now();
@@ -501,7 +507,8 @@ async fn a_merge_between_planning_and_dispatch_keeps_the_original_cells()
     let folder = tempfile::tempdir()?;
     let server = test_support::regional_server(&folder).await?;
     let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
-    let chunks = [Vector2::new(0, 0), Vector2::new(64, 0)];
+    let c = pumpkin_world::region::REGION_CHUNKS;
+    let chunks = [Vector2::new(0, 0), Vector2::new(2 * c, 0)];
     for chunk in chunks {
         world
             .level
@@ -513,11 +520,11 @@ async fn a_merge_between_planning_and_dispatch_keeps_the_original_cells()
     let source = snapshot
         .region_at(chunks[0])
         .ok_or("Missing original owner")?;
-    let middle = Vector2::new(32, 0);
+    let middle = Vector2::new(c, 0);
     world
         .level
         .loaded_chunks
-        .insert(middle, ChunkData::empty_sync(32, 0));
+        .insert(middle, ChunkData::empty_sync(c, 0));
     world.level.maintain_regions_for([middle]).await?;
     let merged = world
         .regions()
@@ -585,7 +592,8 @@ async fn cancelled_entity_merge(
     let folder = tempfile::tempdir()?;
     let server = test_support::regional_server(&folder).await?;
     let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
-    let chunks = [Vector2::new(0, 0), Vector2::new(64, 0)];
+    let c = pumpkin_world::region::REGION_CHUNKS;
+    let chunks = [Vector2::new(0, 0), Vector2::new(2 * c, 0)];
     for chunk in chunks {
         world
             .level
@@ -614,11 +622,11 @@ async fn cancelled_entity_merge(
     let owner = world.regions().owner(route)?;
     let held = owner.begin(route).await?;
     let callback = owner.enter(&held.context())?;
-    let middle = Vector2::new(32, 0);
+    let middle = Vector2::new(c, 0);
     world
         .level
         .loaded_chunks
-        .insert(middle, ChunkData::empty_sync(32, 0));
+        .insert(middle, ChunkData::empty_sync(c, 0));
     let mut merge = Box::pin(world.level.maintain_regions_for([middle]));
     assert!(futures::poll!(&mut merge).is_pending());
     drop(merge);
@@ -2306,10 +2314,15 @@ async fn late_entity_turn_does_not_repeat_tracking_after_a_merge()
                 cow.push_by(Vector3::new(0.1, 0., 0.));
                 assert!(cow.get_entity().velocity_dirty.load(Ordering::Relaxed));
             }
-            let bridge = Vector2::new(40, 8);
-            world
-                .level
-                .insert_loaded_chunk(bridge, ChunkData::empty_sync(bridge.x, bridge.y));
+            let step = pumpkin_world::region::REGION_CHUNKS;
+            let mut x = 8 + step;
+            while x < 72 {
+                let bridge = Vector2::new(x, 8);
+                world
+                    .level
+                    .insert_loaded_chunk(bridge, ChunkData::empty_sync(bridge.x, bridge.y));
+                x += step;
+            }
         },
     )
     .await?;

@@ -8,7 +8,7 @@
 //!
 //! # How regions are formed
 //!
-//! The world is divided into cells of 32 by 32 chunks. A cell is occupied as
+//! The world is divided into cells of 8 by 8 chunks. A cell is occupied as
 //! long as it contains a loaded chunk, an entity, or a player. Occupied cells
 //! that share an edge or a corner belong to the same region. A chain of such
 //! cells can cover any number of chunks.
@@ -46,7 +46,7 @@ use pumpkin_scheduler::{
 use pumpkin_util::math::{boundingbox::BoundingBox, vector2::Vector2};
 use rustc_hash::{FxHashMap, FxHashSet};
 
-pub(crate) const REGION_CHUNKS: i32 = 32;
+pub const REGION_CHUNKS: i32 = 8;
 static NEXT_REGION: AtomicU64 = AtomicU64::new(1);
 type ChunkPos = Vector2<i32>;
 type CellPos = Vector2<i32>;
@@ -178,7 +178,7 @@ pub enum RegionMember {
 #[derive(Clone, Debug)]
 pub struct RegionSnapshot {
     pub route: RegionRoute,
-    /// Coordinates of the region's 32 by 32 chunk cells.
+    /// Coordinates of the region's 8 by 8 chunk cells.
     pub cells: Vec<Vector2<i32>>,
     pub loaded_chunks: Vec<ChunkPos>,
     pub entities: Vec<i32>,
@@ -1063,6 +1063,29 @@ impl RegionDirectory {
         }
     }
 
+    fn bounds_cells(bounds: &BoundingBox) -> Option<(CellPos, CellPos)> {
+        if !bounds.min.x.is_finite()
+            || !bounds.min.z.is_finite()
+            || !bounds.max.x.is_finite()
+            || !bounds.max.z.is_finite()
+        {
+            return None;
+        }
+        let min = cell_at(Vector2::new(
+            (bounds.min.x.floor() as i32) >> 4,
+            (bounds.min.z.floor() as i32) >> 4,
+        ));
+        let max = cell_at(Vector2::new(
+            (bounds.max.x.floor() as i32) >> 4,
+            (bounds.max.z.floor() as i32) >> 4,
+        ));
+        // Guard against pathological boxes spanning many cells.
+        if min.x.abs_diff(max.x) > 2 || min.y.abs_diff(max.y) > 2 {
+            return None;
+        }
+        Some((min, max))
+    }
+
     /// Updates a registration when only the position is known.
     /// Movement cannot register a removed entity again.
     pub fn move_member(&self, member: RegionMember, position: impl FnOnce() -> ChunkPos) {
@@ -1089,6 +1112,43 @@ impl RegionDirectory {
         if cell != previous {
             changes.members.insert(member, cell);
             changes.dirty_members.insert(member);
+            // Moving with known bounds strictly inside chunk-backed cells of the same
+            // published region cannot change ownership, expose an adjacent empty cell, or
+            // trigger a merge/split. Keep the dirty cell for the next maintenance pass
+            // without waking maintenance or forcing transfer queries.
+            let same_published_region = !self.moved_members.contains(member, Ordering::Relaxed)
+                && changes.chunks.is_empty()
+                && bounds.is_some_and(|bounds| {
+                    let Some((min_cell, max_cell)) = Self::bounds_cells(&bounds) else {
+                        return false;
+                    };
+                    let directory = self
+                        .directory
+                        .read()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    directory.members.get(&member).is_some_and(|&published| {
+                        let Some(route) = directory.route_at(published) else {
+                            return false;
+                        };
+                        directory
+                            .cells
+                            .get(&published)
+                            .is_some_and(|old| !old.chunks.is_empty() && old.region.is_some())
+                            && directory
+                                .cells
+                                .get(&cell)
+                                .is_some_and(|new| !new.chunks.is_empty() && new.region.is_some())
+                            && directory.route_at(cell) == Some(route)
+                            && (min_cell.x..=max_cell.x).all(|cx| {
+                                (min_cell.y..=max_cell.y).all(|cz| {
+                                    directory.route_at(Vector2::new(cx, cz)) == Some(route)
+                                })
+                            })
+                    })
+                });
+            if same_published_region {
+                return;
+            }
             self.needs_maintenance.store(true, Ordering::Release);
             changes.moving.remove(member, previous);
             if bounds.is_some_and(|bounds| Transfers::near(cell, &bounds)) {
@@ -1237,6 +1297,11 @@ impl RegionDirectory {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         directory.route_at(*directory.members.get(&member)?)
+    }
+
+    #[must_use]
+    pub fn has_pending_transfers(&self) -> bool {
+        self.moved_members.is_non_empty()
     }
 
     fn pending_transfers(&self) -> Option<std::sync::MutexGuard<'_, Changes>> {

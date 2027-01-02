@@ -3789,8 +3789,8 @@ mod tests {
         )?;
         let near = BlockPos::new(1, 64, 1);
         let fresh = BlockPos::new(17, 64, 1);
-        let far = BlockPos::new(1024, 64, 1);
-        let overflow = BlockPos::new(1025, 64, 1);
+        let far = BlockPos::new(crate::region::REGION_CHUNKS * 2 * 16, 64, 1);
+        let overflow = BlockPos::new(crate::region::REGION_CHUNKS * 2 * 16 + 1, 64, 1);
         let chunks = [near, fresh, far].map(|pos| pos.chunk_position());
         for pos in chunks {
             level.insert_loaded_chunk(pos, ChunkData::empty_sync(pos.x, pos.y));

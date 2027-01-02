@@ -1236,13 +1236,14 @@ mod tests {
         let loaded = Arc::new(LoadedChunks::default());
         let scheduled = Arc::new(DashSet::new());
         let mut active = FxHashSet::default();
+        let c = crate::region::REGION_CHUNKS;
         for (i, (x, z)) in [
-            (-65, 0),
-            (-1, -33),
+            (-2 * c - 1, 0),
+            (-1, -c - 1),
             (0, 0),
-            (31, 31),
-            (32, 32),
-            (64, 0),
+            (c - 1, c - 1),
+            (c, c),
+            (2 * c, 0),
             (1000, -1000),
         ]
         .into_iter()
@@ -1488,7 +1489,7 @@ mod tests {
         let old = Arc::downgrade(loaded.get(&position).unwrap().value());
         loaded.remove(&position);
         assert!(old.upgrade().is_none());
-        active.remove(&Vector2::new(-65, 0));
+        active.remove(&Vector2::new(-2 * crate::region::REGION_CHUNKS - 1, 0));
         active.insert(Vector2::new(1000, -1000));
         for _ in 0..2 {
             let ticks = scheduler
@@ -1519,7 +1520,7 @@ mod tests {
     async fn random_tick_order_skips_unloaded_and_deferred_chunks() {
         let (loaded, scheduled, active) = fixture();
         let directory = crate::region::RegionDirectory::default();
-        let late = Vector2::new(-65, 0);
+        let late = Vector2::new(-2 * crate::region::REGION_CHUNKS - 1, 0);
         directory.chunk_changed(late);
         directory
             .maintain(|pos| loaded.contains_key(&pos))

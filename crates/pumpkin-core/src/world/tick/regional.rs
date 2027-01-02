@@ -1071,6 +1071,9 @@ impl World {
     // regions can tick, and the next update will retry the merge.
     pub(in crate::world) fn try_maintain_regions(&self) -> Result<(), SchedulerError> {
         use futures::FutureExt;
+        if !self.regions().needs_maintenance() {
+            return Ok(());
+        }
         self.maintain_regions().now_or_never().unwrap_or(Ok(()))
     }
 

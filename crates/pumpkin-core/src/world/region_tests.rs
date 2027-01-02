@@ -324,7 +324,8 @@ async fn queued_transfer_runs_once_after_the_destination_merges()
         &EntityType::COW,
     ));
     world.add_entity_silent(cow.clone());
-    let target = BlockPos::new(1032, 64, 8);
+    let c = pumpkin_world::region::REGION_CHUNKS;
+    let target = BlockPos::new(c * 2 * 16 + 8, 64, 8);
     let pos = target.chunk_position();
     world
         .level
@@ -354,7 +355,7 @@ async fn queued_transfer_runs_once_after_the_destination_merges()
         }
     ));
     assert!(futures::poll!(&mut transfer).is_pending());
-    let bridge = Vector2::new(32, 0);
+    let bridge = Vector2::new(c, 0);
     world
         .level
         .loaded_chunks
@@ -734,7 +735,8 @@ async fn player_chunk_completion_retries_after_region_merge()
     let folder = tempfile::tempdir()?;
     let server = crate::entity::ai::test_support::server(&folder).await?;
     let world = server.get_world_from_dimension(&pumpkin_data::dimension::Dimension::OVERWORLD);
-    for x in [0, 64, 192] {
+    let c = pumpkin_world::region::REGION_CHUNKS;
+    for x in [0, 2 * c, 192] {
         world
             .level
             .loaded_chunks
@@ -758,7 +760,7 @@ async fn player_chunk_completion_retries_after_region_merge()
         .level
         .maintain_regions_for([
             Vector2::new(0, 0),
-            Vector2::new(64, 0),
+            Vector2::new(2 * c, 0),
             Vector2::new(192, 0),
         ])
         .await?;
@@ -802,10 +804,10 @@ async fn player_chunk_completion_retries_after_region_merge()
     world
         .level
         .loaded_chunks
-        .insert(Vector2::new(32, 0), ChunkData::empty_sync(32, 0));
+        .insert(Vector2::new(c, 0), ChunkData::empty_sync(c, 0));
     world
         .level
-        .maintain_regions_for([Vector2::new(32, 0)])
+        .maintain_regions_for([Vector2::new(c, 0)])
         .await?;
     drop(held);
     let completed = tokio::time::timeout(std::time::Duration::from_secs(5), completion).await?;
@@ -827,8 +829,9 @@ async fn player_chunk_delivery_keeps_its_result_when_the_region_merges()
     let world = server.get_world_from_dimension(&pumpkin_data::dimension::Dimension::OVERWORLD);
     let (player, _peer) = java_sound_recipient(&server, &world, "Delivery")?;
     player.get_entity().set_pos(Vector3::new(8.0, 64.0, 8.0));
+    let c = pumpkin_world::region::REGION_CHUNKS;
     let origin = Vector2::new(0, 0);
-    load_player_regions(&world, &[origin, Vector2::new(64, 0)]).await?;
+    load_player_regions(&world, &[origin, Vector2::new(2 * c, 0)]).await?;
 
     let limit = Duration::from_secs(5);
     let (started, entered) = tokio::sync::oneshot::channel();
@@ -844,7 +847,7 @@ async fn player_chunk_delivery_keeps_its_result_when_the_region_merges()
     ));
     assert!(futures::poll!(&mut delivery).is_pending());
     tokio::time::timeout(limit, entered).await??;
-    let bridge = [Vector2::new(32, 0)];
+    let bridge = [Vector2::new(c, 0)];
     let mut merge = std::pin::pin!(load_player_regions(&world, &bridge));
     assert!(futures::poll!(&mut merge).is_pending());
     release.send(())?;
@@ -957,7 +960,8 @@ async fn region_merges_preserve_results_from_running_tick_groups()
     for (count, fail) in [(1, false), (2, false), (2, true)] {
         let folder = tempfile::tempdir()?;
         let world = world(&folder);
-        load_player_regions(&world, &[Vector2::new(0, 0), Vector2::new(64, 0)]).await?;
+        let c = pumpkin_world::region::REGION_CHUNKS;
+        load_player_regions(&world, &[Vector2::new(0, 0), Vector2::new(2 * c, 0)]).await?;
         let mut routes = world.regions().routes();
         assert_eq!(routes.len(), 2);
         routes.truncate(count);
@@ -978,7 +982,7 @@ async fn region_merges_preserve_results_from_running_tick_groups()
         assert_eq!(tokio::time::timeout(limit, entered.recv()).await?, Some(()));
 
         // Publishing the merged region must wait for the worker to finish.
-        let bridge = [Vector2::new(32, 0)];
+        let bridge = [Vector2::new(c, 0)];
         let mut merge = std::pin::pin!(load_player_regions(&world, &bridge));
         assert!(futures::poll!(&mut merge).is_pending());
         assert!(!owner.is_active());
@@ -1008,7 +1012,8 @@ async fn player_steps_retry_only_when_the_selected_region_retires()
 
     let folder = tempfile::tempdir()?;
     let world = world(&folder);
-    load_player_regions(&world, &[Vector2::new(0, 0), Vector2::new(64, 0)]).await?;
+    let c = pumpkin_world::region::REGION_CHUNKS;
+    load_player_regions(&world, &[Vector2::new(0, 0), Vector2::new(2 * c, 0)]).await?;
     let route = world.regions().routes()[0];
     let owner = world.regions().owner(route)?;
     let held = owner.begin(route).await?;
@@ -1017,7 +1022,7 @@ async fn player_steps_retry_only_when_the_selected_region_retires()
     assert_eq!(attempt()?, Some(()));
     owner.stop();
     assert!(matches!(attempt(), Err(SchedulerError::Stopped)));
-    load_player_regions(&world, &[Vector2::new(32, 0)]).await?;
+    load_player_regions(&world, &[Vector2::new(c, 0)]).await?;
     assert_eq!(attempt()?, None);
     world.regions().close();
     assert!(matches!(attempt(), Err(SchedulerError::Stopped)));
@@ -1590,7 +1595,8 @@ async fn player_ticks_retry_after_a_merge_and_skip_disconnected_players()
     for p in [&player, &leaving] {
         p.get_entity().set_pos(Vector3::new(8.0, 64.0, 8.0));
     }
-    let chunks = [Vector2::new(0, 0), Vector2::new(64, 0)];
+    let c = pumpkin_world::region::REGION_CHUNKS;
+    let chunks = [Vector2::new(0, 0), Vector2::new(2 * c, 0)];
     load_player_regions(&world, &chunks).await?;
     let route = world
         .regions()
@@ -1615,7 +1621,7 @@ async fn player_ticks_retry_after_a_merge_and_skip_disconnected_players()
         .java()
         .ok_or("Expected a Java client")?
         .close();
-    let bridge = Vector2::new(32, 0);
+    let bridge = Vector2::new(c, 0);
     load_player_regions(&world, &[bridge]).await?;
     drop(held);
     tokio::time::timeout(std::time::Duration::from_secs(5), ticks).await??;

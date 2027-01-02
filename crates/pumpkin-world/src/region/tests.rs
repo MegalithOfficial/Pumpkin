@@ -61,14 +61,14 @@ fn chunk_batches_preserve_order_across_cells_and_require_every_route() {
 fn a_queued_bridge_still_requires_normal_owner_retirement() {
     let mut world = WorldRegions::default();
     world.load(0, 0);
-    world.load(128, 0);
+    world.load(4 * REGION_CHUNKS, 0);
     world.maintain();
     let left = world.route(0, 0);
-    let right = world.route(128, 0);
-    for x in [32, 64, 96] {
+    let right = world.route(4 * REGION_CHUNKS, 0);
+    for x in [REGION_CHUNKS, 2 * REGION_CHUNKS, 3 * REGION_CHUNKS] {
         world.load(x, 0);
     }
-    let center = Vector2::new(64, 0);
+    let center = Vector2::new(2 * REGION_CHUNKS, 0);
     let chunks = std::iter::once(center).collect();
     let published = world
         .directory
@@ -79,7 +79,7 @@ fn a_queued_bridge_still_requires_normal_owner_retirement() {
     assert!(world.directory.is_current(left));
     assert!(world.directory.is_current(right));
     world.maintain();
-    assert_eq!(world.route(0, 0), world.route(128, 0));
+    assert_eq!(world.route(0, 0), world.route(4 * REGION_CHUNKS, 0));
     assert!(!world.directory.is_current(left));
     assert!(!world.directory.is_current(right));
 }
@@ -171,12 +171,12 @@ fn regions_persist_when_chunks_change_inside_an_occupied_cell() {
     world.maintain();
     let route = world.route(0, 0);
     let unrelated = world.route(160, 0);
-    world.load(31, 31);
+    world.load(REGION_CHUNKS - 1, REGION_CHUNKS - 1);
     world.maintain();
-    assert_eq!(world.route(31, 31), route);
+    assert_eq!(world.route(REGION_CHUNKS - 1, REGION_CHUNKS - 1), route);
     world.unload(0, 0);
     world.maintain();
-    assert_eq!(world.route(31, 31), route);
+    assert_eq!(world.route(REGION_CHUNKS - 1, REGION_CHUNKS - 1), route);
     assert_eq!(world.route(160, 0), unrelated);
     assert_eq!(world.directory.snapshots().len(), 2);
 }
@@ -217,9 +217,9 @@ fn a_late_turn_does_not_pick_up_cells_added_to_the_same_region() {
     world.maintain();
     let original = world.route(0, 0);
     let snapshot = world.directory.tick_route_snapshot();
-    world.load(32, 0);
+    world.load(REGION_CHUNKS, 0);
     world.maintain();
-    assert_eq!(original, world.route(32, 0));
+    assert_eq!(original, world.route(REGION_CHUNKS, 0));
 
     let mut deferred = DeferredRegions::default();
     let late = world.directory.defer_regions_from_snapshot(
@@ -228,24 +228,28 @@ fn a_late_turn_does_not_pick_up_cells_added_to_the_same_region() {
         Some(&snapshot),
     );
     assert!(!late.contains_chunk(Vector2::new(0, 0)));
-    assert!(late.contains_chunk(Vector2::new(32, 0)));
-    assert!(!deferred.contains_chunk(Vector2::new(32, 0)));
+    assert!(late.contains_chunk(Vector2::new(REGION_CHUNKS, 0)));
+    assert!(!deferred.contains_chunk(Vector2::new(REGION_CHUNKS, 0)));
 }
 
 #[test]
 fn local_reach_requires_the_published_owner_and_no_pending_transfer() {
     let mut world = WorldRegions::default();
     world.load(-1, -1);
-    world.load(32, 0);
+    world.load(REGION_CHUNKS, 0);
     let member = RegionMember::Entity(42);
     let source = Vector2::new(-1, -1);
-    let target = Vector2::new(32, 0);
+    let target = Vector2::new(REGION_CHUNKS, 0);
     world.directory.add_member(member, || source);
     world.maintain();
     let near = world.route(-1, -1);
-    let far = world.route(32, 0);
+    let far = world.route(REGION_CHUNKS, 0);
     let local = |route, min, max| world.directory.covers_member_area(route, member, min, max);
-    assert!(local(near, Vector2::new(-64, -64), Vector2::new(31, 31)));
+    assert!(local(
+        near,
+        Vector2::new(-2 * REGION_CHUNKS, -2 * REGION_CHUNKS),
+        Vector2::new(REGION_CHUNKS - 1, REGION_CHUNKS - 1),
+    ));
     assert!(!local(near, source, target));
     assert!(!local(far, source, source));
     world.directory.move_member(member, || target);
@@ -371,25 +375,25 @@ fn only_nearby_transfers_need_their_source_region() {
 fn batch_routes_follow_merges_splits_and_unloads() {
     let mut world = WorldRegions::default();
     let left = Vector2::new(0, 0);
-    let right = Vector2::new(64, 0);
+    let right = Vector2::new(2 * REGION_CHUNKS, 0);
     let mut routes = FxHashMap::default();
     routes.insert(left, None);
     routes.insert(right, None);
     world.load(0, 0);
-    world.load(64, 0);
+    world.load(2 * REGION_CHUNKS, 0);
     world.maintain();
     world.directory.resolve_routes(&mut routes);
     assert_ne!(routes[&left], routes[&right]);
-    world.load(32, 0);
+    world.load(REGION_CHUNKS, 0);
     world.maintain();
     world.directory.resolve_routes(&mut routes);
     assert_eq!(routes[&left], Some(world.route(0, 0)));
     assert_eq!(routes[&left], routes[&right]);
-    world.unload(32, 0);
+    world.unload(REGION_CHUNKS, 0);
     world.maintain();
     world.directory.resolve_routes(&mut routes);
     assert_ne!(routes[&left], routes[&right]);
-    world.unload(64, 0);
+    world.unload(2 * REGION_CHUNKS, 0);
     world.maintain();
     world.directory.resolve_routes(&mut routes);
     assert_eq!(routes[&right], None);
@@ -399,16 +403,17 @@ fn batch_routes_follow_merges_splits_and_unloads() {
 #[test]
 fn adjacent_and_diagonal_cells_merge_across_negative_boundaries() {
     let mut world = WorldRegions::default();
-    world.load(-33, -33);
+    let far_neg = -REGION_CHUNKS - 1;
+    world.load(far_neg, far_neg);
     world.load(0, 0);
     world.maintain();
-    let left = world.route(-33, -33);
+    let left = world.route(far_neg, far_neg);
     let right = world.route(0, 0);
     assert_ne!(left, right);
     world.load(-1, -1);
     world.maintain();
     let merged = world.route(0, 0);
-    assert_eq!(world.route(-33, -33), merged);
+    assert_eq!(world.route(far_neg, far_neg), merged);
     assert_eq!(world.route(-1, -1), merged);
     assert!(!world.directory.is_current(left));
     assert!(!world.directory.is_current(right));
@@ -425,21 +430,21 @@ fn adjacent_and_diagonal_cells_merge_across_negative_boundaries() {
 #[tokio::test]
 async fn removing_a_bridge_splits_membership_and_revokes_parked_operations() {
     let mut world = WorldRegions::default();
-    for x in [0, 32, 64, 256] {
+    for x in [0, REGION_CHUNKS, 2 * REGION_CHUNKS, 256] {
         world.load(x, 0);
     }
     world
         .directory
         .add_member(RegionMember::Entity(7), || Vector2::new(0, 0));
-    world
-        .directory
-        .add_member(RegionMember::Player(7), || Vector2::new(64, 0));
+    world.directory.add_member(RegionMember::Player(7), || {
+        Vector2::new(2 * REGION_CHUNKS, 0)
+    });
     world.maintain();
     let original = world.route(0, 0);
     let unrelated = world.route(256, 0);
     let owner = world.owner(original);
     let session = owner.begin(original).await.unwrap();
-    world.unload(32, 0);
+    world.unload(REGION_CHUNKS, 0);
     world.maintain();
     assert!(!world.directory.is_current(original));
     assert!(matches!(
@@ -447,7 +452,7 @@ async fn removing_a_bridge_splits_membership_and_revokes_parked_operations() {
         Err(SchedulerError::Stopped)
     ));
     let left = world.route(0, 0);
-    let right = world.route(64, 0);
+    let right = world.route(2 * REGION_CHUNKS, 0);
     assert_ne!(left, right);
     assert_eq!(world.route(256, 0), unrelated);
     assert_eq!(
@@ -463,21 +468,26 @@ async fn removing_a_bridge_splits_membership_and_revokes_parked_operations() {
 #[test]
 fn shrinking_a_connected_region_preserves_its_owner() {
     let mut world = WorldRegions::default();
-    for x in [0, 32, 64] {
+    for x in [0, REGION_CHUNKS, 2 * REGION_CHUNKS] {
         world.load(x, 0);
     }
     world.maintain();
     let original = world.route(0, 0);
-    let chunks = [Vector2::new(0, 0), Vector2::new(64, 0)];
+    let chunks = [Vector2::new(0, 0), Vector2::new(2 * REGION_CHUNKS, 0)];
     let revision = world.directory.revision();
     assert!(world.directory.covers_chunks(original, chunks));
-    world.unload(64, 0);
+    world.unload(2 * REGION_CHUNKS, 0);
     world.maintain();
     assert_ne!(world.directory.revision(), revision);
     assert!(!world.directory.covers_chunks(original, chunks));
     assert_eq!(world.route(0, 0), original);
-    assert_eq!(world.route(32, 0), original);
-    assert!(world.directory.region_at(Vector2::new(64, 0)).is_none());
+    assert_eq!(world.route(REGION_CHUNKS, 0), original);
+    assert!(
+        world
+            .directory
+            .region_at(Vector2::new(2 * REGION_CHUNKS, 0))
+            .is_none()
+    );
 }
 
 #[test]
@@ -599,18 +609,26 @@ fn delayed_notifications_read_the_current_position() {
 #[test]
 fn one_batch_can_split_one_region_and_merge_its_fragment_with_another() {
     let mut world = WorldRegions::default();
-    for (x, z) in [(0, 0), (32, 0), (64, 0), (96, 0), (96, 64), (256, 256)] {
+    let c = REGION_CHUNKS;
+    for (x, z) in [
+        (0, 0),
+        (c, 0),
+        (2 * c, 0),
+        (3 * c, 0),
+        (3 * c, 2 * c),
+        (256, 256),
+    ] {
         world.load(x, z);
     }
     world.maintain();
     let first = world.route(0, 0);
-    let second = world.route(96, 64);
+    let second = world.route(3 * c, 2 * c);
     let unrelated = world.route(256, 256);
-    world.unload(32, 0);
-    world.load(64, 32);
+    world.unload(c, 0);
+    world.load(2 * c, c);
     world.maintain();
-    assert_ne!(world.route(0, 0), world.route(64, 0));
-    assert_eq!(world.route(64, 0), world.route(96, 64));
+    assert_ne!(world.route(0, 0), world.route(2 * c, 0));
+    assert_eq!(world.route(2 * c, 0), world.route(3 * c, 2 * c));
     assert_eq!(world.route(256, 256), unrelated);
     assert!(!world.directory.is_current(first));
     assert!(!world.directory.is_current(second));
@@ -655,11 +673,11 @@ fn merge_waits_for_state_steps_without_holding_the_directory_lock() {
     };
     let mut world = WorldRegions::default();
     world.load(0, 0);
-    world.load(64, 0);
+    world.load(2 * REGION_CHUNKS, 0);
     world.maintain();
     let original = world.route(0, 0);
     let owner = world.owner(original);
-    world.load(32, 0);
+    world.load(REGION_CHUNKS, 0);
     let (entered, started) = mpsc::channel();
     let (release, resume) = mpsc::channel();
     std::thread::scope(|threads| {
@@ -685,7 +703,7 @@ fn merge_waits_for_state_steps_without_holding_the_directory_lock() {
         step.join().unwrap();
         update.join().unwrap();
     });
-    assert_eq!(world.route(0, 0), world.route(64, 0));
+    assert_eq!(world.route(0, 0), world.route(2 * REGION_CHUNKS, 0));
 }
 
 #[test]
@@ -693,13 +711,13 @@ fn consecutive_deferrals_assign_each_merged_cell_to_one_turn() {
     for merge_first in [false, true] {
         let mut world = WorldRegions::default();
         world.load(0, 0);
-        world.load(64, 0);
+        world.load(2 * REGION_CHUNKS, 0);
         world.maintain();
         let original = world.directory.tick_route_snapshot();
         let left = world.route(0, 0);
         let mut deferred = DeferredRegions::default();
         let bridge = |world: &mut WorldRegions| {
-            world.load(32, 0);
+            world.load(REGION_CHUNKS, 0);
             world.maintain();
         };
         if merge_first {
@@ -719,7 +737,7 @@ fn consecutive_deferrals_assign_each_merged_cell_to_one_turn() {
             &std::iter::once(world.route(0, 0)).collect(),
             Some(&merged),
         );
-        for x in [0, 32, 64] {
+        for x in [0, REGION_CHUNKS, 2 * REGION_CHUNKS] {
             let chunk = Vector2::new(x, 0);
             assert!(deferred.contains_chunk(chunk));
             assert_eq!(first.contains_chunk(chunk), x != 0);
@@ -735,22 +753,23 @@ fn consecutive_deferrals_assign_each_merged_cell_to_one_turn() {
 #[test]
 fn late_turns_keep_their_original_cells_after_their_regions_merge() {
     let mut world = WorldRegions::default();
-    for x in [-64, 0, 64, 256] {
+    let c = REGION_CHUNKS;
+    for x in [-2 * c, 0, 2 * c, 256] {
         world.load(x, 0);
     }
     world.maintain();
     let snapshot = world.directory.tick_route_snapshot();
-    let [west, center, east, far] = [-64, 0, 64, 256].map(|x| world.route(x, 0));
+    let [west, center, east, far] = [-2 * c, 0, 2 * c, 256].map(|x| world.route(x, 0));
     let mut deferred = DeferredRegions::default();
     let earlier = world
         .directory
         .defer_regions(&mut deferred, &std::iter::once(west).collect());
-    world.load(-32, 0);
-    world.load(32, 0);
+    world.load(-c, 0);
+    world.load(c, 0);
     world.maintain();
     let merged = world.route(0, 0);
-    assert_eq!(world.route(-64, 0), merged);
-    assert_eq!(world.route(64, 0), merged);
+    assert_eq!(world.route(-2 * c, 0), merged);
+    assert_eq!(world.route(2 * c, 0), merged);
 
     let owners = [(west, 0), (center, 1), (east, 2), (far, 2)]
         .into_iter()
@@ -760,12 +779,12 @@ fn late_turns_keep_their_original_cells_after_their_regions_merge() {
         .defer_turns_from_snapshot(&mut deferred, &owners, Some(&snapshot));
     assert!(!late.contains_key(&0));
     assert!(!late[&1].contains(merged) && !late[&2].contains(merged));
-    for x in [-64, -32, 0, 32, 64, 256] {
+    for x in [-2 * c, -c, 0, c, 2 * c, 256] {
         let chunk = Vector2::new(x, 0);
-        assert_eq!(!earlier.contains_chunk(chunk), x == -64);
+        assert_eq!(!earlier.contains_chunk(chunk), x == -2 * c);
         assert_eq!(!late[&1].contains_chunk(chunk), x == 0);
-        assert_eq!(!late[&2].contains_chunk(chunk), x == 64 || x == 256);
-        assert_eq!(deferred.contains_chunk(chunk), x != -32 && x != 32);
+        assert_eq!(!late[&2].contains_chunk(chunk), x == 2 * c || x == 256);
+        assert_eq!(deferred.contains_chunk(chunk), x != -c && x != c);
     }
 }
 
@@ -774,7 +793,7 @@ async fn cancelled_merge_resumes_before_publishing_replacement_owners() {
     use std::{sync::mpsc, time::Duration};
     let mut world = WorldRegions::default();
     world.load(0, 0);
-    world.load(64, 0);
+    world.load(2 * REGION_CHUNKS, 0);
     world.maintain();
     let original = world.route(0, 0);
     let snapshot = world.directory.tick_route_snapshot();
@@ -792,7 +811,7 @@ async fn cancelled_merge_resumes_before_publishing_replacement_owners() {
             .unwrap();
     });
     ready.await.unwrap();
-    world.load(32, 0);
+    world.load(REGION_CHUNKS, 0);
     let mut update = Box::pin(world.directory.maintain(|pos| world.loaded.contains(&pos)));
     let pending = futures::poll!(&mut update).is_pending();
     let unpublished = world.directory.region_at(Vector2::new(0, 0)).is_none();
@@ -816,7 +835,7 @@ async fn cancelled_merge_resumes_before_publishing_replacement_owners() {
     assert!(pending);
     assert!(unpublished);
     assert_ne!(world.route(0, 0), original);
-    assert_eq!(world.route(0, 0), world.route(64, 0));
+    assert_eq!(world.route(0, 0), world.route(2 * REGION_CHUNKS, 0));
     let mut deferred = DeferredRegions::default();
     let late = world.directory.defer_regions_from_snapshot(
         &mut deferred,
@@ -825,7 +844,7 @@ async fn cancelled_merge_resumes_before_publishing_replacement_owners() {
     );
     assert!(deferred.contains(world.route(0, 0)));
     assert!(!late.contains_chunk(Vector2::new(0, 0)));
-    assert!(late.contains_chunk(Vector2::new(64, 0)));
+    assert!(late.contains_chunk(Vector2::new(2 * REGION_CHUNKS, 0)));
     assert!(matches!(
         session.step(None, |(), _| ()),
         Err(SchedulerError::Stopped)
@@ -1222,13 +1241,15 @@ fn a_body_in_an_empty_cell_still_requires_its_merged_source() {
     let mut world = WorldRegions::default();
     let member = RegionMember::Entity(7);
     world.load(0, 0);
-    world.load(32, 0);
+    world.load(REGION_CHUNKS, 0);
     world.directory.add_member(member, || Vector2::new(0, 0));
     world.maintain();
     let source = world.route(0, 0);
-    assert_eq!(world.route(32, 0), source);
-    world.directory.move_member(member, || Vector2::new(63, 0));
-    let edge = Vector2::new(64, 0);
+    assert_eq!(world.route(REGION_CHUNKS, 0), source);
+    world
+        .directory
+        .move_member(member, || Vector2::new(2 * REGION_CHUNKS - 1, 0));
+    let edge = Vector2::new(2 * REGION_CHUNKS, 0);
     assert_eq!(world.directory.routes_in_area(edge, edge), [source]);
 }
 
@@ -1280,7 +1301,7 @@ async fn a_foreign_region_cannot_start_an_irreversible_drain() -> Result<(), Sch
 async fn a_moving_member_cannot_hide_a_retiring_source() {
     let mut world = WorldRegions::default();
     let member = RegionMember::Entity(7);
-    for x in [0, 64, 320] {
+    for x in [0, 2 * REGION_CHUNKS, 320] {
         world.load(x, 0);
     }
     world.directory.add_member(member, || Vector2::new(0, 0));
@@ -1289,7 +1310,7 @@ async fn a_moving_member_cannot_hide_a_retiring_source() {
     let owner = world.owner(source);
     let session = owner.begin(source).await.unwrap();
     let retained = session.context().retain().unwrap();
-    world.load(32, 0);
+    world.load(REGION_CHUNKS, 0);
     let mut merge = std::pin::pin!(world.directory.maintain(|pos| world.loaded.contains(&pos)));
     assert!(futures::poll!(&mut merge).is_pending());
     let target = Vector2::new(320, 0);
@@ -1304,4 +1325,45 @@ async fn a_moving_member_cannot_hide_a_retiring_source() {
     );
     drop(retained);
     merge.await.unwrap();
+}
+
+#[test]
+fn intra_region_chunk_backed_move_skips_maintenance_until_unload() {
+    use pumpkin_util::math::vector3::Vector3;
+
+    let mut world = WorldRegions::default();
+    let member = RegionMember::Player(9);
+    world.load(0, 0);
+    world.load(-1, 0);
+    world.directory.add_member(member, || Vector2::new(0, 0));
+    world.maintain();
+    let route = world.route(0, 0);
+    assert_eq!(world.route(-1, 0), route);
+    let rev = world.directory.revision();
+
+    let bounds = BoundingBox::new(Vector3::new(-0.8, 64.0, 0.2), Vector3::new(-0.2, 65.8, 0.8));
+    world
+        .directory
+        .move_member_with_bounds(member, || (Vector2::new(-1, 0), Some(bounds)));
+    assert!(!world.directory.needs_maintenance());
+    assert_eq!(world.directory.revision(), rev);
+    assert_eq!(
+        world.directory.published_region_for_member(member),
+        Some(route)
+    );
+    assert!(world.directory.covers_member_area(
+        route,
+        member,
+        Vector2::new(-1, 0),
+        Vector2::new(0, 0)
+    ));
+
+    world.unload(0, 0);
+    assert!(world.directory.needs_maintenance());
+    world.maintain();
+    assert_eq!(
+        world.directory.published_region_for_member(member),
+        Some(world.route(-1, 0))
+    );
+    assert!(world.directory.region_at(Vector2::new(0, 0)).is_none());
 }
