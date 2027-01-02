@@ -1299,6 +1299,54 @@ impl RegionDirectory {
         directory.route_at(*directory.members.get(&member)?)
     }
 
+    /// Returns the only ready region if every member is published in it.
+    #[must_use]
+    pub fn all_members_in_single_region(
+        &self,
+        members: impl IntoIterator<Item = RegionMember>,
+    ) -> Option<RegionRoute> {
+        let directory = self
+            .directory
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if directory.regions.len() != 1 {
+            return None;
+        }
+        let region = directory.regions.values().next()?;
+        if !region.ready {
+            return None;
+        }
+        let route = region.scheduler.route();
+        members
+            .into_iter()
+            .all(|member| {
+                directory
+                    .members
+                    .get(&member)
+                    .is_some_and(|&cell| directory.route_at(cell) == Some(route))
+            })
+            .then_some(route)
+    }
+
+    /// Checks under one lock that a member is published in `route` and its current chunk is in `route`.
+    #[must_use]
+    pub fn member_in_route(
+        &self,
+        member: RegionMember,
+        chunk: ChunkPos,
+        route: RegionRoute,
+    ) -> bool {
+        let directory = self
+            .directory
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        directory
+            .members
+            .get(&member)
+            .is_some_and(|&cell| directory.route_at(cell) == Some(route))
+            && directory.route_at(cell_at(chunk)) == Some(route)
+    }
+
     #[must_use]
     pub fn has_pending_transfers(&self) -> bool {
         self.moved_members.is_non_empty()

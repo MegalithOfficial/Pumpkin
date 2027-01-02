@@ -100,6 +100,7 @@ impl RegionOwnerToken<'_> {
 }
 
 struct RegionState<S> {
+    status: Arc<OperationStatus>,
     state: Option<S>,
     revision: u64,
     active: bool,
@@ -169,6 +170,7 @@ impl<S: Send> ReservationState for Mutex<RegionState<S>> {
 }
 
 struct OperationStatus {
+    active: AtomicBool,
     running: AtomicBool,
     completed: AtomicU64,
     progress: tokio::sync::Notify,
@@ -453,6 +455,15 @@ impl RegionContext {
             .find(|owner| {
                 owner.inner.owner.as_ptr() == target && owner.inner.session.strong_count() != 0
             })
+    }
+
+    /// Returns whether this context's region reservation is still active.
+    #[must_use]
+    pub fn is_active(&self) -> bool {
+        self.inner
+            .session
+            .upgrade()
+            .is_some_and(|session| session.status.active.load(Ordering::Acquire))
     }
 
     /// Keeps this region and the regions held by callers and group members
@@ -912,6 +923,7 @@ impl<S> RegionState<S> {
     fn invalidate<const N: usize>(mut states: [MutexGuard<'_, Self>; N]) {
         let notifications = states.each_mut().map(|state| {
             state.active = false;
+            state.status.active.store(false, Ordering::Release);
             (state.driver.take(), state.stopped.take())
         });
         // A queued callback on either side of a transfer can retain both
@@ -982,15 +994,18 @@ impl<S: Send + 'static> RegionOwner<S> {
     #[must_use]
     pub fn new(route: RegionRoute, state: S) -> Self {
         let (stop, stopped) = oneshot::channel();
+        let status = Arc::new(OperationStatus {
+            active: AtomicBool::new(true),
+            running: AtomicBool::new(false),
+            completed: AtomicU64::new(0),
+            progress: tokio::sync::Notify::new(),
+            stopped: stopped.shared(),
+        });
         Self {
-            status: Arc::new(OperationStatus {
-                running: AtomicBool::new(false),
-                completed: AtomicU64::new(0),
-                progress: tokio::sync::Notify::new(),
-                stopped: stopped.shared(),
-            }),
+            status: status.clone(),
             route,
             state: Arc::new(Mutex::new(RegionState {
+                status,
                 state: Some(state),
                 revision: 0,
                 active: true,
@@ -1082,10 +1097,7 @@ impl<S: Send + 'static> RegionOwner<S> {
 
     #[must_use]
     pub fn is_active(&self) -> bool {
-        self.state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .active
+        self.status.active.load(Ordering::Acquire)
     }
 
     /// Rejects new access and wakes callers waiting to start an operation.

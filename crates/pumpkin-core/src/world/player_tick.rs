@@ -132,6 +132,13 @@ impl PlayerTurn {
         (directory.region_at(entity.chunk_pos.load()) == Some(published)).then_some(published)
     }
 
+    fn in_route(&self, world: &World, route: RegionRoute) -> bool {
+        let entity = self.player.get_entity();
+        world
+            .regions()
+            .member_in_route(entity.region_member(), entity.chunk_pos.load(), route)
+    }
+
     fn process_packets(
         &mut self,
         world: &Arc<World>,
@@ -144,6 +151,7 @@ impl PlayerTurn {
         if matches!(player.client.as_ref(), ClientPlatform::SimulatedPlayer(_)) {
             return TurnResult::Done;
         }
+        let entity = player.get_entity();
         while self.remaining > 0 || self.pending.is_some() {
             if self.pending.is_none() {
                 let Some(raw) = player.inbound_packets.pop() else {
@@ -151,11 +159,17 @@ impl PlayerTurn {
                 };
                 self.remaining -= 1;
                 if server.plugin_manager.has_handlers::<PacketReceivedEvent>() {
+                    let before_rev = context.map(|_| world.regions().revision());
+                    let prev_chunk = entity.chunk_pos.load();
                     self.pending = player.filter_inbound_packet(server, raw);
                     if !self.active(world, true) {
                         break;
                     }
-                    if context.is_some_and(|ctx| self.current_route(world) != Some(ctx.route())) {
+                    if let Some(ctx) = context
+                        && (entity.chunk_pos.load() != prev_chunk
+                            || Some(world.regions().revision()) != before_rev)
+                        && !self.in_route(world, ctx.route())
+                    {
                         return TurnResult::Retry;
                     }
                 } else {
@@ -165,6 +179,8 @@ impl PlayerTurn {
             let Some(packet) = self.pending.as_ref() else {
                 continue;
             };
+            let before_rev = context.map(|_| world.regions().revision());
+            let prev_chunk = entity.chunk_pos.load();
             let mut regions =
                 context.map_or_else(PacketRegions::default, |ctx| PacketRegions::new(world, ctx));
             regions.pending_interaction = self.pending_interaction.take();
@@ -181,7 +197,10 @@ impl PlayerTurn {
                 if !self.active(world, true) {
                     break;
                 }
-                if self.current_route(world) != Some(context.route()) {
+                if (entity.chunk_pos.load() != prev_chunk
+                    || Some(world.regions().revision()) != before_rev)
+                    && !self.in_route(world, context.route())
+                {
                     return TurnResult::Retry;
                 }
             } else if player.client.closed() {
@@ -215,16 +234,10 @@ impl World {
     /// A single owner makes dependency planning unnecessary. Workers still recheck ownership.
     pub(super) fn single_player_region<'a>(
         &self,
-        mut players: impl Iterator<Item = &'a Arc<Player>>,
+        players: impl Iterator<Item = &'a Arc<Player>>,
     ) -> Option<RegionRoute> {
-        let directory = self.regions();
-        let route = directory.single_region()?;
-        players
-            .all(|player| {
-                directory.published_region_for_member(player.get_entity().region_member())
-                    == Some(route)
-            })
-            .then_some(route)
+        self.regions()
+            .all_members_in_single_region(players.map(|player| player.get_entity().region_member()))
     }
 
     pub(super) fn player_turn_routes(
@@ -544,10 +557,26 @@ impl World {
                     .chain(idle.iter().map(AsRef::as_ref)),
             )
         });
+        let directory = self.regions();
+        let single_route = context.route();
+        let only_region = directory.is_only_region(single_route);
+        let fast_context = RegionContext::current().is_some_and(|cur| cur.route() == single_route);
         let mut retry = Vec::new();
         for mut turn in turns {
             if !turn.active(self, packet_viewers.is_some()) {
                 continue;
+            }
+            if only_region && !directory.needs_maintenance() {
+                if !turn.in_route(self, single_route) {
+                    retry.push(turn);
+                    continue;
+                }
+                if fast_context && context.is_active() {
+                    if !matches!(work(self, &mut turn, context), TurnResult::Done) {
+                        retry.push(turn);
+                    }
+                    continue;
+                }
             }
             let Some(route) = turn.current_route(self) else {
                 retry.push(turn);

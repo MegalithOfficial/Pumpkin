@@ -643,12 +643,14 @@ impl World {
         }
         let independent = time.filter(|_| Self::independent_ticks(server));
         let mut deferred = ticks.begin_tick(self, independent).await?;
+        let multi_region = independent.is_some()
+            && (!ticks.is_idle() || !deferred.is_empty() || self.regions().has_multiple_regions());
         if self.has_pending_block_updates() {
             self.flush_tick_blocks_except(&deferred).await?;
             self.scan_tick_pois(&deferred).await?;
         }
         let t_packets = std::time::Instant::now();
-        let packets = if let Some(time) = independent {
+        let packets = if multi_region && let Some(time) = independent {
             self.tick_player_groups(server, &mut ticks, &mut deferred, time, true)
                 .await?
         } else {
@@ -657,8 +659,11 @@ impl World {
             None
         };
         let packet_elapsed = t_packets.elapsed();
-        self.tick_world_environment(&deferred, independent.map(|_| &mut *ticks))
-            .await?;
+        self.tick_world_environment(
+            &deferred,
+            (multi_region && independent.is_some()).then_some(&mut *ticks),
+        )
+        .await?;
         let level = self.level.clone();
         if !level.light_engine.queues_empty() {
             server
@@ -666,7 +671,7 @@ impl World {
                 .run_single_threaded(move || level.light_engine.drain_queued(&level))
                 .await?;
         }
-        if let Some(time) = independent {
+        if multi_region && let Some(time) = independent {
             let snapshot = self.level.begin_regional_chunk_tick();
             if let Some(ready) = packets {
                 let _ = ready.send((super::spawn_persistent(self), snapshot.clone()));
@@ -703,7 +708,13 @@ impl World {
             .await?;
 
         self.finish_world_tick().await?;
-        self.maintain_regions().await?;
+        if independent.is_some() {
+            if ticks.is_idle() {
+                self.try_maintain_regions()?;
+            }
+        } else {
+            self.maintain_regions().await?;
+        }
         let total_elapsed = start.elapsed();
 
         if total_elapsed.as_millis() > 50 {
@@ -937,6 +948,7 @@ impl World {
         active: &TickingChunks,
     ) -> Result<(), super::region::RegionAccessError> {
         let regional = server.advanced_config.world.region_tick_scheduler
+            && self.regions().has_multiple_regions()
             && !entity_islands::plugins_observe_entity_ticks(&server.plugin_manager);
         let batches = if regional {
             let active = active.clone();
@@ -1273,15 +1285,16 @@ impl World {
             return Ok(());
         }
         let regional = server.advanced_config.world.region_tick_scheduler;
-        let batched = regional || plugins_observe_world_tick(&server.plugin_manager);
-        if batched {
+        if regional && self.regions().needs_maintenance() {
+            self.publish_player_routes(players).await?;
+        }
+        let split_regions = regional && self.regions().has_multiple_regions();
+        if split_regions {
             let ticking_server = server.clone();
             self.run_player_batches(players.to_vec(), move |_, player| {
                 player.tick_with_chunk_deadline(&ticking_server, terrain_deadline);
             })
             .await?;
-        }
-        if regional {
             self.publish_player_routes(players).await?;
             // Everyone in the group must finish pushing before anyone picks
             // up an item. A lone player can do both in the same turn.
@@ -1296,6 +1309,14 @@ impl World {
             )
             .await?;
         } else {
+            let batched = !regional && plugins_observe_world_tick(&server.plugin_manager);
+            if batched {
+                let ticking_server = server.clone();
+                self.run_player_batches(players.to_vec(), move |_, player| {
+                    player.tick_with_chunk_deadline(&ticking_server, terrain_deadline);
+                })
+                .await?;
+            }
             let players = players.to_vec();
             let ticking_server = server.clone();
             self.run_all_regions(move |world| {
@@ -1313,21 +1334,32 @@ impl World {
                         drop(phase_guard);
                         players.iter().for_each(tick);
                     } else {
+                        let context = pumpkin_scheduler::RegionContext::current();
                         let unload_hold = world.level.hold_unloads();
                         let groups = unload_hold.with_chunk_read_cache(|| {
                             players::PlayerTickGroups::collect(&world, &players)
                         });
                         groups.readers.par_chunks(64).for_each(|chunk| {
-                            unload_hold.with_chunk_read_cache(|| {
-                                for &index in chunk {
-                                    tick(&players[index]);
-                                }
-                            });
+                            pumpkin_scheduler::RegionContext::with_optional(
+                                context.clone(),
+                                || {
+                                    unload_hold.with_chunk_read_cache(|| {
+                                        for &index in chunk {
+                                            tick(&players[index]);
+                                        }
+                                    });
+                                },
+                            );
                         });
                         groups.local.par_iter().for_each(|group| {
-                            for &index in group {
-                                tick(&players[index]);
-                            }
+                            pumpkin_scheduler::RegionContext::with_optional(
+                                context.clone(),
+                                || {
+                                    for &index in group {
+                                        tick(&players[index]);
+                                    }
+                                },
+                            );
                         });
                         drop(unload_hold);
                         for index in groups.serial {
@@ -1530,12 +1562,17 @@ impl World {
         players: Arc<PlayerRegistry>,
         active: TickingChunks,
     ) -> Result<(usize, TickingChunks), super::region::RegionAccessError> {
-        if !server.advanced_config.world.region_tick_scheduler {
-            self.maintain_regions().await?;
-            let server = server.clone();
-            return self
-                .run_simulation(move |world| {
-                    let plan = world.prepare_entity_ticks(&server, &players, active);
+        let regional = server.advanced_config.world.region_tick_scheduler;
+        if !regional || !self.regions().has_multiple_regions() {
+            if !regional || self.regions().needs_maintenance() {
+                self.maintain_regions().await?;
+            }
+            if !regional || !self.regions().has_multiple_regions() {
+                let server = server.clone();
+                let run = move |world: Arc<Self>| {
+                    let plan =
+                        world.prepare_entity_ticks_with_mode(&server, &players, active, false);
+                    let context = pumpkin_scheduler::RegionContext::current();
                     let tick = |index| {
                         world
                             .tick_entity_turn(&plan, index, &server, None)
@@ -1544,12 +1581,14 @@ impl World {
                     let unload_hold = world.level.hold_unloads();
                     if let Some(islands) = &plan.islands {
                         islands.islands.par_iter().with_max_len(1).try_for_each(|batch| {
-                            unload_hold.with_chunk_read_cache(|| {
-                                let _vis_cap = (!plan.planned_high_visibility).then(
-                                    crate::entity::ai::target_predicate::ParallelVisibilityCapGuard::enter,
-                                );
-                                let _scope = EntityTickScope;
-                                batch.iter().copied().try_for_each(tick)
+                            pumpkin_scheduler::RegionContext::with_optional(context.clone(), || {
+                                unload_hold.with_chunk_read_cache(|| {
+                                    let _vis_cap = (!plan.planned_high_visibility).then(
+                                        crate::entity::ai::target_predicate::ParallelVisibilityCapGuard::enter,
+                                    );
+                                    let _scope = EntityTickScope;
+                                    batch.iter().copied().try_for_each(tick)
+                                })
                             })
                         })?;
                     } else {
@@ -1560,15 +1599,23 @@ impl World {
                     }
                     drop(unload_hold);
                     world.finish_entity_ticks(&plan);
-                    Ok((plan.entity_count, plan.active_chunks))
-                })
-                .await?;
+                    Ok::<_, pumpkin_scheduler::SchedulerError>((
+                        plan.entity_count,
+                        plan.active_chunks,
+                    ))
+                };
+                return if regional {
+                    Ok(self.run_all_regions(run).await??)
+                } else {
+                    Ok(self.run_simulation(run).await??)
+                };
+            }
         }
 
         let planning = server.clone();
         let plan = self
             .run_simulation(move |world| {
-                Arc::new(world.prepare_entity_ticks(&planning, &players, active))
+                Arc::new(world.prepare_entity_ticks_with_mode(&planning, &players, active, true))
             })
             .await?;
         self.tick_entity_groups(plan.clone(), server.clone())
@@ -1695,6 +1742,21 @@ impl World {
         players: &[Arc<crate::entity::player::Player>],
         active_chunks: TickingChunks,
     ) -> EntityTicks {
+        self.prepare_entity_ticks_with_mode(
+            server,
+            players,
+            active_chunks,
+            server.advanced_config.world.region_tick_scheduler,
+        )
+    }
+
+    fn prepare_entity_ticks_with_mode(
+        self: &Arc<Self>,
+        server: &Arc<Server>,
+        players: &[Arc<crate::entity::player::Player>],
+        active_chunks: TickingChunks,
+        regional: bool,
+    ) -> EntityTicks {
         let entities_to_tick = self.entities.load_full();
         self.refresh_island_world_caches(&entities_to_tick);
         if let Some(selection) = &active_chunks.entities {
@@ -1720,7 +1782,6 @@ impl World {
                         && despawns_in_peaceful(entity.as_ref()))
             })
         };
-        let regional = server.advanced_config.world.region_tick_scheduler;
         // Include idle protectors: a hit can change blocks near a distant heart.
         let passive_writers: Vec<_> = if regional {
             entities_to_tick
@@ -2026,6 +2087,34 @@ impl World {
             return Ok(0);
         }
         if server.advanced_config.world.region_tick_scheduler {
+            if !self.regions().has_multiple_regions() {
+                let count = self
+                    .run_all_regions(move |world| {
+                        let block_entities = world.block_entities_to_tick(&active_chunks);
+                        let count = block_entities.len();
+                        if count != 0 {
+                            world.apply_block_entity_ticks(&block_entities);
+                        }
+                        if world.block_entities.len() < active_chunks.area.len() {
+                            world.flush_changed_block_entities(|queues| {
+                                queues.drain_matching(|pos| active_chunks.contains(pos))
+                            });
+                        } else {
+                            world.flush_block_entities_in(
+                                active_chunks
+                                    .area
+                                    .iter()
+                                    .filter(|&&pos| active_chunks.includes(pos)),
+                            );
+                        }
+                        count
+                    })
+                    .await?;
+                if self.level.chunk_save_hook.load().is_none() {
+                    self.attach_level_hooks();
+                }
+                return Ok(count);
+            }
             let loaded = self.level.loaded_active_chunks(&active_chunks.area);
             let chunks = loaded
                 .iter()
@@ -3145,7 +3234,8 @@ mod tests {
         let folder = tempfile::tempdir()?;
         let server = test_support::regional_server(&folder).await?;
         let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
-        let chunks = [Vector2::new(0, 0), Vector2::new(64, 0)];
+        let c = pumpkin_world::region::REGION_CHUNKS;
+        let chunks = [Vector2::new(0, 0), Vector2::new(2 * c, 0)];
         for pos in chunks {
             world
                 .level
@@ -3162,11 +3252,11 @@ mod tests {
         ticks.precipitation = crate::world::Precipitation::Samples(vec![BlockPos::new(0, 0, 0)]);
         let pending = world.try_apply_weather_and_spawning(ticks)?;
         assert!(pending.is_some());
-        let middle = Vector2::new(32, 0);
+        let middle = Vector2::new(c, 0);
         world
             .level
             .loaded_chunks
-            .insert(middle, ChunkData::empty_sync(32, 0));
+            .insert(middle, ChunkData::empty_sync(c, 0));
         // Cancel the merge after it has stopped the old regions, while
         // the callback still prevents it from publishing their replacement.
         let mut merge = Box::pin(world.level.maintain_regions_for([middle]));
@@ -3273,8 +3363,9 @@ mod tests {
         let server = test_support::regional_server(&folder).await?;
         let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
         // The two adjacent cells share a region. The distant cell has its own.
+        let c = pumpkin_world::region::REGION_CHUNKS;
         let chunks = [
-            Vector2::new(-32, 0),
+            Vector2::new(-c, 0),
             Vector2::new(0, 0),
             Vector2::new(256, 0),
         ];
