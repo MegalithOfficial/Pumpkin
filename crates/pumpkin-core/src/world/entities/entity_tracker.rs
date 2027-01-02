@@ -2695,7 +2695,7 @@ pub(in crate::world) struct TrackingBatch {
 
 impl TrackingBatch {
     pub(in crate::world) fn routes(&self, world: &World) -> Option<Vec<RegionRoute>> {
-        Self::routes_for(world, &self.players, &self.entities)
+        Self::routes_for(world, &self.players, &self.entities, None)
     }
 
     pub(in crate::world) fn current_player(world: &World, player: &Arc<Player>) -> bool {
@@ -2733,15 +2733,40 @@ impl TrackingBatch {
         world: &World,
         players: &[Arc<Player>],
         entities: &[Arc<TrackedEntity>],
+        known_group: Option<(u64, RegionRoute)>,
     ) -> Option<Vec<RegionRoute>> {
         let directory = world.regions();
+        let revision = directory.revision();
+        let no_transfers = !directory.has_pending_transfers();
+        if no_transfers
+            && !directory.needs_maintenance()
+            && let Some(only) = directory.single_region()
+            && (entities.is_empty() || known_group == Some((revision, only)))
+        {
+            if !players
+                .iter()
+                .all(|player| Self::current_player(world, player))
+            {
+                return None;
+            }
+            if directory.revision() != revision {
+                return None;
+            }
+            return Some(if players.is_empty() && entities.is_empty() {
+                Vec::new()
+            } else {
+                vec![only]
+            });
+        }
         let mut routes = FxHashSet::default();
+        let mut seen_viewers = FxHashSet::default();
         for player in players {
             if !Self::current_player(world, player) {
                 return None;
             }
             let member = player.get_entity().region_member();
             let route = directory.published_region_for_member(member)?;
+            seen_viewers.insert(member);
             routes.insert(route);
             let (min, max) = watched_chunk_bounds(player);
             if !directory.covers_member_area(route, member, min, max) {
@@ -2750,26 +2775,38 @@ impl TrackingBatch {
         }
         if players.len() < world.players.load().len() {
             for viewer in Self::destination_viewers(world, entities) {
-                routes.insert(
-                    directory.published_region_for_member(viewer.get_entity().region_member())?,
-                );
+                let member = viewer.get_entity().region_member();
+                if seen_viewers.insert(member) {
+                    routes.insert(directory.published_region_for_member(member)?);
+                }
             }
         }
+        let group_static = !entities.is_empty()
+            && no_transfers
+            && known_group.is_some_and(|(rev, _)| rev == revision);
+        if group_static && let Some((_, route)) = known_group {
+            routes.insert(route);
+        }
         for tracked in entities {
-            let entity = tracked.entity.get_entity();
-            routes.insert(directory.published_region_for_member(entity.region_member())?);
-            routes.extend(directory.region_at(entity.chunk_pos.load()));
+            if !group_static {
+                let entity = tracked.entity.get_entity();
+                routes.insert(directory.published_region_for_member(entity.region_member())?);
+                routes.extend(directory.region_at(entity.chunk_pos.load()));
+            }
             for viewer in tracked
                 .seen_by
                 .read()
                 .unwrap_or_else(PoisonError::into_inner)
                 .values()
             {
-                routes.insert(
-                    directory
-                        .published_region_for_member(viewer.player.get_entity().region_member())?,
-                );
+                let member = viewer.player.get_entity().region_member();
+                if seen_viewers.insert(member) {
+                    routes.insert(directory.published_region_for_member(member)?);
+                }
             }
+        }
+        if group_static && directory.revision() != revision {
+            return None;
         }
         Some(routes.into_iter().collect())
     }
@@ -3314,6 +3351,31 @@ impl EntityTracker {
         partial: bool,
     ) {
         let regional = RegionContext::current().is_some();
+        let server = world.server.upgrade();
+        let mut observed_packets = server.as_ref().is_some_and(|server| {
+            server
+                .plugin_manager
+                .has_handlers::<crate::plugin::server::packet::PacketSentEvent>()
+        });
+        // Hold the registration barrier when fanning out across Rayon workers so a
+        // PacketSentEvent handler cannot register mid-pass.
+        let _phase_guard = if !observed_packets {
+            let guard = server
+                .as_ref()
+                .map(|server| server.plugin_manager.read_handler_registry());
+            observed_packets = server.as_ref().is_some_and(|server| {
+                server
+                    .plugin_manager
+                    .has_handlers::<crate::plugin::server::packet::PacketSentEvent>()
+            });
+            guard
+        } else {
+            None
+        };
+        // Keep callbacks on the caller's worker when PacketSentEvent is observed.
+        // Small regional batches already run in parallel across regions.
+        let serial =
+            observed_packets || (regional && tracked_entities.len() < 128 && players.len() < 16);
 
         let build_all_index = players.len() > 8;
         let mut all_snapshots: Vec<PlayerViewSnapshot<'_>> = Vec::with_capacity(players.len());
@@ -3350,12 +3412,7 @@ impl EntityTracker {
         // Flush coalesced player moves to already-paired viewers BEFORE pairing new viewers
         // and BEFORE flushing recovering slow viewers, so neither newly paired nor recovering
         // viewers receive a relative delta on top of an absolute snapshot of the new position.
-        let observed_packets = world.server.upgrade().is_some_and(|server| {
-            server
-                .plugin_manager
-                .has_handlers::<crate::plugin::server::packet::PacketSentEvent>()
-        });
-        if !regional && !observed_packets && players.len() >= 16 {
+        if !serial && !observed_packets && players.len() >= 16 {
             const DEFER_AT: usize = 64 * 1024;
             let player_count = players.len();
             let shards: Vec<PlayerMoveShard> = tracked_entities
@@ -3479,7 +3536,7 @@ impl EntityTracker {
                     tracked.flush_player_moves(world);
                 }
             };
-            if regional {
+            if serial {
                 tracked_entities.iter().for_each(flush_player_move);
             } else {
                 tracked_entities.par_iter().for_each(|tracked| {
@@ -3517,8 +3574,8 @@ impl EntityTracker {
             })
         };
         // Pairing can invoke plugins. Keep callbacks in the current region
-        // on the same worker so they run in order.
-        let moved_player_ids: FxHashSet<i32> = if regional {
+        // on the same worker when PacketSentEvent is observed.
+        let moved_player_ids: FxHashSet<i32> = if serial {
             tracked_entities
                 .iter()
                 .zip(entity_moved.iter_mut())
@@ -3574,7 +3631,7 @@ impl EntityTracker {
                     );
                 }
             };
-            if regional {
+            if serial {
                 tracked_entities
                     .iter()
                     .zip(entity_moved.iter())
@@ -3595,7 +3652,7 @@ impl EntityTracker {
                 tracked.entity.get_entity().send_dirty_entity_data();
             }
         };
-        if regional {
+        if serial {
             tracked_entities.iter().for_each(send_changes);
         } else {
             tracked_entities.par_iter().for_each(|tracked| {

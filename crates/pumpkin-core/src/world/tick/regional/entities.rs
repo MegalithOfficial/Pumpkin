@@ -242,6 +242,7 @@ impl TickWork {
                 world,
                 std::slice::from_ref(player),
                 &[],
+                None,
             )?);
             if routes.iter().any(|&other| other != route) {
                 routes.push(route);
@@ -270,7 +271,12 @@ impl TickWork {
             if sole_owner != Some(route)
                 && region.entities.iter().any(|tracked| tracked.has_viewers())
             {
-                let routes = TrackingBatch::routes_for(world, &[], &region.entities)?;
+                let routes = TrackingBatch::routes_for(
+                    world,
+                    &[],
+                    &region.entities,
+                    Some((self.tracking.revision, route)),
+                )?;
                 if routes.iter().any(|&other| other != route) {
                     links.push(routes);
                 }
@@ -445,13 +451,19 @@ impl LocalEntityTicks {
 impl EntityTickBatch {
     /// Movement can bring viewers from another region into range.
     fn track_local(&self, world: &World, work: &TickWork, context: &RegionContext) -> bool {
-        let tracked = match self.tracking.as_slice() {
+        let (tracked, known) = match self.tracking.as_slice() {
             [] if self.players.is_empty() => return true,
-            [] => &[][..],
-            [index] => work.tracking.regions[*index].entities.as_slice(),
+            [] => (&[][..], None),
+            [index] => {
+                let region = &work.tracking.regions[*index];
+                (
+                    region.entities.as_slice(),
+                    Some((work.tracking.revision, region.scheduler.route())),
+                )
+            }
             _ => return false,
         };
-        let Some(routes) = TrackingBatch::routes_for(world, &self.players, tracked) else {
+        let Some(routes) = TrackingBatch::routes_for(world, &self.players, tracked, known) else {
             return false;
         };
         if routes.iter().any(|&route| !context.contains_route(route)) {
