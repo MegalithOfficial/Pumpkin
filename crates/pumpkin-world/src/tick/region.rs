@@ -58,6 +58,7 @@ const MAXIMUM_REGIONS: usize = 4096;
 const REGION_BYTES: usize = 64 * 1024 * 1024;
 const WORLD_BYTES: usize = 256 * 1024 * 1024;
 const INLINE_SAMPLES: usize = 4096;
+const SYNC_PARALLEL_SAMPLES: usize = 512;
 static TICK_WORKERS: OnceLock<Result<TickWorkerPool, String>> = OnceLock::new();
 
 type LoadedChunks = DashMap<Vector2<i32>, SyncChunk, FxBuildHasher>;
@@ -521,7 +522,7 @@ impl RegionTickScheduler {
             };
             // A cell with only a few chunks can take less time to sample than
             // it takes to wake a worker. Group small cells into larger tasks.
-            let tasks = (estimated_samples / INLINE_SAMPLES).min(pending_batches.len());
+            let tasks = (estimated_samples / SYNC_PARALLEL_SAMPLES).min(pending_batches.len());
             let batches: Result<Vec<_>, SchedulerError> = if tasks < 2 {
                 pending_batches.into_iter().map(sample).collect()
             } else {

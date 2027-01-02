@@ -113,6 +113,9 @@ pub(super) struct TickWork {
     // Only the first mob in each group can reuse its reach check. Earlier ticks
     // can change the reach of any later mob.
     pub(super) first_turns: Vec<Option<u64>>,
+    // When every entity in a group is an unattached audited mob strictly inside
+    // its region, later turns can reuse the scan after quick state checks.
+    pub(super) all_local_turns: Vec<Option<u64>>,
 }
 
 impl TickWork {
@@ -122,27 +125,53 @@ impl TickWork {
             return Some(Vec::new());
         }
         self.first_turns.resize(regions.groups.len(), None);
+        self.all_local_turns.resize(regions.groups.len(), None);
+        let unload_hold = world.level.hold_unloads();
         let scan = |mut links: Vec<_>, route: RegionRoute, indices: &[usize]| {
-            let mut first_local = false;
-            for (offset, &index) in indices.iter().enumerate() {
-                let entity = self.entities.entity(index);
-                let Some(routes) =
-                    world.entity_routes_except(&self.entities, entity, &self.server, Some(route))
-                else {
-                    regions.check_first_on_retry(index);
-                    return None;
-                };
-                // A nonempty list can include a leash holder in the same region.
-                if offset == 0 && routes.is_empty() {
-                    first_local = entity
-                        .get_mob()
-                        .is_some_and(crate::entity::mob::Mob::has_audited_tick);
+            unload_hold.with_chunk_read_cache(|| {
+                let _contact_cache = crate::world::entity_islands::ContactSectionCacheGuard::new();
+                let mut first_local = false;
+                let mut all_local = !indices.is_empty();
+                for (offset, &index) in indices.iter().enumerate() {
+                    let entity = self.entities.entity(index);
+                    let Some(routes) = world.entity_routes_except(
+                        &self.entities,
+                        entity,
+                        &self.server,
+                        Some(route),
+                    ) else {
+                        regions.check_first_on_retry(index);
+                        return None;
+                    };
+                    // A nonempty list can include a leash holder in the same region.
+                    if routes.is_empty() {
+                        let base = entity.get_entity();
+                        let audited = entity
+                            .get_mob()
+                            .is_some_and(crate::entity::mob::Mob::has_audited_tick);
+                        if offset == 0 {
+                            first_local = audited;
+                        }
+                        if all_local
+                            && (!audited
+                                || entity
+                                    .get_mob()
+                                    .is_some_and(|m| m.custom_audited_reach().is_some())
+                                || base.has_passengers()
+                                || base.has_vehicle()
+                                || base.is_leashed())
+                        {
+                            all_local = false;
+                        }
+                    } else {
+                        all_local = false;
+                        if routes.as_slice() != [route] {
+                            links.push(routes);
+                        }
+                    }
                 }
-                if !routes.is_empty() && routes.as_slice() != [route] {
-                    links.push(routes);
-                }
-            }
-            Some((links, first_local))
+                Some((links, first_local, all_local))
+            })
         };
         let merge = |mut left: Vec<_>, right: Vec<_>| {
             left.extend(right);
@@ -152,22 +181,24 @@ impl TickWork {
             .groups
             .par_iter()
             .zip(self.first_turns.par_iter_mut())
-            .try_fold(Vec::new, |links, (group, first)| {
+            .zip(self.all_local_turns.par_iter_mut())
+            .try_fold(Vec::new, |links, ((group, first), all_local)| {
                 let route = group.scheduler.route();
                 if group.island_schedule.is_none()
                     || !self.entities.should_split(group.indices.len())
                 {
                     // An operation that overlaps the scan invalidates the cached reach check.
                     let completed = group.scheduler.owner().completed_operations();
-                    let (links, local) = scan(links, route, &group.indices)?;
+                    let (links, local, every_local) = scan(links, route, &group.indices)?;
                     *first = local.then_some(completed);
+                    *all_local = every_local.then_some(completed);
                     return Some(links);
                 }
                 let dependencies = group
                     .indices
                     .par_chunks(16)
                     .try_fold(Vec::new, |links, chunk| {
-                        scan(links, route, chunk).map(|(links, _)| links)
+                        scan(links, route, chunk).map(|(links, _, _)| links)
                     })
                     .try_reduce(Vec::new, merge)?;
                 merge(links, dependencies)
@@ -362,10 +393,14 @@ impl LocalEntityTicks {
             Some(self.entity_group)
         };
         try_local_turn(world, route, |context, owner| {
+            let completed = owner.completed_operations();
             let checked = index
                 .and_then(|index| work.first_turns.get(index).copied().flatten())
-                .is_some_and(|count| count == owner.completed_operations());
-            self.apply(world, work, context, checked)
+                .is_some_and(|count| count == completed);
+            let all_local = index
+                .and_then(|index| work.all_local_turns.get(index).copied().flatten())
+                .is_some_and(|count| count == completed);
+            self.apply(world, work, context, checked, all_local)
         })
     }
 
@@ -375,11 +410,15 @@ impl LocalEntityTicks {
         work: &TickWork,
         context: &RegionContext,
         first_turn_checked: bool,
+        all_local_checked: bool,
     ) -> Result<bool, SchedulerError> {
         let current = || world.regions().revision() == work.regions.revision;
         if !current() {
             return Ok(false);
         }
+        let _packet_batch = self.pending.as_ref().map(|batch| {
+            crate::net::java::PacketBatch::new(batch.players.iter().map(AsRef::as_ref))
+        });
         let (indices, schedule) = if let Some(batch) = &self.pending {
             (&batch.entities, batch.island_schedule.as_ref())
         } else {
@@ -393,6 +432,7 @@ impl LocalEntityTicks {
             indices,
             schedule,
             first_turn_checked.then_some(work.regions.revision),
+            all_local_checked,
         )?;
         if let Some(batch) = &mut self.pending {
             batch.entities = pending;

@@ -273,6 +273,7 @@ impl EntityTicks {
         indices: &[usize],
         island_schedule: Option<&IslandSchedule>,
         first_turn_revision: Option<u64>,
+        all_local_checked: bool,
     ) -> Result<Vec<usize>, SchedulerError> {
         let directory = world.regions();
         let revision = directory.revision();
@@ -312,53 +313,81 @@ impl EntityTicks {
         } else {
             first_turn_revision == Some(revision) && !directory.needs_maintenance()
         };
+        let group_all_local = islands.is_none()
+            && all_local_checked
+            && first_turn_local
+            && !directory.has_pending_transfers();
+        let unload_hold = world.level.hold_unloads();
         let run = |turns: &[usize]| {
-            let _scope = EntityTickScope;
-            // An island indexes the region's list. A serial turn already has world indices.
-            let index_of = |i: usize| if islands.is_some() { indices[i] } else { i };
-            for (offset, &slot) in turns.iter().enumerate() {
-                let index = index_of(slot);
-                let entity = self.entity(index);
-                if !world.can_tick_entity(self, entity) {
-                    continue;
+            unload_hold.with_chunk_read_cache(|| {
+                let _contact_cache = entity_islands::ContactSectionCacheGuard::new();
+                let _scope = EntityTickScope;
+                // An island indexes the region's list. A serial turn already has world indices.
+                let index_of = |i: usize| if islands.is_some() { indices[i] } else { i };
+                for (offset, &slot) in turns.iter().enumerate() {
+                    let index = index_of(slot);
+                    let entity = self.entity(index);
+                    if !world.can_tick_entity(self, entity) {
+                        continue;
+                    }
+                    // An earlier turn can change a target, passenger or velocity.
+                    // Leave the rest of this island for the regions it now needs.
+                    let remaining = || {
+                        turns[offset..]
+                            .iter()
+                            .copied()
+                            .map(index_of)
+                            .collect::<Vec<_>>()
+                    };
+                    let base = entity.get_entity();
+                    let planned = first_turn_local
+                        && directory.revision() == revision
+                        && Arc::ptr_eq(&world.entities.load(), &self.entities)
+                        && !base.has_passengers()
+                        && (offset == 0
+                            || (group_all_local
+                                && !directory.has_pending_transfers()
+                                && base.chunk_pos.load() == self.tickable[index].1
+                                && base.velocity.load().length_squared() <= 4.0
+                                && !base.has_vehicle()
+                                && !base.is_leashed()
+                                && base
+                                    .delayed_leash
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                    .is_none()
+                                && entity.get_mob().is_some_and(|mob| {
+                                    mob.get_mob_entity().get_target().is_none()
+                                        && mob
+                                            .get_mob_entity()
+                                            .living_entity
+                                            .get_last_hurt_by_mob_id()
+                                            .is_none()
+                                })));
+                    if !planned
+                        && world
+                            .entity_routes_except(self, entity, server, Some(context.route()))
+                            .is_none_or(|routes| {
+                                routes.iter().any(|&route| !context.contains_route(route))
+                            })
+                    {
+                        return Ok::<_, SchedulerError>(remaining());
+                    }
+                    #[cfg(debug_assertions)]
+                    if let Some(islands) = &islands {
+                        entity_islands::enter(islands, base.entity_id);
+                    }
+                    let turn = if islands.is_some() {
+                        super::super::EntityTurn::Island(context)
+                    } else {
+                        super::super::EntityTurn::Region(context)
+                    };
+                    if !world.tick_entity_turn(self, index, server, Some(turn))? {
+                        return Ok(remaining());
+                    }
                 }
-                // An earlier turn can change a target, passenger or velocity.
-                // Leave the rest of this island for the regions it now needs.
-                let remaining = || {
-                    turns[offset..]
-                        .iter()
-                        .copied()
-                        .map(index_of)
-                        .collect::<Vec<_>>()
-                };
-                let planned = first_turn_local
-                    && offset == 0
-                    && directory.revision() == revision
-                    && Arc::ptr_eq(&world.entities.load(), &self.entities)
-                    && !entity.get_entity().has_passengers();
-                if !planned
-                    && world
-                        .entity_routes_except(self, entity, server, Some(context.route()))
-                        .is_none_or(|routes| {
-                            routes.iter().any(|&route| !context.contains_route(route))
-                        })
-                {
-                    return Ok::<_, SchedulerError>(remaining());
-                }
-                #[cfg(debug_assertions)]
-                if let Some(islands) = &islands {
-                    entity_islands::enter(islands, entity.get_entity().entity_id);
-                }
-                let turn = if islands.is_some() {
-                    super::super::EntityTurn::Island(context)
-                } else {
-                    super::super::EntityTurn::Region(context)
-                };
-                if !world.tick_entity_turn(self, index, server, Some(turn))? {
-                    return Ok(remaining());
-                }
-            }
-            Ok(Vec::new())
+                Ok(Vec::new())
+            })
         };
         let Some(islands) = &islands else {
             return run(indices);
@@ -450,6 +479,7 @@ impl EntityGroup {
                                 &batch.indices,
                                 batch.island_schedule.as_ref(),
                                 None,
+                                false,
                             )
                         }) {
                             Ok(Some(result)) => result,
@@ -1062,6 +1092,7 @@ mod tests {
                         &batch.indices,
                         batch.island_schedule.as_ref(),
                         None,
+                        false,
                     )
                 })
             })

@@ -130,6 +130,7 @@ async fn tick_work<const N: usize>(
         server: server.clone(),
         ring: FxHashMap::default(),
         first_turns: Vec::new(),
+        all_local_turns: Vec::new(),
     })
 }
 

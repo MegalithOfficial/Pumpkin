@@ -41,7 +41,7 @@ type PlayerAction =
 
 /// Carries one player's progress through a batch, including any packet
 /// that still needs a region before its handler can finish.
-struct PlayerTurn {
+pub(super) struct PlayerTurn {
     index: usize,
     player: Arc<Player>,
     // Cancelled packets count toward the limit. A packet waiting for a region
@@ -54,7 +54,7 @@ struct PlayerTurn {
 }
 
 impl PlayerTurn {
-    const fn new(index: usize, player: Arc<Player>) -> Self {
+    pub(super) const fn new(index: usize, player: Arc<Player>) -> Self {
         Self {
             index,
             player,
@@ -429,6 +429,57 @@ impl World {
         .await
     }
 
+    pub(super) fn pending_packet_block_chunks(&self) -> rustc_hash::FxHashSet<Vector2<i32>> {
+        self.unsent_block_changes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .keys()
+            .map(pumpkin_util::math::position::BlockPos::chunk_position)
+            .collect()
+    }
+
+    pub(super) fn try_local_packet_turns(
+        self: &Arc<Self>,
+        server: &Arc<Server>,
+        turns: Vec<PlayerTurn>,
+        idle_viewers: &[Arc<Player>],
+        pending_blocks: &rustc_hash::FxHashSet<Vector2<i32>>,
+        context: &RegionContext,
+    ) -> Result<Vec<PlayerTurn>, SchedulerError> {
+        self.apply_player_turns(
+            turns,
+            context,
+            Some(idle_viewers),
+            &|world, turn, context| {
+                if turn.remaining == Player::MAX_PACKETS_PER_TICK {
+                    turn.player.acknowledge_block_changes(pending_blocks);
+                }
+                turn.process_packets(world, server, Some(context))
+            },
+        )
+    }
+
+    pub(super) async fn finish_packet_turns(
+        self: &Arc<Self>,
+        server: &Arc<Server>,
+        turns: Vec<PlayerTurn>,
+        idle_viewers: Vec<Arc<Player>>,
+        pending_blocks: Arc<rustc_hash::FxHashSet<Vector2<i32>>>,
+    ) -> Result<(), RegionAccessError> {
+        let server = server.clone();
+        self.finish_player_turns(
+            turns,
+            Some(idle_viewers.into()),
+            move |world, turn, context| {
+                if turn.remaining == Player::MAX_PACKETS_PER_TICK {
+                    turn.player.acknowledge_block_changes(&pending_blocks);
+                }
+                turn.process_packets(world, &server, Some(context))
+            },
+        )
+        .await
+    }
+
     pub(super) async fn process_packet_batch(
         self: &Arc<Self>,
         server: &Arc<Server>,
@@ -446,13 +497,7 @@ impl World {
         }
         // A busy region can leave last tick's changes unsent. Ignore new changes
         // from this batch so they don't keep delaying earlier acknowledgements.
-        let pending: rustc_hash::FxHashSet<_> = self
-            .unsent_block_changes
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .keys()
-            .map(pumpkin_util::math::position::BlockPos::chunk_position)
-            .collect();
+        let pending = self.pending_packet_block_chunks();
         self.run_player_turns(
             players,
             Some(idle_viewers.into()),
@@ -476,11 +521,24 @@ impl World {
     where
         F: Fn(&Arc<Self>, &mut PlayerTurn, &RegionContext) -> TurnResult + Send + Sync + 'static,
     {
-        let mut pending: Vec<_> = players
+        let pending: Vec<_> = players
             .into_iter()
             .enumerate()
             .map(|(index, player)| PlayerTurn::new(index, player))
             .collect();
+        self.finish_player_turns(pending, packet_viewers, work)
+            .await
+    }
+
+    async fn finish_player_turns<F>(
+        self: &Arc<Self>,
+        mut pending: Vec<PlayerTurn>,
+        packet_viewers: Option<Arc<[Arc<Player>]>>,
+        work: F,
+    ) -> Result<(), RegionAccessError>
+    where
+        F: Fn(&Arc<Self>, &mut PlayerTurn, &RegionContext) -> TurnResult + Send + Sync + 'static,
+    {
         let work: Arc<PlayerAction> = Arc::new(work);
         let mut first_attempt = true;
         while !pending.is_empty() {
@@ -547,7 +605,7 @@ impl World {
         turns: Vec<PlayerTurn>,
         context: &RegionContext,
         packet_viewers: Option<&[Arc<Player>]>,
-        work: &PlayerAction,
+        work: &(dyn Fn(&Arc<Self>, &mut PlayerTurn, &RegionContext) -> TurnResult + Sync),
     ) -> Result<Vec<PlayerTurn>, SchedulerError> {
         let _batch = packet_viewers.map(|idle| {
             crate::net::java::PacketBatch::new(

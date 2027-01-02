@@ -626,40 +626,66 @@ impl RegionalTicks {
         let next = self.frames.len();
         // Leave time for entity and block entity ticks.
         let terrain_deadline = Some(time.now + time.interval / 4);
+        let pending_blocks = packets.then(|| Arc::new(world.pending_packet_block_chunks()));
         self.submit(
             Some(snapshot),
             routes.into_iter(),
             time.now + time.interval,
             move |turns| async move {
-                let mut local = Vec::new();
+                let mut local_packets = Vec::new();
+                let mut local_players = Vec::new();
                 let mut shared = Vec::new();
                 for (index, group) in jobs.into_iter().enumerate() {
                     let PlayerGroup {
                         players,
                         idle_viewers,
                     } = group;
-                    if matches!(phase, NextPhase::Entities)
-                        && players.len() == 1
-                        && turns[index].routes.len() == 1
-                    {
-                        local.push((
-                            index,
-                            LocalPlayerTick {
-                                terrain_deadline,
-                                players,
-                                ..LocalPlayerTick::default()
-                            },
-                        ));
+                    if turns[index].routes.len() == 1 {
+                        if let Some(pending_blocks) = &pending_blocks {
+                            let player_turns = players
+                                .into_iter()
+                                .enumerate()
+                                .map(|(i, player)| {
+                                    crate::world::player_tick::PlayerTurn::new(i, player)
+                                })
+                                .collect();
+                            local_packets.push((
+                                index,
+                                LocalPacketTick {
+                                    turns: player_turns,
+                                    idle_viewers,
+                                    pending_blocks: pending_blocks.clone(),
+                                },
+                            ));
+                        } else {
+                            local_players.push((
+                                index,
+                                LocalPlayerTick {
+                                    terrain_deadline,
+                                    players,
+                                    ..LocalPlayerTick::default()
+                                },
+                            ));
+                        }
                     } else {
                         shared.push((index, players, idle_viewers));
                     }
                 }
+                let packet_server = server.clone();
+                let packet_ticks = run_local(
+                    &worker,
+                    &turns,
+                    local_packets,
+                    |job| job.turns.len(),
+                    move |world, job, route| job.try_run(world, &packet_server, route),
+                    |_, job| job.finish(&worker, &server),
+                );
                 let ticking = server.clone();
                 let local_ticks = run_local(
                     &worker,
                     &turns,
-                    local,
-                    |_| 1,
+                    local_players,
+                    |job| job.players.len(),
                     move |world, job, route| job.try_run(world, &ticking, route),
                     |_, job| job.finish(&worker, &server),
                 );
@@ -683,8 +709,9 @@ impl RegionalTicks {
                         }
                     },
                 ));
-                let (result, shared) = futures::join!(local_ticks, shared_ticks);
-                turn_result(std::iter::once(result).chain(shared))
+                let (packet_result, player_result, shared) =
+                    futures::join!(packet_ticks, local_ticks, shared_ticks);
+                turn_result([packet_result, player_result].into_iter().chain(shared))
             },
         )
         .await?;
@@ -922,15 +949,55 @@ impl RegionalTicks {
     }
 }
 
-/// A player alone in a region can tick, push nearby entities and pick up
-/// items on one worker. A teleport during any of those steps can change
-/// which regions the next step needs.
+/// Processes a single-region packet group on one worker, falling back only
+/// for players whose packets need another region or maintenance.
+#[derive(Default)]
+struct LocalPacketTick {
+    turns: Vec<crate::world::player_tick::PlayerTurn>,
+    idle_viewers: Vec<Arc<Player>>,
+    pending_blocks: Arc<FxHashSet<Vector2<i32>>>,
+}
+
+impl LocalPacketTick {
+    fn try_run(
+        &mut self,
+        world: &Arc<World>,
+        server: &Arc<Server>,
+        route: RegionRoute,
+    ) -> Result<bool, SchedulerError> {
+        try_local_turn(world, route, |context, _| {
+            let turns = std::mem::take(&mut self.turns);
+            let retry = world.try_local_packet_turns(
+                server,
+                turns,
+                &self.idle_viewers,
+                &self.pending_blocks,
+                context,
+            )?;
+            self.turns = retry;
+            Ok(self.turns.is_empty())
+        })
+    }
+
+    async fn finish(self, world: &Arc<World>, server: &Arc<Server>) -> TickResult {
+        world
+            .finish_packet_turns(server, self.turns, self.idle_viewers, self.pending_blocks)
+            .await
+    }
+}
+
+/// Players in one region can tick, push nearby entities and pick up items
+/// on one worker. A teleport during any of those steps can change which
+/// regions the next step needs.
 #[derive(Default)]
 struct LocalPlayerTick {
     terrain_deadline: Option<Instant>,
     players: Vec<Arc<Player>>,
     ticked: bool,
     push: bool,
+    ticked_count: usize,
+    pushed_count: usize,
+    touched_count: usize,
 }
 
 impl LocalPlayerTick {
@@ -940,36 +1007,123 @@ impl LocalPlayerTick {
         server: &Server,
         route: RegionRoute,
     ) -> Result<bool, SchedulerError> {
-        let [player] = self.players.as_slice() else {
-            return Ok(false);
-        };
+        if self.players.is_empty() {
+            return Ok(true);
+        }
         let directory = world.regions();
+        if let [player] = self.players.as_slice() {
+            return try_local_turn(world, route, |context, _| {
+                let _batch = crate::net::java::PacketBatch::new(std::iter::once(player.as_ref()));
+                self.ticked = world.try_tick_player(server, player, route, self.terrain_deadline);
+                if !self.ticked {
+                    return Ok(false);
+                }
+                // A freeze applies to the next tick, even if this one missed its deadline.
+                self.push = true;
+                // A merge for the player's new position may need the region this worker holds.
+                if directory.needs_maintenance() && !world.player_route_is_current(player) {
+                    return Ok(false);
+                }
+                world.try_player_interactions(
+                    context,
+                    player,
+                    &mut self.push,
+                    &super::touch_entities,
+                )
+            });
+        }
         try_local_turn(world, route, |context, _| {
-            self.ticked = world.try_tick_player(server, player, route, self.terrain_deadline);
-            if !self.ticked {
+            let _batch = crate::net::java::PacketBatch::new(self.players.iter().map(AsRef::as_ref));
+            while self.ticked_count < self.players.len() {
+                if !world.try_tick_player(
+                    server,
+                    &self.players[self.ticked_count],
+                    route,
+                    self.terrain_deadline,
+                ) {
+                    return Ok(false);
+                }
+                self.ticked_count += 1;
+            }
+            if directory.needs_maintenance()
+                && self
+                    .players
+                    .iter()
+                    .any(|player| !world.player_route_is_current(player))
+            {
                 return Ok(false);
             }
-            // A freeze applies to the next tick, even if this one missed its deadline.
-            self.push = true;
-            // A merge for the player's new position may need the region this worker holds.
-            if directory.needs_maintenance() && !world.player_route_is_current(player) {
-                return Ok(false);
+            while self.pushed_count < self.players.len() {
+                let mut push = false;
+                if !world.try_player_interactions(
+                    context,
+                    &self.players[self.pushed_count],
+                    &mut push,
+                    &|_, player| player.push_entities(),
+                )? {
+                    return Ok(false);
+                }
+                self.pushed_count += 1;
             }
-            world.try_player_interactions(context, player, &mut self.push, &super::touch_entities)
+            while self.touched_count < self.players.len() {
+                let mut push = false;
+                if !world.try_player_interactions(
+                    context,
+                    &self.players[self.touched_count],
+                    &mut push,
+                    &super::touch_entities,
+                )? {
+                    return Ok(false);
+                }
+                self.touched_count += 1;
+            }
+            Ok(true)
         })
     }
 
     // ASYNC: Wait for the new regions and resume at the first unfinished step.
     async fn finish(self, world: &Arc<World>, server: &Arc<Server>) -> TickResult {
-        if !self.ticked {
+        if self.players.len() <= 1 {
+            if !self.ticked {
+                return world
+                    .tick_players(server, &self.players, true, self.terrain_deadline)
+                    .await;
+            }
+            world.publish_player_routes(&self.players).await?;
             return world
-                .tick_players(server, &self.players, true, self.terrain_deadline)
+                .run_player_interaction_batch(self.players, self.push, super::touch_entities)
                 .await;
         }
+        if self.ticked_count < self.players.len() {
+            let ticking_server = server.clone();
+            let terrain_deadline = self.terrain_deadline;
+            world
+                .run_player_batches(
+                    self.players[self.ticked_count..].to_vec(),
+                    move |_, player| {
+                        player.tick_with_chunk_deadline(&ticking_server, terrain_deadline);
+                    },
+                )
+                .await?;
+        }
         world.publish_player_routes(&self.players).await?;
-        world
-            .run_player_interaction_batch(self.players, self.push, super::touch_entities)
-            .await
+        if self.pushed_count < self.players.len() {
+            world
+                .run_player_interactions(self.players[self.pushed_count..].to_vec(), |_, player| {
+                    player.push_entities()
+                })
+                .await?;
+        }
+        if self.touched_count < self.players.len() {
+            world
+                .run_player_interaction_batch(
+                    self.players[self.touched_count..].to_vec(),
+                    false,
+                    super::touch_entities,
+                )
+                .await?;
+        }
+        Ok(())
     }
 }
 
@@ -1127,6 +1281,7 @@ impl World {
                     server: planning,
                     ring: FxHashMap::default(),
                     first_turns: Vec::new(),
+                    all_local_turns: Vec::new(),
                 };
                 let groups = work.groups(&world, &selected, &skipped)?;
                 let revision = world.regions().revision();

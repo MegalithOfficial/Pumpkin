@@ -212,6 +212,14 @@ impl EntityTurn<'_> {
             Self::Island(_) => {
                 Err(pumpkin_scheduler::SchedulerError::RegionNotOwned { region: route.id })
             }
+            Self::Region(context)
+                if context.route() == route
+                    && context.is_active()
+                    && pumpkin_scheduler::RegionContext::current()
+                        .is_some_and(|current| current.route() == route) =>
+            {
+                Ok(work())
+            }
             Self::Region(context) => context.with_region(route, work),
         }
     }
