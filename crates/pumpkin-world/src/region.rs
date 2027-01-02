@@ -462,6 +462,11 @@ impl DeferredRegions {
     }
 
     #[must_use]
+    pub const fn is_selection(&self) -> bool {
+        self.only
+    }
+
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         !self.only
             && self.routes.is_empty()
@@ -1063,7 +1068,7 @@ impl RegionDirectory {
         }
     }
 
-    fn bounds_cells(bounds: &BoundingBox) -> Option<(CellPos, CellPos)> {
+    const fn bounds_cells(bounds: &BoundingBox) -> Option<(CellPos, CellPos)> {
         if !bounds.min.x.is_finite()
             || !bounds.min.z.is_finite()
             || !bounds.max.x.is_finite()
@@ -1116,7 +1121,8 @@ impl RegionDirectory {
             // published region cannot change ownership, expose an adjacent empty cell, or
             // trigger a merge/split. Keep the dirty cell for the next maintenance pass
             // without waking maintenance or forcing transfer queries.
-            let same_published_region = !self.moved_members.contains(member, Ordering::Relaxed)
+            let same_published_region = !self.needs_maintenance.load(Ordering::Acquire)
+                && !self.moved_members.contains(member, Ordering::Relaxed)
                 && changes.chunks.is_empty()
                 && bounds.is_some_and(|bounds| {
                     let Some((min_cell, max_cell)) = Self::bounds_cells(&bounds) else {
@@ -1127,6 +1133,11 @@ impl RegionDirectory {
                         .read()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
                     directory.members.get(&member).is_some_and(|&published| {
+                        // Keep the published cell within one cell of the member so
+                        // `covers_member_area` stays accurate during long travel.
+                        if published.x.abs_diff(cell.x) > 1 || published.y.abs_diff(cell.y) > 1 {
+                            return false;
+                        }
                         let Some(route) = directory.route_at(published) else {
                             return false;
                         };

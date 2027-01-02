@@ -644,87 +644,16 @@ impl RegionalTicks {
             Some(snapshot),
             routes.into_iter(),
             phase_deadline,
-            move |turns| async move {
-                let mut local_packets = Vec::new();
-                let mut local_players = Vec::new();
-                let mut shared = Vec::new();
-                for (index, group) in jobs.into_iter().enumerate() {
-                    let PlayerGroup {
-                        players,
-                        idle_viewers,
-                    } = group;
-                    if turns[index].routes.len() == 1 {
-                        if let Some(pending_blocks) = &pending_blocks {
-                            let player_turns = players
-                                .into_iter()
-                                .enumerate()
-                                .map(|(i, player)| {
-                                    crate::world::player_tick::PlayerTurn::new(i, player)
-                                })
-                                .collect();
-                            local_packets.push((
-                                index,
-                                LocalPacketTick {
-                                    turns: player_turns,
-                                    idle_viewers,
-                                    pending_blocks: pending_blocks.clone(),
-                                },
-                            ));
-                        } else {
-                            local_players.push((
-                                index,
-                                LocalPlayerTick {
-                                    terrain_deadline,
-                                    players,
-                                    ..LocalPlayerTick::default()
-                                },
-                            ));
-                        }
-                    } else {
-                        shared.push((index, players, idle_viewers));
-                    }
-                }
-                let packet_server = server.clone();
-                let packet_ticks = run_local(
-                    &worker,
-                    &turns,
-                    local_packets,
-                    |job| job.turns.len(),
-                    move |world, job, route| job.try_run(world, &packet_server, route),
-                    |_, job| job.finish(&worker, &server),
-                );
-                let ticking = server.clone();
-                let local_ticks = run_local(
-                    &worker,
-                    &turns,
-                    local_players,
-                    |job| job.players.len(),
-                    move |world, job, route| job.try_run(world, &ticking, route),
-                    |_, job| job.finish(&worker, &server),
-                );
-                let shared_ticks = futures::future::join_all(shared.into_iter().map(
-                    |(index, players, idle_viewers)| {
-                        let turn = &turns[index];
-                        let world = &worker;
-                        let server = &server;
-                        async move {
-                            if matches!(phase, NextPhase::Chunks) {
-                                world
-                                    .process_packet_batch(server, players, idle_viewers)
-                                    .await?;
-                            } else {
-                                world
-                                    .tick_players(server, &players, true, terrain_deadline)
-                                    .await?;
-                            }
-                            turn.complete();
-                            Ok::<_, RegionAccessError>(())
-                        }
-                    },
-                ));
-                let (packet_result, player_result, shared) =
-                    futures::join!(packet_ticks, local_ticks, shared_ticks);
-                turn_result([packet_result, player_result].into_iter().chain(shared))
+            move |turns| {
+                Self::run_player_phase_jobs(
+                    worker,
+                    server,
+                    turns,
+                    jobs,
+                    phase,
+                    pending_blocks,
+                    terrain_deadline,
+                )
             },
         )
         .await?;
@@ -732,6 +661,94 @@ impl RegionalTicks {
             frame.player_origins = origins;
         }
         Ok(self.resume_late(next, world, deferred, phase))
+    }
+
+    async fn run_player_phase_jobs(
+        worker: Arc<World>,
+        server: Arc<Server>,
+        turns: Arc<[Turn]>,
+        jobs: Vec<PlayerGroup>,
+        phase: NextPhase,
+        pending_blocks: Option<Arc<FxHashSet<Vector2<i32>>>>,
+        terrain_deadline: Option<Instant>,
+    ) -> TickResult {
+        let mut local_packets = Vec::new();
+        let mut local_players = Vec::new();
+        let mut shared = Vec::new();
+        for (index, group) in jobs.into_iter().enumerate() {
+            let PlayerGroup {
+                players,
+                idle_viewers,
+            } = group;
+            if turns[index].routes.len() == 1 {
+                if let Some(pending_blocks) = &pending_blocks {
+                    let player_turns = players
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, player)| crate::world::player_tick::PlayerTurn::new(i, player))
+                        .collect();
+                    local_packets.push((
+                        index,
+                        LocalPacketTick {
+                            turns: player_turns,
+                            idle_viewers,
+                            pending_blocks: pending_blocks.clone(),
+                        },
+                    ));
+                } else {
+                    local_players.push((
+                        index,
+                        LocalPlayerTick {
+                            terrain_deadline,
+                            players,
+                            ..LocalPlayerTick::default()
+                        },
+                    ));
+                }
+            } else {
+                shared.push((index, players, idle_viewers));
+            }
+        }
+        let packet_server = server.clone();
+        let packet_ticks = run_local(
+            &worker,
+            &turns,
+            local_packets,
+            |job| job.turns.len(),
+            move |world, job, route| job.try_run(world, &packet_server, route),
+            |_, job| job.finish(&worker, &server),
+        );
+        let ticking = server.clone();
+        let local_ticks = run_local(
+            &worker,
+            &turns,
+            local_players,
+            |job| job.players.len(),
+            move |world, job, route| job.try_run(world, &ticking, route),
+            |_, job| job.finish(&worker, &server),
+        );
+        let shared_ticks =
+            futures::future::join_all(shared.into_iter().map(|(index, players, idle_viewers)| {
+                let turn = &turns[index];
+                let world = &worker;
+                let server = &server;
+                async move {
+                    if matches!(phase, NextPhase::Chunks) {
+                        world
+                            .process_packet_batch(server, players, idle_viewers)
+                            .await?;
+                    } else {
+                        world
+                            .tick_players(server, &players, true, terrain_deadline)
+                            .await?;
+                    }
+                    turn.complete();
+                    Ok::<_, RegionAccessError>(())
+                }
+            }));
+        let (packet_result, player_result, shared) =
+            futures::join!(packet_ticks, local_ticks, shared_ticks);
+        turn_result([packet_result, player_result].into_iter().chain(shared))
     }
 
     /// Arranges for unfinished turns to resume at `phase`.
@@ -1123,7 +1140,7 @@ impl LocalPlayerTick {
         if self.pushed_count < self.players.len() {
             world
                 .run_player_interactions(self.players[self.pushed_count..].to_vec(), |_, player| {
-                    player.push_entities()
+                    player.push_entities();
                 })
                 .await?;
         }

@@ -3224,42 +3224,42 @@ async fn a_late_player_keeps_the_original_chunk_budget_across_cache_rotation()
     Ok(())
 }
 
+struct BlockingEntity {
+    entity: crate::entity::Entity,
+    started: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    release: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+}
+
+impl EntityBase for BlockingEntity {
+    fn get_entity(&self) -> &crate::entity::Entity {
+        &self.entity
+    }
+
+    fn get_living_entity(&self) -> Option<&crate::entity::living::LivingEntity> {
+        None
+    }
+
+    fn cast_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    fn tick(&self, _: &dyn EntityBase, _: &Server) {
+        if let Some(tx) = self.started.lock().unwrap().take() {
+            let _ = tx.send(());
+            let _ = self
+                .release
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(5));
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn healthy_region_flushes_packets_while_sibling_stalls()
 -> Result<(), Box<dyn std::error::Error>> {
     use std::sync::Mutex;
     use tokio::io::AsyncReadExt;
-
-    struct BlockingEntity {
-        entity: crate::entity::Entity,
-        started: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
-        release: Mutex<std::sync::mpsc::Receiver<()>>,
-    }
-
-    impl EntityBase for BlockingEntity {
-        fn get_entity(&self) -> &crate::entity::Entity {
-            &self.entity
-        }
-
-        fn get_living_entity(&self) -> Option<&crate::entity::living::LivingEntity> {
-            None
-        }
-
-        fn cast_any(&self) -> &dyn std::any::Any {
-            self
-        }
-
-        fn tick(&self, _: &dyn EntityBase, _: &Server) {
-            if let Some(tx) = self.started.lock().unwrap().take() {
-                let _ = tx.send(());
-                let _ = self
-                    .release
-                    .lock()
-                    .unwrap()
-                    .recv_timeout(Duration::from_secs(5));
-            }
-        }
-    }
 
     let folder = tempfile::tempdir()?;
     let server = test_support::regional_server(&folder).await?;

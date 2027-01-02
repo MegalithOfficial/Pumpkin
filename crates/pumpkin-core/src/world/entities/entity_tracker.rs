@@ -3233,6 +3233,7 @@ impl EntityTracker {
             for region in &groups.regions {
                 let route = region.scheduler.route();
                 if active.entities.is_none()
+                    && !deferred.is_selection()
                     && no_transfers
                     && !deferred.contains(route)
                     && region.entities.iter().all(|tracked| {
@@ -3399,7 +3400,9 @@ impl EntityTracker {
         });
         // Hold the registration barrier when fanning out across Rayon workers so a
         // PacketSentEvent handler cannot register mid-pass.
-        let _phase_guard = if !observed_packets {
+        let _phase_guard = if observed_packets {
+            None
+        } else {
             let guard = server
                 .as_ref()
                 .map(|server| server.plugin_manager.read_handler_registry());
@@ -3408,9 +3411,7 @@ impl EntityTracker {
                     .plugin_manager
                     .has_handlers::<crate::plugin::server::packet::PacketSentEvent>()
             });
-            guard
-        } else {
-            None
+            if observed_packets { None } else { guard }
         };
         // Keep callbacks on the caller's worker when PacketSentEvent is observed.
         // Small regional batches already run in parallel across regions.

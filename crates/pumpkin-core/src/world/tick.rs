@@ -1290,7 +1290,9 @@ impl World {
         if regional && self.regions().needs_maintenance() {
             self.publish_player_routes(players).await?;
         }
-        let split_regions = regional && self.regions().has_multiple_regions();
+        let split_regions = regional
+            && (self.regions().has_multiple_regions()
+                || plugins_observe_world_tick(&server.plugin_manager));
         if split_regions {
             let ticking_server = server.clone();
             self.run_player_batches(players.to_vec(), move |_, player| {

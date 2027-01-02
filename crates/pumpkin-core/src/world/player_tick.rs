@@ -617,14 +617,16 @@ impl World {
         });
         let directory = self.regions();
         let single_route = context.route();
-        let only_region = directory.is_only_region(single_route);
+        let only_region_rev = directory
+            .is_only_region(single_route)
+            .then(|| directory.revision());
         let fast_context = RegionContext::current().is_some_and(|cur| cur.route() == single_route);
         let mut retry = Vec::new();
         for mut turn in turns {
             if !turn.active(self, packet_viewers.is_some()) {
                 continue;
             }
-            if only_region && !directory.needs_maintenance() {
+            if only_region_rev == Some(directory.revision()) && !directory.needs_maintenance() {
                 if !turn.in_route(self, single_route) {
                     retry.push(turn);
                     continue;

@@ -2,7 +2,7 @@
 
 use super::super::{
     EntityRegions, EntityTicks,
-    entity::{EntityPhase, IslandSchedule},
+    entity::{EntityPhase, IslandSchedule, LocalReachCheck},
 };
 use super::{
     ChunkPos, DeferredRegions, Player, RegionAccessError, RegionContext, RegionRoute,
@@ -119,6 +119,57 @@ pub(super) struct TickWork {
 }
 
 impl TickWork {
+    // Requires a conservative margin large enough to cover same-chunk pushes,
+    // bounded velocity, and any mid-tick fallback from audited to conservative reach.
+    fn has_local_conservative_margin(
+        world: &World,
+        entity: &dyn EntityBase,
+        route: RegionRoute,
+        config: &pumpkin_config::world::EntityIslandsConfig,
+    ) -> bool {
+        let Some(mob) = entity.get_mob() else {
+            return false;
+        };
+        if !mob.has_audited_tick()
+            || mob.custom_audited_reach().is_some()
+            || mob.has_global_tick_reach()
+            || mob.as_schooling_fish().is_some()
+        {
+            return false;
+        }
+        let base = entity.get_entity();
+        if base.has_passengers()
+            || base.has_vehicle()
+            || base.is_leashed()
+            || entity.get_owner_entity().is_some()
+        {
+            return false;
+        }
+        let living = &mob.get_mob_entity().living_entity;
+        let follow = living
+            .get_attribute_value(&pumpkin_data::attributes::Attributes::FOLLOW_RANGE)
+            .max(0.0);
+        let radius = config.unaudited_reach
+            + follow
+                .max(mob.player_tick_range())
+                .max(mob.conservative_block_read_radius())
+            + mob.additional_tick_movement()
+            + 21.0;
+        let area = base.bounding_box.load().expand_all(radius);
+        world.regions().covers_member_area(
+            route,
+            base.region_member(),
+            pumpkin_util::math::vector2::Vector2::new(
+                (area.min.x.floor() as i32) >> 4,
+                (area.min.z.floor() as i32) >> 4,
+            ),
+            pumpkin_util::math::vector2::Vector2::new(
+                (area.max.x.floor() as i32) >> 4,
+                (area.max.z.floor() as i32) >> 4,
+            ),
+        )
+    }
+
     fn entity_dependencies(&mut self, world: &World) -> Option<Vec<Vec<RegionRoute>>> {
         let regions = &self.regions;
         if regions.groups.len() <= 1 && !world.regions().has_multiple_regions() {
@@ -127,11 +178,14 @@ impl TickWork {
         self.first_turns.resize(regions.groups.len(), None);
         self.all_local_turns.resize(regions.groups.len(), None);
         let unload_hold = world.level.hold_unloads();
+        let can_cache_all_local = self.entities.passive_writers.is_empty()
+            && !pumpkin_inventory::entity_equipment::has_high_mob_visibility_equipped();
+        let config = &self.server.advanced_config.world.entity_islands;
         let scan = |mut links: Vec<_>, route: RegionRoute, indices: &[usize]| {
             unload_hold.with_chunk_read_cache(|| {
                 let _contact_cache = crate::world::entity_islands::ContactSectionCacheGuard::new();
                 let mut first_local = false;
-                let mut all_local = !indices.is_empty();
+                let mut all_local = can_cache_all_local && !indices.is_empty();
                 for (offset, &index) in indices.iter().enumerate() {
                     let entity = self.entities.entity(index);
                     let Some(routes) = world.entity_routes_except(
@@ -145,21 +199,18 @@ impl TickWork {
                     };
                     // A nonempty list can include a leash holder in the same region.
                     if routes.is_empty() {
-                        let base = entity.get_entity();
-                        let audited = entity
-                            .get_mob()
-                            .is_some_and(crate::entity::mob::Mob::has_audited_tick);
                         if offset == 0 {
-                            first_local = audited;
+                            first_local = entity
+                                .get_mob()
+                                .is_some_and(crate::entity::mob::Mob::has_audited_tick);
                         }
                         if all_local
-                            && (!audited
-                                || entity
-                                    .get_mob()
-                                    .is_some_and(|m| m.custom_audited_reach().is_some())
-                                || base.has_passengers()
-                                || base.has_vehicle()
-                                || base.is_leashed())
+                            && !Self::has_local_conservative_margin(
+                                world,
+                                entity.as_ref(),
+                                route,
+                                config,
+                            )
                         {
                             all_local = false;
                         }
@@ -324,6 +375,14 @@ impl TickWork {
             jobs.entry(route).or_default();
             self.ring.entry(route).or_default().push(chunk);
         }
+        self.build_groups(jobs, links)
+    }
+
+    fn build_groups(
+        &self,
+        jobs: FxHashMap<RegionRoute, RegionTickWork>,
+        links: Vec<Vec<RegionRoute>>,
+    ) -> Option<EntityTickGroups> {
         let mut groups = EntityTickGroups::with_capacity(jobs.len());
         if links.is_empty() {
             for (route, batch) in jobs {
@@ -350,7 +409,7 @@ impl TickWork {
             let mut batch = EntityTickBatch::default();
             for job in jobs.into_iter().flatten() {
                 if let Some(index) = job.entity_group {
-                    let group = &regions.groups[index];
+                    let group = &self.regions.groups[index];
                     batch.entities.extend_from_slice(&group.indices);
                     if routes.len() == 1 {
                         batch.island_schedule.clone_from(&group.island_schedule);
@@ -398,13 +457,20 @@ impl LocalEntityTicks {
         };
         try_local_turn(world, route, |context, owner| {
             let completed = owner.completed_operations();
-            let checked = index
-                .and_then(|index| work.first_turns.get(index).copied().flatten())
-                .is_some_and(|count| count == completed);
-            let all_local = index
+            let reach_check = if index
                 .and_then(|index| work.all_local_turns.get(index).copied().flatten())
-                .is_some_and(|count| count == completed);
-            self.apply(world, work, context, checked, all_local)
+                .is_some_and(|count| count == completed)
+            {
+                LocalReachCheck::AllLocal(work.regions.revision)
+            } else if index
+                .and_then(|index| work.first_turns.get(index).copied().flatten())
+                .is_some_and(|count| count == completed)
+            {
+                LocalReachCheck::FirstTurn(work.regions.revision)
+            } else {
+                LocalReachCheck::Unchecked
+            };
+            self.apply(world, work, context, reach_check)
         })
     }
 
@@ -413,8 +479,7 @@ impl LocalEntityTicks {
         world: &Arc<World>,
         work: &TickWork,
         context: &RegionContext,
-        first_turn_checked: bool,
-        all_local_checked: bool,
+        reach_check: LocalReachCheck,
     ) -> Result<bool, SchedulerError> {
         let current = || world.regions().revision() == work.regions.revision;
         if !current() {
@@ -435,8 +500,7 @@ impl LocalEntityTicks {
             &work.server,
             indices,
             schedule,
-            first_turn_checked.then_some(work.regions.revision),
-            all_local_checked,
+            reach_check,
         )?;
         if let Some(batch) = &mut self.pending {
             batch.entities = pending;

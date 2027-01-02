@@ -254,10 +254,77 @@ impl EntityRegions {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum LocalReachCheck {
+    Unchecked,
+    FirstTurn(u64),
+    AllLocal(u64),
+}
+
 impl EntityTicks {
     pub(super) fn should_split(&self, count: usize) -> bool {
         self.allow_islands
             && should_split_region(count, self.tickable.len(), rayon::current_num_threads())
+    }
+
+    fn is_still_local_audited(&self, entity: &Arc<dyn EntityBase>, index: usize) -> bool {
+        if !self.passive_writers.is_empty()
+            || pumpkin_inventory::entity_equipment::has_high_mob_visibility_equipped()
+        {
+            return false;
+        }
+        let base = entity.get_entity();
+        base.chunk_pos.load() == self.tickable[index].1
+            && base.velocity.load().length_squared() <= 4.0
+            && !base.has_vehicle()
+            && !base.is_leashed()
+            && entity.get_owner_entity().is_none()
+            && base
+                .delayed_leash
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .is_none()
+            && entity.get_mob().is_some_and(|mob| {
+                !mob.has_global_tick_reach()
+                    && mob.as_schooling_fish().is_none()
+                    && mob.tick_links().is_empty()
+                    && mob.get_mob_entity().get_target().is_none()
+                    && mob
+                        .get_mob_entity()
+                        .living_entity
+                        .get_last_hurt_by_mob_id()
+                        .is_none()
+                    && mob
+                        .get_mob_entity()
+                        .living_entity
+                        .player_kill_credit_id()
+                        .is_none()
+            })
+    }
+
+    fn plan_local_islands(
+        &self,
+        world: &World,
+        server: &Server,
+        indices: &[usize],
+        island_schedule: Option<&IslandSchedule>,
+    ) -> Option<entity_islands::Islands> {
+        let island_schedule = island_schedule.filter(|_| {
+            self.should_split(indices.len())
+                && Arc::ptr_eq(&world.entities.load(), &self.entities)
+                && !indices.iter().any(|&i| {
+                    self.entity(i).get_entity().entity_type == &EntityType::COMMAND_BLOCK_MINECART
+                })
+        })?;
+        let local: Vec<_> = indices.iter().map(|&i| self.tickable[i]).collect();
+        world.plan_entity_islands(
+            &server.plugin_manager,
+            &server.advanced_config.world.entity_islands,
+            &world.players.load(),
+            &self.entities,
+            &local,
+            island_schedule,
+        )
     }
 
     /// Ticks the entities covered by `context` and returns the unstarted turns
@@ -272,36 +339,13 @@ impl EntityTicks {
         server: &Arc<Server>,
         indices: &[usize],
         island_schedule: Option<&IslandSchedule>,
-        first_turn_revision: Option<u64>,
-        all_local_checked: bool,
+        reach_check: LocalReachCheck,
     ) -> Result<Vec<usize>, SchedulerError> {
         let directory = world.regions();
         let revision = directory.revision();
         let planned_high_visibility =
             pumpkin_inventory::entity_equipment::has_high_mob_visibility_equipped();
-        let islands = island_schedule
-            .filter(|_| {
-                self.should_split(indices.len())
-                    && Arc::ptr_eq(&world.entities.load(), &self.entities)
-                    && !indices.iter().any(|&i| {
-                        self.entity(i).get_entity().entity_type
-                            == &EntityType::COMMAND_BLOCK_MINECART
-                    })
-            })
-            .and_then(|island_schedule| {
-                let local: Vec<_> = indices.iter().map(|&i| self.tickable[i]).collect();
-                world.plan_entity_islands(
-                    &server.plugin_manager,
-                    &server.advanced_config.world.entity_islands,
-                    &world.players.load(),
-                    &self.entities,
-                    &local,
-                    island_schedule,
-                )
-            });
-        // The island planner has checked the first turn of each island under
-        // this reservation. With no other region, these turns cannot need
-        // additional owners unless the region map changes.
+        let islands = self.plan_local_islands(world, server, indices, island_schedule);
         if islands.is_some()
             && (directory.revision() != revision
                 || !Arc::ptr_eq(&world.entities.load(), &self.entities))
@@ -311,10 +355,13 @@ impl EntityTicks {
         let first_turn_local = if islands.is_some() {
             directory.is_only_region(context.route())
         } else {
-            first_turn_revision == Some(revision) && !directory.needs_maintenance()
+            matches!(
+                reach_check,
+                LocalReachCheck::FirstTurn(rev) | LocalReachCheck::AllLocal(rev) if rev == revision
+            ) && !directory.needs_maintenance()
         };
         let group_all_local = islands.is_none()
-            && all_local_checked
+            && matches!(reach_check, LocalReachCheck::AllLocal(rev) if rev == revision)
             && first_turn_local
             && !directory.has_pending_transfers();
         let unload_hold = world.level.hold_unloads();
@@ -322,7 +369,6 @@ impl EntityTicks {
             unload_hold.with_chunk_read_cache(|| {
                 let _contact_cache = entity_islands::ContactSectionCacheGuard::new();
                 let _scope = EntityTickScope;
-                // An island indexes the region's list. A serial turn already has world indices.
                 let index_of = |i: usize| if islands.is_some() { indices[i] } else { i };
                 for (offset, &slot) in turns.iter().enumerate() {
                     let index = index_of(slot);
@@ -330,8 +376,6 @@ impl EntityTicks {
                     if !world.can_tick_entity(self, entity) {
                         continue;
                     }
-                    // An earlier turn can change a target, passenger or velocity.
-                    // Leave the rest of this island for the regions it now needs.
                     let remaining = || {
                         turns[offset..]
                             .iter()
@@ -347,23 +391,7 @@ impl EntityTicks {
                         && (offset == 0
                             || (group_all_local
                                 && !directory.has_pending_transfers()
-                                && base.chunk_pos.load() == self.tickable[index].1
-                                && base.velocity.load().length_squared() <= 4.0
-                                && !base.has_vehicle()
-                                && !base.is_leashed()
-                                && base
-                                    .delayed_leash
-                                    .lock()
-                                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                                    .is_none()
-                                && entity.get_mob().is_some_and(|mob| {
-                                    mob.get_mob_entity().get_target().is_none()
-                                        && mob
-                                            .get_mob_entity()
-                                            .living_entity
-                                            .get_last_hurt_by_mob_id()
-                                            .is_none()
-                                })));
+                                && self.is_still_local_audited(entity, index)));
                     if !planned
                         && world
                             .entity_routes_except(self, entity, server, Some(context.route()))
@@ -478,8 +506,7 @@ impl EntityGroup {
                                 &self.server,
                                 &batch.indices,
                                 batch.island_schedule.as_ref(),
-                                None,
-                                false,
+                                LocalReachCheck::Unchecked,
                             )
                         }) {
                             Ok(Some(result)) => result,
@@ -1091,8 +1118,7 @@ mod tests {
                         &server,
                         &batch.indices,
                         batch.island_schedule.as_ref(),
-                        None,
-                        false,
+                        LocalReachCheck::Unchecked,
                     )
                 })
             })
