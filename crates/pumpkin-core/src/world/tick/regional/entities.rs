@@ -10,7 +10,7 @@ use super::{
     try_local_turn, turn_result,
 };
 use crate::entity::EntityBase;
-use crate::world::entity_tracker::{TrackingBatch, TrackingGroups, TrackingRegion};
+use crate::world::entity_tracker::{TrackingBatch, TrackingGroups};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use std::sync::Arc;
@@ -288,7 +288,11 @@ impl TickWork {
             && deferred.is_empty()
             && world.block_entities.is_empty()
             && self.tracking.regions.len() == regions.groups.len()
-            && self.tracking.regions.iter().all(TrackingRegion::unwatched)
+            && self
+                .tracking
+                .regions
+                .iter()
+                .all(|region| region.unwatched())
             && let Some(groups) = self.local_groups()
         {
             return Some(groups);

@@ -122,9 +122,17 @@ impl Default for SimulatedPlayerOptions {
 /// Resumes packet flushing when the tick finishes or is cancelled.
 /// Keep the original players here because they may change worlds during the tick.
 #[derive(Default)]
-struct PacketFlushGuard(Vec<Arc<Player>>);
+pub(crate) struct PacketFlushGuard(Vec<Arc<Player>>);
 
 impl PacketFlushGuard {
+    pub(crate) fn for_players<'a>(players: impl IntoIterator<Item = &'a Arc<Player>>) -> Self {
+        let mut guard = Self::default();
+        for player in players {
+            guard.suspend(player);
+        }
+        guard
+    }
+
     fn suspend(&mut self, player: &Arc<Player>) {
         if let Some(java) = player.client.java() {
             java.suspend_flushing();
@@ -2335,8 +2343,10 @@ impl Server {
         if !self.tick_rate_manager.runs_game_elements() {
             return self.tick_frozen(true).await;
         }
-        let _suspended = self.suspend_player_flushes();
         let (time, terrain_budget) = self.world_tick_timing(time);
+        // Independent regional ticks batch flushes per region or per single-region world
+        // so healthy regions flush without waiting for a stalled sibling's deadline.
+        let _suspended = time.is_none().then(|| self.suspend_player_flushes());
         let result = self.tick_worlds_at(time, terrain_budget).await;
         if time.is_some() {
             // Scheduled world ticks flush their own block changes, even after the server deadline.

@@ -645,6 +645,8 @@ impl World {
         let mut deferred = ticks.begin_tick(self, independent).await?;
         let multi_region = independent.is_some()
             && (!ticks.is_idle() || !deferred.is_empty() || self.regions().has_multiple_regions());
+        let _world_flushes = (independent.is_some() && !multi_region)
+            .then(|| crate::server::PacketFlushGuard::for_players(self.players.load().iter()));
         if self.has_pending_block_updates() {
             self.flush_tick_blocks_except(&deferred).await?;
             self.scan_tick_pois(&deferred).await?;

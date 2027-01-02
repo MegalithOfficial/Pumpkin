@@ -3223,3 +3223,122 @@ async fn a_late_player_keeps_the_original_chunk_budget_across_cache_rotation()
     server.shutdown().await;
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn healthy_region_flushes_packets_while_sibling_stalls()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::sync::Mutex;
+    use tokio::io::AsyncReadExt;
+
+    struct BlockingEntity {
+        entity: crate::entity::Entity,
+        started: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+        release: Mutex<std::sync::mpsc::Receiver<()>>,
+    }
+
+    impl EntityBase for BlockingEntity {
+        fn get_entity(&self) -> &crate::entity::Entity {
+            &self.entity
+        }
+
+        fn get_living_entity(&self) -> Option<&crate::entity::living::LivingEntity> {
+            None
+        }
+
+        fn cast_any(&self) -> &dyn std::any::Any {
+            self
+        }
+
+        fn tick(&self, _: &dyn EntityBase, _: &Server) {
+            if let Some(tx) = self.started.lock().unwrap().take() {
+                let _ = tx.send(());
+                let _ = self
+                    .release
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(5));
+            }
+        }
+    }
+
+    let folder = tempfile::tempdir()?;
+    let server = test_support::regional_server(&folder).await?;
+    let world = server.get_world_from_dimension(&Dimension::OVERWORLD);
+    world.level_info.rcu(|info| {
+        let mut info = (**info).clone();
+        info.game_rules.spawn_mobs = false;
+        info.game_rules.random_tick_speed = 0;
+        info.game_rules.advance_weather = false;
+        info
+    });
+    let chunks = [Vector2::new(8, 8), Vector2::new(264, 8)];
+    for pos in chunks {
+        world
+            .level
+            .loaded_chunks
+            .insert(pos, ChunkData::empty_sync(pos.x, pos.y));
+        world
+            .level
+            .get_entity_chunk(pos)
+            .await
+            .live
+            .store(true, Ordering::Release);
+    }
+    *world.active_chunks.write().unwrap() = Arc::new(chunks.into_iter().collect());
+    let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let blocker = Arc::new(BlockingEntity {
+        entity: crate::entity::Entity::new(
+            world.clone(),
+            pumpkin_util::math::vector3::Vector3::new(132., 64., 132.),
+            &pumpkin_data::entity::EntityType::COW,
+        ),
+        started: Mutex::new(Some(started_tx)),
+        release: Mutex::new(release_rx),
+    });
+    assert!(world.add_entity_silent(blocker));
+    let (player, mut peer) = test_support::java_sound_recipient(&server, &world, "Healthy")?;
+    player
+        .get_entity()
+        .set_pos(pumpkin_util::math::vector3::Vector3::new(4232., 64., 132.));
+    let mut view = player.watched_section.load();
+    view.center = chunks[1];
+    player.watched_section.store(view);
+    player.set_client_loaded(true);
+    world.maintain_regions().await?;
+    assert_eq!(world.regions().routes().len(), 2);
+    // Drain any initial spawn bytes before starting the stalled tick.
+    let mut drain_buf = [0u8; 4096];
+    while tokio::time::timeout(Duration::from_millis(20), peer.read(&mut drain_buf))
+        .await
+        .is_ok_and(|res| res.is_ok_and(|n| n > 0))
+    {}
+
+    player
+        .get_entity()
+        .velocity_dirty
+        .store(true, Ordering::Relaxed);
+    let now = Instant::now();
+    let tick_task = tokio::spawn({
+        let server = server.clone();
+        async move {
+            server
+                .tick_at(Some(RegionTickTime {
+                    scheduled: now,
+                    now,
+                    interval: Duration::from_secs(2),
+                }))
+                .await
+        }
+    });
+    tokio::time::timeout(Duration::from_secs(2), started_rx).await??;
+    // Region 0 is blocked for up to 2s; Region 1 must flush its velocity packet now.
+    let mut buf = [0u8; 256];
+    let n = tokio::time::timeout(Duration::from_millis(500), peer.read(&mut buf)).await??;
+    assert!(n > 0);
+    assert!(!tick_task.is_finished());
+    let _ = release_tx.send(());
+    tokio::time::timeout(Duration::from_secs(5), tick_task).await???;
+    server.shutdown().await;
+    Ok(())
+}

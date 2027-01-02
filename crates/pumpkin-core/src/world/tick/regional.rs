@@ -63,6 +63,18 @@ use crate::{
 
 type TickResult = Result<(), RegionAccessError>;
 
+/// Caps how long an intermediate phase waits for a slow region when healthy
+/// sibling regions still have later phases left in the same tick.
+pub(super) fn intermediate_phase_deadline(deadline: Instant, turn_count: usize) -> Instant {
+    if turn_count <= 1 {
+        return deadline;
+    }
+    let now = Instant::now();
+    deadline
+        .checked_duration_since(now)
+        .map_or(deadline, |remaining| now + remaining / 2)
+}
+
 // A skipped turn or a closing world must not hide a worker failure.
 pub(super) fn turn_result(results: impl IntoIterator<Item = TickResult>) -> TickResult {
     results
@@ -627,10 +639,11 @@ impl RegionalTicks {
         // Leave time for entity and block entity ticks.
         let terrain_deadline = Some(time.now + time.interval / 4);
         let pending_blocks = packets.then(|| Arc::new(world.pending_packet_block_chunks()));
+        let phase_deadline = intermediate_phase_deadline(time.now + time.interval, routes.len());
         self.submit(
             Some(snapshot),
             routes.into_iter(),
-            time.now + time.interval,
+            phase_deadline,
             move |turns| async move {
                 let mut local_packets = Vec::new();
                 let mut local_players = Vec::new();

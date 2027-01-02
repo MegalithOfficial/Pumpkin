@@ -221,11 +221,13 @@ impl World {
             .map(|(route, work)| (TurnRoutes::Local(route), work))
             .unzip();
         let world = self.clone();
+        let phase_deadline =
+            super::intermediate_phase_deadline(time.now + time.interval, routes.len());
         ticks
             .submit(
                 Some(snapshot),
                 routes.into_iter(),
-                time.now + time.interval,
+                phase_deadline,
                 move |turns| async move {
                     run_local(
                         &world,

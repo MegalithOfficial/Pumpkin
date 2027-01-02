@@ -2945,7 +2945,7 @@ impl TrackingRegion {
 
 pub(in crate::world) struct TrackingGroups {
     pub(in crate::world) revision: u64,
-    pub(in crate::world) regions: Vec<TrackingRegion>,
+    pub(in crate::world) regions: Vec<Arc<TrackingRegion>>,
 }
 
 /// Maintains a world's tracked entities and their pairings with players.
@@ -3222,12 +3222,52 @@ impl EntityTracker {
         let mut cache = self.groups.lock().unwrap_or_else(PoisonError::into_inner);
         let directory = world.regions();
         let revision = directory.revision();
-        // After a merge, a tick can still cover only part of the new region.
-        if active.deferred.is_none()
-            && let Some(groups) = &*cache
+        if let Some(groups) = &*cache
             && groups.revision == revision
         {
-            return Some(groups.clone());
+            let Some(deferred) = active.deferred.as_deref() else {
+                return Some(groups.clone());
+            };
+            let no_transfers = !directory.has_pending_transfers();
+            let mut regions = Vec::with_capacity(groups.regions.len());
+            for region in &groups.regions {
+                let route = region.scheduler.route();
+                if active.entities.is_none()
+                    && no_transfers
+                    && !deferred.contains(route)
+                    && region.entities.iter().all(|tracked| {
+                        tracked.entity.get_player().is_none_or(|player| {
+                            !deferred.contains_player(
+                                player.entity_id(),
+                                player.get_entity().chunk_pos.load(),
+                            )
+                        })
+                    })
+                {
+                    regions.push(region.clone());
+                    continue;
+                }
+                let entities: Vec<_> = region
+                    .entities
+                    .iter()
+                    .filter(|tracked| {
+                        active
+                            .selected_chunk(
+                                &tracked.entity,
+                                tracked.entity.get_entity().chunk_pos.load(),
+                            )
+                            .is_some()
+                    })
+                    .cloned()
+                    .collect();
+                if !entities.is_empty() {
+                    regions.push(Arc::new(TrackingRegion {
+                        scheduler: region.scheduler.clone(),
+                        entities,
+                    }));
+                }
+            }
+            return Some(Arc::new(TrackingGroups { revision, regions }));
         }
         let mut groups = FxHashMap::default();
         for entry in &self.entity_map {
@@ -3248,10 +3288,10 @@ impl EntityTracker {
         let regions = groups
             .into_iter()
             .map(|(route, entities)| {
-                Some(TrackingRegion {
+                Some(Arc::new(TrackingRegion {
                     scheduler: directory.scheduler(route).ok()?,
                     entities,
-                })
+                }))
             })
             .collect::<Option<_>>()?;
         if revision != directory.revision() {
